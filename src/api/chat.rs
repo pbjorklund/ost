@@ -397,10 +397,11 @@ pub fn list_preview(
 ) -> (String, bool) {
     use crate::i18n::tr_id;
     let own = |s: String| (s, true);
-    let forwarded = content.is_empty()
-        && properties
-            .and_then(|p| p.get("forwardTemplateId"))
-            .is_some_and(|v| !v.is_null());
+    if properties.is_some_and(|p| p.get("deletetime").is_some()) {
+        return (String::new(), false);
+    }
+    let forwarded =
+        content.is_empty() && properties.is_some_and(|p| !p["forwardTemplateId"].is_null());
     match messagetype {
         "RichText/Media_Card" if content.is_empty() => {
             return own(tr_id("Sent a card", "messaging:k8dmn31tp"));
@@ -3008,7 +3009,23 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
             .flatten();
         let untitled_chat = untitled_ids.contains(id.as_str());
         let member_title = titles.get(&id).cloned().unwrap_or_default();
-        let mut name = if untitled_chat {
+        let bot = bot_one_on_one(&id, conv);
+        let direct_peer = own_oid.as_deref().and_then(|me| other_member_oid(&id, me));
+        let mut name = if !has_topic(conv)
+            && !is_group
+            && let Some(other) = direct_peer
+        {
+            let mri = format!("8:orgid:{}", other.to_ascii_lowercase());
+            // A last message sent by you is not a name for the other person.
+            peer_names
+                .get(&mri)
+                .cloned()
+                .or_else(|| {
+                    let sender = if bot { format!("28:{other}") } else { mri };
+                    raw_convs.get(i).and_then(|c| sender_name_if(c, &sender))
+                })
+                .unwrap_or_else(|| crate::i18n::tr_id("Unknown", "messaging:k7k6gmhup"))
+        } else if untitled_chat {
             // (Its members unreadable: never the thread id.)
             // (A 1:1 with someone whose profile isn't yours to read yet,
             // such as a Teams free request: the name they sent with.)
@@ -3052,17 +3069,6 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 .get_or_insert_with(Default::default)
                 .insert(id.clone(), (backroom.clone(), topic.clone()));
         }
-        // A 1:1 chat has no topic, and its last sender may be the signed-in
-        // user; name it after the other person instead.
-        if !is_group
-            && !has_topic(conv)
-            && let Some(other) = own_oid.as_deref().and_then(|me| other_member_oid(&id, me))
-            && let Some(display) =
-                peer_names.get(&format!("8:orgid:{}", other.to_ascii_lowercase()))
-        {
-            name = display.clone();
-        }
-
         let mut preview_system = false;
         let (last_time, last_sender, last_preview) = if let Some(ref msg) = conv.last_message {
             let time = msg
@@ -3096,7 +3102,6 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
         };
 
         let named = has_topic(conv);
-        let bot = bot_one_on_one(&id, conv);
         let cfet = cfet_thread(&id)
             || conv
                 .thread_properties
@@ -4759,6 +4764,9 @@ mod list_preview_tests {
     }
 }
 
+#[cfg(test)]
+#[path = "chat_direct_titles_tests.rs"]
+mod direct_titles_tests;
 #[cfg(test)]
 #[path = "chat_net_tests.rs"]
 mod net_tests;

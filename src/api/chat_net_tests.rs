@@ -1919,7 +1919,7 @@ async fn the_chat_list_as_teams_lists_it() {
             Some("Bearer test-access")
         );
     }
-
+    super::direct_titles_tests::an_outgoing_message_does_not_name_a_direct_chat_after_you().await;
     KEPT_NAMES_DIR.with(|d| *d.borrow_mut() = None);
     let _ = std::fs::remove_dir_all(&dir);
 }

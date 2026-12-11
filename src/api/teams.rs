@@ -127,7 +127,7 @@ pub async fn list_sidebar_teams(client: &TeamsClient) -> Result<Vec<ListTeam>> {
             if let Some(order) = order {
                 apply_teams_order(&mut teams, &order);
             }
-            let known_visibility = apply_channel_visibility(client, &mut teams).await;
+            let known_visibility = apply_sidebar_preferences(client, &mut teams).await;
             for team in &mut teams {
                 sort_channels(&mut team.channels);
             }
@@ -176,116 +176,11 @@ async fn resolve_team_threads(client: &TeamsClient, teams: &mut [ListTeam]) {
     }
 }
 
-// Graph lists membership, not the current user's Show/Hide preferences.
-// The chat service returns the properties OST writes when changing them.
-fn channel_visibility(conv: &serde_json::Value) -> Option<(bool, bool)> {
-    let properties = &conv["properties"];
-    let read = |key: &str| {
-        let v = &properties[key];
-        v.as_bool().or_else(|| match v.as_str()? {
-            s if s.eq_ignore_ascii_case("true") => Some(true),
-            s if s.eq_ignore_ascii_case("false") => Some(false),
-            _ => None,
-        })
-    };
-    read("isGeneralChannelFavorite")
-        .map(|shown| (shown, true))
-        .or_else(|| read("favorite").map(|shown| (shown, false)))
-}
-
-// An account can have a membership preference but no conversation preference.
-async fn member_visibility(client: &TeamsClient, channel: &str) -> Option<(bool, bool)> {
-    let me = client.self_mri()?;
-    let url = format!(
-        "{}/v1/threads/{}/members/{}",
-        client.chat_service_url(),
-        super::path_segment(channel),
-        super::path_segment(&me)
-    );
-    let reply: serde_json::Value = client.chat_get(&url).await.ok()?.json().await.ok()?;
-    let interest = reply
-        .get("interest")
-        .or_else(|| reply.pointer("/member/interest"))?
-        .as_str()?;
-    if interest.eq_ignore_ascii_case("NotInterested") {
-        Some((false, false))
-    } else if interest.eq_ignore_ascii_case("Interested") {
-        Some((true, false))
-    } else {
-        None
-    }
-}
-
-type ChannelVisibility = (bool, bool);
-
-#[derive(Default)]
-struct VisibilityCache {
-    account: Option<(String, String, String)>,
-    seen: std::collections::HashMap<String, ChannelVisibility>,
-}
-
-impl VisibilityCache {
-    fn set_account(&mut self, account: Option<(String, String, String)>) {
-        if account.is_none() || self.account != account {
-            self.seen.clear();
-        }
-        self.account = account;
-    }
-
-    fn apply(&mut self, channel: &mut ListChannel, fresh: Option<ChannelVisibility>) -> bool {
-        if self.account.is_some()
-            && let Some(value) = fresh
-        {
-            self.seen.insert(channel.id.clone(), value);
-        }
-        if let Some((shown, general)) = fresh.or_else(|| self.seen.get(&channel.id).copied()) {
-            channel.shown = shown;
-            channel.general |= general;
-            return true;
-        }
-        false
-    }
-}
-
-async fn apply_channel_visibility(client: &TeamsClient, teams: &mut [ListTeam]) -> usize {
-    // Startup and UI refreshes can overlap. Don't run two sets of reads
-    // at once or replace a known preference with a failed read.
-    #[cfg(not(test))]
-    let mut cache = {
-        static CACHE: std::sync::OnceLock<tokio::sync::Mutex<VisibilityCache>> =
-            std::sync::OnceLock::new();
-        CACHE.get_or_init(Default::default).lock().await
-    };
-    #[cfg(test)]
-    let mut cache = VisibilityCache::default();
-    cache.set_account(
-        client
-            .tenant_id()
-            .zip(client.self_mri())
-            .map(|(tenant, me)| (tenant, me, crate::config::profile().unwrap_or_default())),
-    );
-    let mut channels: Vec<_> = teams.iter_mut().flat_map(|t| &mut t.channels).collect();
-    let mut known = 0;
-    for batch in channels.chunks_mut(16) {
-        let replies = futures::future::join_all(batch.iter().map(|c| async move {
-            if let Some(visibility) = super::channels::chat_conversation(client, &c.id)
-                .await
-                .ok()
-                .as_ref()
-                .and_then(channel_visibility)
-            {
-                Some(visibility)
-            } else {
-                member_visibility(client, &c.id).await
-            }
-        }))
-        .await;
-        for (channel, visibility) in batch.iter_mut().zip(replies) {
-            known += usize::from(cache.apply(channel, visibility));
-        }
-    }
-    known
-}
+#[path = "teams_sidebar_preferences.rs"]
+mod sidebar_preferences;
+#[cfg(test)]
+use sidebar_preferences::VisibilityCache;
+use sidebar_preferences::apply_sidebar_preferences;
 
 /// List joined teams with their channels and return structured data.
 pub async fn list_teams_data(client: &TeamsClient) -> Result<Vec<TeamInfo>> {

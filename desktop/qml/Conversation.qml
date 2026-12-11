@@ -4641,10 +4641,10 @@ Rectangle {
                     selectionColor: theme.selectionFill
                     selectedTextColor: theme.text
                     // Teams' 14/20 text (a fixed 20 px line).
-                    // Sanitised by the engine to a safe subset.
-                    text: msg.modelData.deleted ? qsTr("This message has been deleted.")
+                    // Keep the format fixed: switching to PlainText exposes Qt's serialized HTML.
+                    text: msg.modelData.deleted ? theme.esc(qsTr("This message has been deleted."))
                         : bubble.textStyle + root.marked(msg.modelData.id, msg.modelData.html ? theme.messageHtml(msg.modelData.html) : theme.esc(msg.modelData.text))
-                    textFormat: msg.modelData.deleted ? TextEdit.PlainText : TextEdit.RichText
+                    textFormat: TextEdit.RichText
                     wrapMode: TextEdit.Wrap
                     font.family: theme.font; font.pixelSize: theme.base
                     // Teams' tombstone: italic, in the normal text colour.
@@ -4652,7 +4652,7 @@ Rectangle {
                     color: theme.onFill(bubble, theme.text)
                     onLinkActivated: link => root.openLink(link)
                     HoverHandler { cursorShape: body.hoveredLink ? Qt.PointingHandCursor : Qt.IBeamCursor }
-                    Accessible.name: msg.modelData.text
+                    Accessible.name: msg.modelData.deleted ? qsTr("This message has been deleted.") : msg.modelData.text
                     // A grouped message's time, for screen readers only
                     // (Teams' persistent timestamp, aria-label "Today at
                     // 3:04 PM.", TASK-0614).

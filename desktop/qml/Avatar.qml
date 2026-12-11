@@ -146,25 +146,8 @@ Rectangle {
         active: root.photo.length > 0
         sourceComponent: Item {
             readonly property bool shown: pic.shown
-            // The picture: loaded by a hidden Image, then drawn clipped to the
-            // avatar's shape on a canvas (no shaders, so it looks the same on
-            // every renderer).
-            Image {
-                id: src
-                visible: false
-                source: root.photo
-                asynchronous: true
-                // Decode at the canvas' resolution (sharp, and no full-size copies kept).
-                sourceSize.width: Math.ceil(pic.width * Math.max(1, Screen.devicePixelRatio))
-                sourceSize.height: Math.ceil(pic.height * Math.max(1, Screen.devicePixelRatio))
-                // The pixels reach the canvas a moment after Ready; paint again then.
-                onStatusChanged: { pic.requestPaint(); if (status === Image.Ready) repaint.restart() }
-            }
-            // Until then the initials stay: a picture that has just loaded can't
-            // be drawn yet, and Teams shows the initials until the picture is in
-            // (a person just picked in Add members showed a blank circle).
-            Timer { id: repaint; interval: 50; onTriggered: { pic.requestPaint(); pic.drawn = true } }
-            Connections { target: root; function onPhotoChanged() { pic.drawn = false } }
+            // Use the Canvas image loader so its readiness and paint concern
+            // the same decoded pixels, including with the software renderer.
             // Painted at twice the avatar's size and scaled down, so the picture
             // (often Teams' small initials image) stays sharp on scaled screens
             // where a canvas the avatar's size would be stretched and blurred. At a
@@ -180,14 +163,32 @@ Rectangle {
                 transformOrigin: Item.TopLeft
                 smooth: true
                 antialiasing: true
-                visible: !root.meeting && root.photo.length > 0 && src.status === Image.Ready
-                property bool drawn: false
-                readonly property bool shown: visible && drawn
+                visible: !root.meeting && root.photo.length > 0
+                property string requestedPhoto: ""
+                property string drawnPhoto: ""
+                property string presentedPhoto: ""
+                readonly property bool shown: visible && presentedPhoto !== "" && presentedPhoto === root.photo
+                function loadPhoto() {
+                    if (!available || requestedPhoto === root.photo) return
+                    if (requestedPhoto) unloadImage(requestedPhoto)
+                    requestedPhoto = root.photo
+                    presentedPhoto = ""
+                    // Photo fetches go through the backend; Canvas only reads its local file.
+                    if (requestedPhoto.startsWith("file:///"))
+                        loadImage(requestedPhoto, Qt.size(Math.ceil(width * Screen.devicePixelRatio), Math.ceil(height * Screen.devicePixelRatio)))
+                    requestPaint()
+                }
+                Connections { target: root; function onPhotoChanged() { pic.loadPhoto() } }
+                onAvailableChanged: loadPhoto()
+                Component.onCompleted: loadPhoto()
+                onImageLoaded: requestPaint()
                 onVisibleChanged: requestPaint()
+                onPainted: presentedPhoto = drawnPhoto
                 onPaint: {
                     const ctx = getContext("2d")
                     ctx.reset()
-                    if (src.status !== Image.Ready) return
+                    drawnPhoto = ""
+                    if (!requestedPhoto || !isImageLoaded(requestedPhoto)) return
                     ctx.beginPath()
                     if (root.square) {
                         ctx.roundedRect(0, 0, width, height, root.squareRadius * oversample, root.squareRadius * oversample)
@@ -196,7 +197,8 @@ Rectangle {
                     }
                     ctx.closePath()
                     ctx.clip()
-                    ctx.drawImage(src, 0, 0, width, height)
+                    ctx.drawImage(requestedPhoto, 0, 0, width, height)
+                    drawnPhoto = requestedPhoto
                 }
             }
         }

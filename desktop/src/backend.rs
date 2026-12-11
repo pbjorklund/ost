@@ -6990,7 +6990,7 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
         .map(|c| {
             json!({
                 "id": c.id,
-                "name": c.name,
+                "name": chat_logic::details::from_cache(&client, &c.id, &c.name),
                 "isGroup": c.is_group,
                 "time": c.last_message_time,
                 "sender": c.last_message_sender,

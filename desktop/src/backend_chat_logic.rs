@@ -69,6 +69,9 @@ pub(crate) fn clear_channel_unread(teams: &mut Value, ids: &[String]) -> bool {
     changed
 }
 
+#[path = "backend_chat_details.rs"]
+pub(super) mod details;
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -91,7 +91,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "Conversation.qml", id: "a744aa1aed", why: "every outside string in it is escaped in QML first" }, // msg.sharedHead === "thread" ? qsTr("Replied in thread: <0>%1</0>").rep
   { file: "Conversation.qml", id: "885f9f0437", why: "message HTML from the engine's sanitizer; a message with no HTML shows its text escaped" }, // part.isQuote ? bubble.textStyle + theme.messageHtml(part.modelData.flo
   { file: "Conversation.qml", id: "1f26bb9052", why: "message HTML from the engine's sanitizer; a message with no HTML shows its text escaped" }, // part.isText ? bubble.textStyle + root.marked(msg.modelData.id, theme.m
-  { file: "Conversation.qml", id: "eb56c6c278", why: "message HTML from the engine's sanitizer; a message with no HTML shows its text escaped" }, // msg.modelData.deleted ? qsTr("This message has been deleted.") : bubbl
+  { file: "Conversation.qml", id: "5113f57e58", why: "message HTML from the engine's sanitizer; plain message text and the deletion notice are escaped" },
   { file: "Conversation.qml", id: "7d3cbacbfc", why: "every outside string in it is escaped in QML first" }, // theme.linkCss(theme.brandForeground1, true) + theme.esc(externalBanner
   // CopilotPopover.qml
   { file: "CopilotPopover.qml", id: "d7fb88c983", why: "Copilot's answer sanitized by the engine (compose_copilot -> html_safe::sanitize) before it reaches QML" }, // !pop.shown ? "" : pop.shown.error ? qsTr("Something went wrong. Please

@@ -38,16 +38,18 @@ Column {
     readonly property var flow: message ? (message.flow || []) : []
     readonly property bool inFlow: flow.length > 0
     // The parts in order: {text} | {pic} | {loop} | {video} | {quote} |
-    // {code}, then any {fluid} (a Loop component's card).
+    // {code}, followed by the message's supported attachment cards.
     readonly property var parts: {
         const out = []
         if (!message) return out
         if (message.deleted) return [{ deleted: true }]
         // The text before the first picture (all of it without pictures).
-        // (A Loop component alone shows only its card, as the chat's.)
-        const fluids = (message.cards || []).filter(c => c.content_type === "application/vnd.microsoft.card.fluidEmbedCard")
+        const cards = (message.cards || []).filter(c => c.content_type === "application/vnd.microsoft.card.fluidEmbedCard"
+            || (c.content && (c.content_type === "application/vnd.microsoft.card.adaptive"
+                || c.content_type === "application/vnd.microsoft.teams.card.o365connector")))
+        // A card-only message's plain text is a preview, not part of its body.
         if ((message.html || "") !== "") out.push({ html: message.html, plain: "" })
-        else if (!inFlow && imgs.length === 0 && !fluids.length && (message.text || "") !== "") out.push({ html: "", plain: message.text })
+        else if (!inFlow && imgs.length === 0 && !cards.length && (message.text || "") !== "") out.push({ html: "", plain: message.text })
         if (inFlow) {
             for (const p of flow) {
                 if (p.pic !== undefined) out.push({ pic: imgs[p.pic], index: p.pic })
@@ -60,7 +62,10 @@ Column {
         } else {
             imgs.forEach((im, i) => out.push({ pic: im, index: i }))
         }
-        for (const c of fluids) out.push({ fluid: String((c.content || {}).componentUrl || "") })
+        for (const c of cards) {
+            if (c.content_type === "application/vnd.microsoft.card.fluidEmbedCard") out.push({ fluid: String((c.content || {}).componentUrl || "") })
+            else out.push({ card: c })
+        }
         return out
     }
     /// [[top, bottom]] of each picture, in the body's coordinates.
@@ -108,6 +113,7 @@ Column {
                 : modelData.loop !== undefined ? 9 + 372 + 7
                 : modelData.video !== undefined ? (clipLoader.item ? 2 + clipLoader.item.height + 2 : 0)
                 : modelData.fluid !== undefined ? 8 + 372
+                : modelData.card !== undefined ? botCard.y + botCard.height
                 : modelData.quote !== undefined ? 7 + quoteLoader.height + 7
                 : modelData.code !== undefined ? (codeLoader.item ? codeLoader.item.height + 6 : 0)
                 // Teams draws each line 20 tall (the last one too).
@@ -211,6 +217,26 @@ Column {
                             try { r = JSON.parse(json) } catch (e) {}
                             if (r.name) fluidLoop.name = r.name
                         }
+                    }
+                }
+            }
+            Loader {
+                id: botCard
+                active: part.modelData.card !== undefined
+                y: part.index > 0 ? 8 : 0
+                sourceComponent: part.modelData.card && part.modelData.card.content_type === "application/vnd.microsoft.card.adaptive" ? adaptive : connector
+                Component {
+                    id: adaptive
+                    AdaptiveCard {
+                        cardWidth: Math.min(part.width, 448)
+                        content: part.modelData.card.content
+                    }
+                }
+                Component {
+                    id: connector
+                    ConnectorCard {
+                        cardWidth: Math.min(part.width, 452)
+                        content: part.modelData.card.content
                     }
                 }
             }
