@@ -5,8 +5,8 @@ import QtQuick.Controls.Basic
 // v2; measured on winpc, 2026-11-09): a strip 4 px in from the window's
 // sides and bottom under the stage (or over it, "At top"), in the caption
 // styles' background colour, its height by Panel height (Small / Medium /
-// Large: 118 / 132 / 148 px in windows up to 682 px tall, else 22 / 43 /
-// 72.5 % of the area under the bar).
+// Large: 180 / 300 / 420 px, at least 118 and at most half the area under
+// the bar or 450 px; Teams 26304's code and 26334 live, below).
 // - The captions list is centred, 550 / 620 / 870 / 1000 px wide by Font
 //   size (Small / Medium / Large / Extra large), at most 75 px narrower
 //   than the strip (then flush left); it scrolls, newest at the bottom.
@@ -85,9 +85,12 @@ Rectangle {
         Larger: { text: 28, line: 36, author: 16, authorLine: 22, width: 1000 }
     })
     readonly property var size: sizes[fontSize] || sizes.Medium
-    implicitHeight: windowHeight <= 682
-        ? ({ Small: 118, Medium: 132, Large: 148 })[captionHeight] || 132
-        : areaHeight * (({ Small: 0.22, Medium: 0.43, Large: 0.725 })[captionHeight] || 0.43)
+    // Teams 26334 (testpc2 2026-12-12, CDP): the caption height's pixels
+    // (Small 180, Medium 300, Large 420; its calling app's `$`, M.vp = 300)
+    // within the renderer's min-height 118 and max-height min(50%, 450 px)
+    // of the area under the bar (closed-caption-renderer-wrapper 298 px in
+    // a 597 px area at Medium).
+    implicitHeight: Math.max(118, Math.min(({ Small: 180, Medium: 300, Large: 420 })[captionHeight] || 300, areaHeight * 0.5, 450))
 
     function canon(id) {
         const v = (id || "").toLowerCase()

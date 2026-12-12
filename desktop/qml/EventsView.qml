@@ -1,8 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
-import QtWebEngine
-import "pinned_nav.mjs" as PinnedNav
 import com.ost.desktop
 
 // Teams' Events app, drawn natively as Teams draws it itself (it is not a
@@ -42,6 +40,13 @@ import com.ost.desktop
 //   created".
 Rectangle {
     id: root
+
+    // Qt WebEngine loaded ahead of this file's first web page, as soon as
+    // the intent is known (TASK-0492): loading PinnedPlayerWeb.qml by its address
+    // in the background imports QtWebEngine, which the open then finds
+    // loaded. Nothing is made: no profile, no web processes.
+    property var webWarm: null
+    function warmWeb() { if (!root.webWarm) root.webWarm = ["WebProfile.qml", "PinnedPlayerWeb.qml"].map(f => Qt.createComponent(f, Component.Asynchronous)) }
     color: theme.pick("#FAFAFA", "#141414", "#000000")
     /// "discover" or "manage".
     property string tab: "discover"
@@ -306,7 +311,7 @@ Rectangle {
         })
     }
     Timer { id: hlPoll; interval: 5000; repeat: true; onTriggered: if (root.eventTab === "highlights" && root.page === "event") root.loadHighlights(); else running = false }
-    onEventTabChanged: if (eventTab === "highlights") { hlError = ""; hlAlert = ""; loadHighlights() }
+    onEventTabChanged: if (eventTab === "highlights") { hlError = ""; hlAlert = ""; root.warmWeb(); loadHighlights() }
     property bool hlAutoPicked: false
     onCurrentChanged: { hl = null; hlSel = null; hlGenerating = false; hlError = ""; hlAlert = ""; hlBusy = false; hlAutoPicked = false; hlPoll.running = false }
     // Picking a file (Teams' useChooseEventHighlightsSource): another file
@@ -3255,24 +3260,18 @@ Rectangle {
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: Math.min(804, parent.width - 220); height: width * 452 / 804; radius: 8; color: "#000000"; clip: true
                     Loader {
+                        id: hlPlayer
                         anchors.fill: parent
                         active: hlTab.visible && !!root.hl && !!root.hl.player
-                        sourceComponent: WebEngineView {
-                            url: root.hl.player
-                            settings.javascriptCanOpenWindows: false
-                            settings.localContentCanAccessRemoteUrls: false
-                            onNewWindowRequested: req => { const u = req.requestedUrl.toString(); if (u.indexOf("https://") === 0) backend.openExternal(u) }
-                            // The player stays on its own site
-                            // (pinned_nav.mjs); a link off it opens in the
-                            // browser.
-                            onNavigationRequested: req => {
-                                const u = req.url.toString()
-                                if (PinnedNav.navigation(u, req.isMainFrame, PinnedNav.originOf(root.hl && root.hl.player || "")) !== "reject") return
-                                req.reject()
-                                if (req.isMainFrame && req.navigationType === WebEngineNavigationRequest.LinkClickedNavigation && u.indexOf("https://") === 0) backend.openExternal(u)
-                            }
-                            Component.onCompleted: profile = webAppsProfile.shared()
-                        }
+                        // The player page (PinnedPlayerWeb.qml), by its
+                        // address: Qt WebEngine is loaded once a web page is
+                        // first shown (TASK-0492).
+                        readonly property string player: root.hl && root.hl.player ? root.hl.player : ""
+                        // (Its file again each time it's made: a Loader's
+                        // initial properties serve one load only.)
+                        Component.onCompleted: if (active) setSource("PinnedPlayerWeb.qml", { player: player, webProfile: webAppsProfile, backend: backend })
+                        onActiveChanged: if (active) setSource("PinnedPlayerWeb.qml", { player: player, webProfile: webAppsProfile, backend: backend }); else source = ""
+                        Binding { target: hlPlayer.item; property: "player"; value: hlPlayer.player; when: hlPlayer.status === Loader.Ready }
                     }
                 }
                 Item { width: 1; height: 16; visible: hlTab.has }

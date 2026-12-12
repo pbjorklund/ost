@@ -62,6 +62,8 @@ Rectangle {
     /// 2026-11-20: Open in new window, About, Share app, …): its window,
     /// its details, sharing it.
     signal popOutRequested(string key)
+    /// The pointer came onto an app's tile or View more apps row.
+    signal appHovered(string key)
     signal aboutRequested(string key)
     signal shareRequested(string key)
     /// The apps whose personal page OST hosts as Teams does (key → app id).
@@ -366,6 +368,8 @@ Rectangle {
     }
     function focusFirst() { return focusApp(-1, 1) }
 
+    /// The bar's item for app `i` (harness --rail-reorder-test).
+    function itemForTest(i) { return railRepeater.itemAt(i) }
     // The drag in progress (the dragged app's index, the pointer's y).
     property int dragFrom: -1
     property real dragY: 0
@@ -532,8 +536,12 @@ Rectangle {
                         font.family: theme.font; font.pixelSize: theme.caption; font.weight: Font.DemiBold
                     }
                 }
-                HoverHandler { id: hover }
-                TapHandler { onTapped: railItem.rail.activate(railItem.modelData.key) }
+                // The pointer on a web app's tile: Qt WebEngine loads (Main).
+                HoverHandler { id: hover; onHoveredChanged: if (hovered) railItem.rail.appHovered(railItem.modelData.key) }
+                // (One path for a click and an assistive technology's press:
+                // TASK-0662. A touch has no hover: the press, before the tap.)
+                function activate() { if (!railItem.modelData.divider) railItem.rail.activate(railItem.modelData.key) }
+                TapHandler { onPressedChanged: if (pressed) railItem.rail.appHovered(railItem.modelData.key); onTapped: railItem.activate() }
                 // Keyboard (Teams' app bar: Ctrl+F6 lands on its first app;
                 // Up / Down move, Enter or Space opens, the 2 px ring).
                 Rectangle {
@@ -593,6 +601,7 @@ Rectangle {
                 function tipForTest() { return railTip }
                 Accessible.role: modelData.divider ? Accessible.Separator : Accessible.Button
                 Accessible.name: modelData.keys ? qsTr("%1 (%2)").arg(modelData.label).arg(modelData.keys) : modelData.label
+                Accessible.onPressAction: railItem.activate()
             }
         }
     }
@@ -763,7 +772,12 @@ Rectangle {
                     readonly property Item row: flyoutRow
                     width: 269; height: modelData.divider ? 5 : 40
                     Rectangle { visible: !!slot.modelData.divider; x: 2; y: 2; width: 268; height: 1; color: theme.dividerSoft }
-                    FlyoutRow { id: flyoutRow; visible: !slot.modelData.divider; entry: slot.modelData }
+                    FlyoutRow {
+                        id: flyoutRow; visible: !slot.modelData.divider; entry: slot.modelData
+                        onActivated: root.openFlyoutEntry(slot.modelData)
+                        // The pointer on a web app's row: Qt WebEngine loads (Main).
+                        onWarmUp: if (!slot.modelData.store) root.appHovered(slot.modelData.key)
+                    }
                 }
             }
             // Nothing found: Teams' "No results found", a divider and its
@@ -809,6 +823,7 @@ Rectangle {
                 visible: root.storeUnpinned && (!appSearch.text || moreApps.shown.length > 0)
                 x: 13; y: listView.y + listView.height + 9
                 entry: ({ key: "add", icon: "add-app", label: qsTr("Store"), store: true })
+                onActivated: root.openFlyoutEntry(storeRow.entry)
             }
         }
     }
@@ -833,6 +848,13 @@ Rectangle {
         if (!m) return false
         runMenu(e, m.key)
         return true
+    }
+    /// A View more apps row's click: the flyout closes and the app (or the
+    /// Store) opens.
+    function openFlyoutEntry(e) {
+        moreApps.close()
+        if (e.store) root.pick("add")
+        else root.openApp(e.key)
     }
     /// View more apps' rows as drawn (harness --onedrive-narrow-test).
     function flyoutRowsForTest() {
@@ -884,14 +906,16 @@ Rectangle {
             text: row.entry.label || ""; elide: Text.ElideRight
             font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(row, theme.text)
         }
-        HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler {
-            onTapped: {
-                moreApps.close()
-                if (row.entry.store) root.pick("add")
-                else root.openApp(row.entry.key)
-            }
-        }
+        HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered) row.warmUp() }
+        // (Its user opens the entry, and loads Qt WebEngine ahead of a web
+        // app's open: an inline component can't reach this file's root;
+        // TASK-0662.)
+        signal activated()
+        /// The pointer on the row, or a press on it (TASK-0492).
+        signal warmUp()
+        function activate() { row.activated() }
+        // (A touch has no hover: the press, before the tap.)
+        TapHandler { onPressedChanged: if (pressed) row.warmUp(); onTapped: row.activate() }
         TapHandler {
             acceptedButtons: Qt.RightButton
             onTapped: ev => {
@@ -906,6 +930,7 @@ Rectangle {
         }
         Accessible.role: Accessible.Button
         Accessible.name: entry.label || ""
+        Accessible.onPressAction: row.activate()
     }
 
     // Teams' app bar tooltip (Fluent's Tooltip, "after" the button; read

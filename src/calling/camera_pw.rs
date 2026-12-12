@@ -232,6 +232,11 @@ static ACCESS: AtomicBool = AtomicBool::new(false);
 /// The person refused it: don't ask again in this run.
 static DENIED: AtomicBool = AtomicBool::new(false);
 
+/// Whether the person allowed the camera through the portal (in this run).
+pub fn access_granted() -> bool {
+    ACCESS.load(Ordering::Relaxed)
+}
+
 /// Whether the portal refused camera access.
 pub fn denied() -> bool {
     DENIED.load(Ordering::Relaxed)

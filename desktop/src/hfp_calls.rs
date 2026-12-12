@@ -39,6 +39,12 @@ use zbus::message::Header;
 use zbus::object_server::SignalEmitter;
 use zbus::{ObjectPath, OwnedObjectPath, OwnedVariant};
 
+// Its decisions, apart from the D-Bus I/O below, so they're measured and
+// unit-tested.
+#[path = "hfp_calls_logic.rs"]
+mod logic;
+use logic::*;
+
 /// The call as the headset should see it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CallView {
@@ -79,11 +85,6 @@ pub fn start(on_action: impl Fn(Action) + Send + Sync + 'static) {
     });
 }
 
-/// The processes PipeWire's bluez5 plugin (the HFP gateway) runs in:
-/// WirePlumber's Bluetooth monitor, PipeWire itself in custom setups, or
-/// the old media session.
-const GATEWAY_PROCESSES: &[&str] = &["wireplumber", "pipewire", "pipewire-media-session"];
-
 /// Whether a D-Bus peer is this user's PipeWire gateway, by its bus
 /// connection (unique name), checked once per connection.
 static CALLERS: Mutex<Option<HashMap<String, bool>>> = Mutex::new(None);
@@ -91,12 +92,6 @@ static CALLERS: Mutex<Option<HashMap<String, bool>>> = Mutex::new(None);
 fn own_uid() -> Option<u32> {
     use std::os::unix::fs::MetadataExt;
     std::fs::metadata("/proc/self").ok().map(|m| m.uid())
-}
-
-/// Whether `uid` and the process name `comm` are this user's PipeWire
-/// gateway.
-fn is_gateway(uid: u32, comm: &str, own: Option<u32>) -> bool {
-    own == Some(uid) && GATEWAY_PROCESSES.contains(&comm.trim())
 }
 
 /// Whether the message came from this user's PipeWire gateway. On the
@@ -180,38 +175,7 @@ impl Modems {
             return out;
         }
         self.asked.store(true, Ordering::SeqCst);
-        fn v<'a>(x: impl Into<zbus::Variant<'a>>) -> Option<OwnedVariant> {
-            OwnedVariant::try_from(x.into()).ok()
-        }
-        let props = |list: Vec<(&str, Option<OwnedVariant>)>| -> HashMap<String, OwnedVariant> {
-            list.into_iter()
-                .filter_map(|(k, x)| Some((k.to_string(), x?)))
-                .collect()
-        };
-        let mut ifaces = HashMap::new();
-        ifaces.insert(
-            "org.freedesktop.ModemManager1.Modem".to_string(),
-            props(vec![
-                ("State", v(mm::MODEM_STATE_REGISTERED)),
-                ("Manufacturer", v("OST")),
-                ("Model", v("OST calls")),
-                ("Revision", v(env!("CARGO_PKG_VERSION"))),
-                ("EquipmentIdentifier", v("ost")),
-                ("Device", v("ost")),
-                ("OwnNumbers", v(Vec::<String>::new())),
-            ]),
-        );
-        ifaces.insert(
-            "org.freedesktop.ModemManager1.Modem.Modem3gpp".to_string(),
-            props(vec![
-                ("RegistrationState", v(mm::REGISTRATION_HOME)),
-                ("OperatorName", v("OST")),
-            ]),
-        );
-        ifaces.insert(
-            "org.freedesktop.ModemManager1.Modem.Voice".to_string(),
-            HashMap::new(),
-        );
+        let ifaces = modem_interfaces();
         if let Ok(path) = OwnedObjectPath::try_from(mm::MODEM) {
             out.insert(path, ifaces);
         }
@@ -414,67 +378,6 @@ impl Call {
     ) -> zbus::Result<()>;
 }
 
-/// The headset's caller id: PipeWire passes it on in +CLIP, quoted.
-fn caller_id(peer: &str) -> String {
-    peer.chars()
-        .filter(|c| *c != '"' && !c.is_control())
-        .take(32)
-        .collect()
-}
-
-/// Which bus a gateway looks for the modem on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum BusKind {
-    /// Stock PipeWire (WirePlumber's `bluez5.hfphsp-backend-native-modem`).
-    System,
-    /// PipeWire with contrib/pipewire's patch
-    /// (`bluez5.hfphsp-backend-native-modem-bus = "session"`).
-    Session,
-}
-
-/// Why OST can't have ModemManager's name on a bus.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Blocked {
-    /// No D-Bus policy lets this user own it (the system bus without
-    /// desktop/packaging/install-hfp-calls.sh).
-    NotAllowed,
-    /// Another program holds it: on the system bus, the system's
-    /// ModemManager (it never gives the name up).
-    HeldBy(String),
-    Failed(String),
-}
-
-impl Blocked {
-    fn describe(&self, kind: BusKind) -> String {
-        match (self, kind) {
-            (Blocked::NotAllowed, BusKind::System) => {
-                "OST's D-Bus policy isn't installed (desktop/packaging/install-hfp-calls.sh)".into()
-            }
-            (Blocked::NotAllowed, BusKind::Session) => "the session bus refused the name".into(),
-            (Blocked::HeldBy(who), BusKind::System) => {
-                format!(
-                    "{who} holds org.freedesktop.ModemManager1 on the system bus (ModemManager runs; see desktop/packaging/install-hfp-calls.sh)"
-                )
-            }
-            (Blocked::HeldBy(who), BusKind::Session) => {
-                format!("{who} holds org.freedesktop.ModemManager1 on the session bus")
-            }
-            (Blocked::Failed(e), _) => e.clone(),
-        }
-    }
-}
-
-/// The bus's policy refused the request.
-fn access_denied(e: &zbus::Error) -> bool {
-    match e {
-        zbus::Error::MethodError(name, _, _) => {
-            name.as_str() == "org.freedesktop.DBus.Error.AccessDenied"
-        }
-        zbus::Error::FDO(f) => matches!(**f, zbus::fdo::Error::AccessDenied(_)),
-        _ => false,
-    }
-}
-
 /// ModemManager's name and OST's call objects on one bus.
 struct Bus {
     kind: BusKind,
@@ -538,15 +441,15 @@ impl Bus {
         if self.retry_at.is_some_and(|t| Instant::now() < t) {
             return;
         }
-        use zbus::fdo::{RequestNameFlags as F, RequestNameReply as R};
+        use zbus::fdo::RequestNameFlags as F;
         self.asked.store(false, Ordering::SeqCst);
         let flags = F::REPLACE_EXISTING | F::ALLOW_REPLACEMENT | F::DO_NOT_QUEUE;
-        let blocked = match self.conn.request_name_with_flags(mm::SERVICE, flags).await {
-            Ok(R::PrimaryOwner | R::AlreadyOwner) => None,
-            Ok(R::Exists | R::InQueue) => Some(Blocked::HeldBy(self.holder().await)),
-            Err(e) if access_denied(&e) => Some(Blocked::NotAllowed),
-            Err(e) => Some(Blocked::Failed(e.to_string())),
-        };
+        let blocked =
+            match name_outcome(self.conn.request_name_with_flags(mm::SERVICE, flags).await) {
+                NameOutcome::Owned => None,
+                NameOutcome::Held => Some(Blocked::HeldBy(self.holder().await)),
+                NameOutcome::Blocked(b) => Some(b),
+            };
         self.owned = blocked.is_none();
         if self.owned {
             self.retry_at = None;
@@ -644,20 +547,6 @@ impl Bus {
     }
 }
 
-/// Log a call update one bus refused, and go on: a D-Bus timeout or a
-/// restarted bus fails that update on that bus only, not the call service
-/// for the rest of the session (start() runs it once), and the other bus
-/// still gets its updates. Whether it went through.
-fn logged(kind: BusKind, what: &str, r: zbus::Result<()>) -> bool {
-    match r {
-        Ok(()) => true,
-        Err(e) => {
-            tracing::warn!(bus = ?kind, "hfp: {what} failed: {e}");
-            false
-        }
-    }
-}
-
 async fn run(
     mut rx: tokio::sync::watch::Receiver<CallView>,
     on_action: OnAction,
@@ -729,30 +618,25 @@ async fn run(
             check_at = None;
             let why: Vec<String> = buses
                 .iter()
-                .map(|b| match (&b.blocked, b.kind) {
-                    (Some(blocked), kind) => format!("{kind:?} bus: {}", blocked.describe(kind)),
-                    (None, BusKind::System) => "System bus: the gateway doesn't read the modem (WirePlumber's bluez5.hfphsp-backend-native-modem is \"none\", the default)".into(),
-                    (None, BusKind::Session) => "Session bus: the gateway doesn't read the modem (stock PipeWire; contrib/pipewire's patch)".into(),
-                })
+                .map(|b| not_offered(b.blocked.as_ref(), b.kind))
                 .collect();
             tracing::info!(
                 "hfp: PipeWire's HFP gateway doesn't take call commands from OST: a Bluetooth headset's answer and hang-up aren't offered, its mute works. {}",
                 why.join("; ")
             );
         }
-        match (&current, target) {
-            (None, None) => {}
-            (None, Some(state)) => {
+        match call_step(current.as_ref().map(|c| c.1), target, view.incoming) {
+            CallStep::Nothing => {}
+            CallStep::Add {
+                state,
+                direction,
+                reason,
+            } => {
                 let Ok(path) = OwnedObjectPath::try_from(format!("{}{next}", mm::CALL_PREFIX))
                 else {
                     continue;
                 };
                 next += 1;
-                let (direction, reason) = if view.incoming {
-                    (mm::CALL_DIRECTION_INCOMING, mm::REASON_INCOMING_NEW)
-                } else {
-                    (mm::CALL_DIRECTION_OUTGOING, mm::REASON_OUTGOING_STARTED)
-                };
                 for bus in &buses {
                     let call = Call {
                         state,
@@ -766,12 +650,9 @@ async fn run(
                 tracing::info!(call = %path.as_str(), state, incoming = view.incoming, "hfp: call reported to the headset");
                 current = Some((path, state));
             }
-            (Some((path, old)), Some(state)) if *old != state => {
-                let (path, old) = (path.clone(), *old);
-                let reason = if old == mm::CALL_STATE_RINGING_IN {
-                    mm::REASON_ACCEPTED
-                } else {
-                    0
+            CallStep::Change { old, state, reason } => {
+                let Some((path, _)) = current.clone() else {
+                    continue;
                 };
                 for bus in &buses {
                     logged(
@@ -783,64 +664,16 @@ async fn run(
                 tracing::info!(call = %path.as_str(), old, state, "hfp: call state to the headset");
                 current = Some((path, state));
             }
-            (Some(_), Some(_)) => {}
-            (Some((path, old)), None) => {
-                let (path, old) = (path.clone(), *old);
+            CallStep::End { old } => {
+                let Some((path, _)) = current.take() else {
+                    continue;
+                };
                 for bus in &buses {
                     logged(bus.kind, "end call", bus.end_call(&path, old).await);
                 }
                 tracing::info!(call = %path.as_str(), "hfp: call ended for the headset");
-                current = None;
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_this_users_gateway_controls_calls() {
-        assert!(is_gateway(1000, "wireplumber\n", Some(1000)));
-        assert!(is_gateway(1000, "pipewire", Some(1000)));
-        // Another user's gateway, and other programs of this user (Plasma's
-        // modem watcher, a script), don't.
-        assert!(!is_gateway(1001, "wireplumber", Some(1000)));
-        assert!(!is_gateway(1000, "kded6", Some(1000)));
-        assert!(!is_gateway(0, "NetworkManager", Some(1000)));
-        assert!(!is_gateway(1000, "wireplumber", None));
-    }
-
-    /// A bus's refused update is logged and the service goes on.
-    #[test]
-    fn a_refused_update_is_logged_not_fatal() {
-        assert!(logged(BusKind::System, "add call", Ok(())));
-        assert!(!logged(
-            BusKind::Session,
-            "end call",
-            Err(zbus::Error::Failure("timed out".into()))
-        ));
-    }
-
-    #[test]
-    fn caller_id_is_safe_for_clip() {
-        assert_eq!(caller_id("OST \"Test\" 1\n"), "OST Test 1");
-        assert_eq!(caller_id(&"x".repeat(40)).len(), 32);
-    }
-
-    #[test]
-    fn blocked_reasons_point_to_the_setup() {
-        assert!(
-            Blocked::NotAllowed
-                .describe(BusKind::System)
-                .contains("install-hfp-calls.sh")
-        );
-        assert!(
-            Blocked::HeldBy("ModemManager (pid 9)".into())
-                .describe(BusKind::System)
-                .contains("ModemManager (pid 9)")
-        );
     }
 }
 

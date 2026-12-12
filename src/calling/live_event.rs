@@ -55,6 +55,22 @@ pub struct LiveEvent {
     /// What is live on screen with "On with preview" (the conversation's
     /// `layoutDetails`).
     pub layout: ProductionLayout,
+    /// The meeting's policy turns breakout rooms off
+    /// (`allowBreakoutRooms` false; Teams' isBreakoutRoomsAllowedByCapability
+    /// treats a missing value as allowed).
+    pub breakout_rooms_blocked: bool,
+    /// Who manages the meeting's breakout rooms besides its organizer
+    /// (`breakoutDetails.mainMeetingProperties.breakoutRoomManagers`, or a
+    /// room's `breakoutRoomProperties`; their MRIs).
+    pub breakout_managers: Vec<String>,
+    /// The meeting turns attendees' video over IP off (`allowIPVideo`
+    /// false: Teams' isIpVideoAllowedByCapability).
+    pub ip_video_blocked: bool,
+    /// When the meeting's conversation started (`conversationStartTime`,
+    /// ISO 8601): Teams' call timer counts from it, so someone joining a
+    /// running meeting sees how long it has run.
+    #[serde(rename = "conversationStartTime")]
+    pub conversation_start: String,
 }
 
 impl LiveEvent {
@@ -100,6 +116,51 @@ fn details(json: &Value) -> Option<&Value> {
     .find_map(|p| json.pointer(p))
 }
 
+/// The conversation's `conversationStartTime` in a response or update.
+pub fn conversation_start(json: &Value) -> Option<String> {
+    [
+        "/conversationStartTime",
+        "/conversationResponse/conversationStartTime",
+        "/conversationUpdate/conversationStartTime",
+        "/conversation/conversationStartTime",
+        "/body/conversationStartTime",
+        "/body/conversationUpdate/conversationStartTime",
+    ]
+    .iter()
+    .find_map(|p| json.pointer(p).and_then(Value::as_str))
+    .filter(|s| !s.is_empty())
+    .map(str::to_string)
+}
+
+/// Where an update lists the breakout room managers: the main meeting's
+/// list, or a room's.
+const BREAKOUT_MANAGER_LISTS: [&str; 2] = [
+    "/breakoutDetails/mainMeetingProperties/breakoutRoomManagers",
+    "/breakoutDetails/breakoutRoomProperties/breakoutRoomManagers",
+];
+
+/// Whether a conversation response or update says who manages breakout
+/// rooms: it carries a manager list (an empty one counts). An update
+/// without one (no `breakoutDetails`, or a room's properties and version
+/// only, as a room closing sends) leaves them as they were.
+pub fn names_breakout_managers(json: &Value) -> bool {
+    breakout_managers(json).is_some()
+}
+
+/// The breakout room managers an update names (their MRIs), if it names
+/// them, with or without the meeting's capability.
+pub fn breakout_managers(json: &Value) -> Option<Vec<String>> {
+    let d = details(json)?;
+    let list = BREAKOUT_MANAGER_LISTS
+        .iter()
+        .find_map(|p| d.pointer(p).and_then(Value::as_array))?;
+    Some(
+        list.iter()
+            .filter_map(|m| m.get("id").and_then(Value::as_str).map(str::to_string))
+            .collect(),
+    )
+}
+
 /// The event facts in a conversation response or update (None when it
 /// carries no meeting capability).
 pub fn live_event(json: &Value) -> Option<LiveEvent> {
@@ -143,6 +204,11 @@ pub fn live_event(json: &Value) -> Option<LiveEvent> {
         qna: flag("yammerQNAEnabled"),
         reactions: flag("allowTeamsMeetingReactions"),
         layout: production_layout(json).unwrap_or_default(),
+        breakout_rooms_blocked: cap.get("allowBreakoutRooms").and_then(Value::as_bool)
+            == Some(false),
+        ip_video_blocked: cap.get("allowIPVideo").and_then(Value::as_bool) == Some(false),
+        conversation_start: conversation_start(json).unwrap_or_default(),
+        breakout_managers: breakout_managers(json).unwrap_or_default(),
     })
 }
 
@@ -167,16 +233,20 @@ pub fn curtain_state(live: bool, teams_call_id: &str, sequence: u64) -> Value {
 /// The `updateMeetingLiveState` body (Teams' calling stack: `from`, the
 /// phase with the live state's sequence number, the status callback and an
 /// operation id).
+/// The live phase Teams' Restart event asks for (`meetingRestartCall`:
+/// updateMeetingLiveState with this phase).
+pub const RESTARTING: &str = "restarting";
+
 pub fn live_state_body(
     from: &Value,
-    live: bool,
+    phase: &str,
     seq: u64,
     status_link: &str,
     operation_id: &str,
 ) -> Value {
     json!({
         "from": from,
-        "meetingLiveState": { "phase": if live { "live" } else { "ended" }, "sequenceNumber": seq },
+        "meetingLiveState": { "phase": phase, "sequenceNumber": seq },
         "links": { "updateMeetingLiveStateStatus": status_link },
         "operationId": operation_id,
     })
@@ -336,7 +406,44 @@ mod tests {
         assert_eq!(live_event(&json!({"meetingDetails": {}})), None);
         let plain = live_event(&json!({"meetingDetails": {"meetingCapability": {}}})).unwrap();
         assert_eq!(plain.event_phase(), "");
-        assert!(!plain.is_event() && !plain.managed());
+        assert!(!plain.is_event() && !plain.managed() && !plain.breakout_rooms_blocked);
+        // Teams' isBreakoutRoomsAllowedByCapability: only an explicit false
+        // turns breakout rooms off.
+        let off = live_event(
+            &json!({"meetingDetails": {"meetingCapability": {"allowBreakoutRooms": false}}}),
+        )
+        .unwrap();
+        assert!(off.breakout_rooms_blocked && !off.ip_video_blocked);
+        let no_video =
+            live_event(&json!({"meetingDetails": {"meetingCapability": {"allowIPVideo": false}}}))
+                .unwrap();
+        assert!(no_video.ip_video_blocked);
+        // Teams' call timer starts at the conversation's start.
+        let started = live_event(&json!({"conversationStartTime": "2026-12-08T10:00:00Z",
+            "meetingDetails": {"meetingCapability": {}}}))
+        .unwrap();
+        assert_eq!(started.conversation_start, "2026-12-08T10:00:00Z");
+        assert_eq!(
+            conversation_start(&json!({"body": {"conversationStartTime": "2026-12-08T10:00:01Z"}}))
+                .as_deref(),
+            Some("2026-12-08T10:00:01Z")
+        );
+        let on = live_event(
+            &json!({"meetingDetails": {"meetingCapability": {"allowBreakoutRooms": true}}}),
+        )
+        .unwrap();
+        assert!(!on.breakout_rooms_blocked);
+        // Teams' managerUserIds: the managers' ids.
+        let m = live_event(&json!({"meetingDetails": {"meetingCapability": {}, "breakoutDetails": {"mainMeetingProperties":
+            {"breakoutRoomManagers": [{"id": "8:orgid:a"}, {"id": "8:orgid:b"}]}}}})).unwrap();
+        assert_eq!(m.breakout_managers, ["8:orgid:a", "8:orgid:b"]);
+        // A room's properties without a manager list (a room closing) name
+        // no managers; an explicitly empty list does.
+        let partial = json!({"meetingDetails": {"breakoutDetails": {"breakoutRoomProperties": {"version": 3}}}});
+        assert!(!names_breakout_managers(&partial));
+        assert_eq!(breakout_managers(&partial), None);
+        let none = json!({"meetingDetails": {"breakoutDetails": {"mainMeetingProperties": {"breakoutRoomManagers": []}}}});
+        assert_eq!(breakout_managers(&none), Some(vec![]));
     }
 
     #[test]
@@ -425,7 +532,7 @@ mod tests {
         );
         let b = live_state_body(
             &json!({"id": "8:orgid:x"}),
-            false,
+            "ended",
             2,
             "https://cb/conversation/updateMeetingLiveStateStatus/",
             "op",
@@ -438,5 +545,8 @@ mod tests {
             b["links"]["updateMeetingLiveStateStatus"],
             "https://cb/conversation/updateMeetingLiveStateStatus/"
         );
+        // Teams' Restart event (its meetingRestartCall resolver).
+        let r = live_state_body(&json!({"id": "8:orgid:x"}), RESTARTING, 3, "cb", "op");
+        assert_eq!(r["meetingLiveState"]["phase"], "restarting");
     }
 }

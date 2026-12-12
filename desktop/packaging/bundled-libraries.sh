@@ -22,12 +22,38 @@ A=$1
 V=$2
 OUT=$3
 pkgs=$(mktemp)
-trap 'rm -f "$pkgs" "$pkgs.files" "$pkgs.names"' EXIT
+trap 'rm -f "$pkgs" "$pkgs.files" "$pkgs.names" "$pkgs.upstream" "$pkgs.tmp" "$pkgs.rest"' EXIT
 # Every bundled file, keyed as the system has it: a library by its name,
 # Qt's plugins, QML modules, libexec, resources and translations by their
 # path under qt6/ (usr/plugins/x/y.so is /usr/lib/<arch>/qt6/plugins/x/y.so).
 (cd "$A/usr" && find . -path ./bin -prune -o -path ./share -prune -o -type f -print) | sed 's|^\./||' \
   | sort > "$pkgs.files"
+# Libraries from an upstream release rather than Ubuntu (build-ffmpeg.sh's
+# FFmpeg), each described by a usr/share/doc/<name>/BUILD-INFO: listed
+# under "From upstream releases", not looked up in dpkg (Ubuntu's FFmpeg
+# packages have files of the same names). Its files: are paths under usr/,
+# or library names (lib/<name>).
+: > "$pkgs.upstream"
+for info in "$A"/usr/share/doc/*/BUILD-INFO; do
+  [ -f "$info" ] || continue
+  field() { sed -n "s/^$1: //p" "$info" | head -n 1; }
+  name=$(field name) ver=$(field version) lic=$(field licence) url=$(field source) sum=$(field sha256) by=$(field built-by) files=$(field files)
+  for x in "$name" "$ver" "$lic" "$url" "$sum" "$by" "$files"; do
+    [ -n "$x" ] || { echo "error: $info misses a field (name, version, licence, source, sha256, built-by, files)" >&2; exit 1; }
+  done
+  case "$name" in [A-Z]*) ;; *) echo "error: $info: a component's name starts with a capital (Ubuntu packages' don't)" >&2; exit 1 ;; esac
+  : > "$pkgs.tmp"
+  for f in $files; do
+    case "$f" in */*) ;; *) f=lib/$f ;; esac
+    grep -qxF "$f" "$pkgs.files" || { echo "error: $info lists $f, which isn't bundled" >&2; exit 1; }
+    echo "$f" >> "$pkgs.tmp"
+  done
+  grep -vxF -f "$pkgs.tmp" "$pkgs.files" > "$pkgs.rest" || true
+  mv "$pkgs.rest" "$pkgs.files"
+  # The first eight files, as for the packages.
+  shown=$(awk '{ n++; if (n <= 8) { printf "%s%s", sep, $0; sep = ", " } } END { if (n > 8) printf " and %d more", n - 8 }' "$pkgs.tmp")
+  printf '| %s | %s | %s | %s | %s | %s | %s |\n' "$name" "$ver" "$lic" "$url" "$sum" "$by" "$shown" >> "$pkgs.upstream"
+done
 # The package each one came from, from dpkg's file lists.
 for l in /var/lib/dpkg/info/*.list; do
   p=$(basename "$l" .list)
@@ -47,7 +73,8 @@ grep -v '^- ' "$pkgs" | cut -d' ' -f1 | sort -u > "$pkgs.names"
 {
   echo "# Libraries bundled in OST $V's AppImage"
   echo
-  echo "Unmodified Ubuntu 26.04 builds, linked dynamically. Each package's"
+  echo "Unmodified Ubuntu 26.04 builds, linked dynamically (except those"
+  echo "under \"From upstream releases\" below). Each package's"
   echo "copyright and licence terms are in usr/share/doc/<package>/copyright"
   echo "(the licence texts they refer to are in usr/share/common-licenses)."
   echo
@@ -76,6 +103,24 @@ grep -v '^- ' "$pkgs" | cut -d' ' -f1 | sort -u > "$pkgs.names"
       install -Dm644 "$(readlink -f "$c")" "$A/usr/share/doc/$p/copyright"
     fi
   done < "$pkgs.names"
+  if [ -s "$pkgs.upstream" ]; then
+    # Rows start with a capital, as the runtime's: not Ubuntu packages.
+    echo
+    echo "## From upstream releases"
+    echo
+    echo "Not Ubuntu's: each from its project's release below. \"Built by\" says"
+    echo "who compiled it: OST's release build, from that source and with only"
+    echo "what OST uses (the script named), or the project itself (its official"
+    echo "binaries, which the script fetches and checks). Each one's licence and"
+    echo "BUILD-INFO (for a build here, its configure line) are in"
+    echo "usr/share/doc/<component>/, and its source release (checked against"
+    echo "the SHA-256 below) and the script are in the same source archive"
+    echo "(upstream/<component>-<version>/)."
+    echo
+    echo "| Component | Version | Licence | Source | SHA-256 | Built by | Files |"
+    echo "|---|---|---|---|---|---|---|"
+    cat "$pkgs.upstream"
+  fi
   # The AppImage runtime (build-appimage.sh's RUNTIME_URL; its source is in
   # the same archive: fetch-bundled-sources.sh). Its rows start with a
   # capital: they aren't Ubuntu packages (check-package-licenses.sh).
@@ -109,4 +154,4 @@ if [ "$copyright" = 1 ]; then
     if [ -f "$l" ]; then install -Dm644 "$l" "$A$l"; fi
   done
 fi
-echo "bundled libraries: $(wc -l < "$pkgs.names") packages; $(grep -c '^- ' "$pkgs" || true) files not from a package"
+echo "bundled libraries: $(wc -l < "$pkgs.names") packages, $(wc -l < "$pkgs.upstream") from upstream releases; $(grep -c '^- ' "$pkgs" || true) files not from a package"

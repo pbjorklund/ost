@@ -43,6 +43,9 @@ import QtQuick
 //             --perf-search-messages ("perf") and Enter: search_messages
 //             (the results page's first hits)
 //   calendar  calendar_week
+//   popups    popup_open: the title bar's, the chat list's and the open
+//             chat's menus and flyouts, the emoji picker, your profile card
+//             and a Calendar event's card, each opened twice
 //   onedrive  My files: onedrive_root; the "OST perf 300" folder's
 //             first page shown: onedrive_folder300
 //   seedchats make the --perf-seed-chats (2) group chats "OST perf chat <n>"
@@ -192,7 +195,7 @@ Item {
     // Open a chat or channel: cb(ms, ok) once its messages are shown.
     function openTimed(id, name, cb) {
         if (refs.kRail.current !== "chat") refs.kRail.pickNow("chat")
-        const start = Date.now()
+        var start = Date.now()
         chatBe.selectChat(id, name)
         timed(start, shownFor(id), 60000, cb)
     }
@@ -229,8 +232,8 @@ Item {
     function step_chats(done) {
         const targets = pickChats()
         log("chats", JSON.stringify(targets.map(c => c ? c.name : null)), JSON.stringify(targets.map(c => c ? c.id : null)))
-        let i = 0
-        const one = () => {
+        var i = 0
+        var one = () => {
             if (i >= targets.length) { done(); return }
             var c = targets[i]
             if (!c) { log("chat", i, "missing"); i++; one(); return }
@@ -304,8 +307,8 @@ Item {
         const n = Number(arg("--perf-switches", "50"))
         if (targets.length < 2) { log("switch none"); done(); return }
         const times = []
-        let i = 0
-        const one = () => {
+        var i = 0
+        var one = () => {
             if (i >= n) {
                 log("switch_p50", quantile(times, 0.5), "p90", quantile(times, 0.9), "n", times.length)
                 done()
@@ -418,7 +421,7 @@ Item {
         const c = pickChats()[0]
         if (!c) { log("send_delivered none"); done(); return }
         const runs = Number(arg("--perf-send-runs", "5"))
-        let i = 0
+        var i = 0
         // Every test message is deleted, a late one (the outbox retries a
         // send for minutes) once it arrives: up to 5 minutes after the runs.
         let pending = []
@@ -517,7 +520,7 @@ Item {
     // layout: the Teams app picked to its team list.
     function step_teams(done) {
         if (refs.kRail.split) {
-            const start = Date.now()
+            var start = Date.now()
             refs.kRail.pickNow("teams")
             timed(start, () => win.collabPane === "teams" && (chatBe.teamsJson || "[]").length > 2, 30000, (ms, ok) => {
                 log("switch_teams", ok ? ms : "timeout", "split")
@@ -537,8 +540,8 @@ Item {
         const wasOpen = rows.userOpen
         // Its channel rows laid out (the header is the column's first child).
         const shown = () => rows.open && rows.children.some(ch => ch !== header && ch.visible && ch.height > 0)
-        let i = 0
-        const one = () => {
+        var i = 0
+        var one = () => {
             if (i++ >= runs) { rows.userOpen = wasOpen; done(); return }
             rows.userOpen = false
             later(1500, () => {
@@ -616,7 +619,7 @@ Item {
     function step_calendar(done) {
         // The week's events, loaded now or (preloaded) already there.
         const preloaded = (cal.calendarJson || "").length > 2
-        const start = Date.now()
+        var start = Date.now()
         refs.kRail.pickNow("calendar")
         timed(start, () => refs.kCalendar.visible && (cal.calendarJson || "").length > 2, 30000, (ms, ok) => {
             log("calendar_week", ok ? ms : "timeout", "preloaded", preloaded ? 1 : 0)
@@ -625,9 +628,255 @@ Item {
         })
     }
 
+    // settings: Settings' first open (settings_open: made then, to its
+    // first frame), then its Devices page (devices_open), then that page's
+    // camera preview to its first frame (camera_preview; it needs a camera:
+    // OST_CAMERA_DEVICE). Nothing is captured or saved (TASK-0492).
+    function step_settings(done) {
+        var findFrame = it => {
+            if (!it) return null
+            if (it.hasFrame !== undefined && it.source === "self") return it
+            for (var c of it.children || []) { var r = findFrame(c); if (r) return r }
+            return null
+        }
+        var start = Date.now()
+        refs.kRail.pickNow("settings")
+        timed(start, () => !!win.settingsView && win.settingsView.visible, 30000, (ms, ok) => {
+            log("settings_open", ok ? ms : "timeout")
+            later(1500, () => {
+                var s2 = Date.now()
+                win.settingsView.page = "devices"
+                timed(s2, () => true, 5000, (ms2, ok2) => {
+                    log("devices_open", ok2 ? ms2 : "timeout")
+                    timed(s2, () => { var v = findFrame(win.settingsView); return !!v && v.hasFrame }, 15000, (ms3, ok3) => {
+                        log("camera_preview", ok3 ? ms3 : "timeout")
+                        win.settingsView.page = "general"
+                        refs.kRail.pickNow("chat")
+                        later(1000, done)
+                    })
+                })
+            })
+        })
+    }
+
+    // Popups' opens, first (made then, if made on first use) and second:
+    // popup_open <ms> name <popup> open <1|2>, from the call that opens it
+    // to the first frame presented after it (TASK-0492). Each is closed
+    // again 1.5 s later. --perf-hover-ms=<ms> (default 0): the pointer
+    // rests on the popup's button that long before the click, for the
+    // popups a build makes on hover (a build without that ignores it).
+    readonly property int hoverMs: Number(arg("--perf-hover-ms", "0"))
+    // --perf-focus: the keyboard comes onto the button first (Tab, or a
+    // screen reader's focus), not the pointer, for the same hoverMs.
+    readonly property bool focusFirst: Qt.application.arguments.indexOf("--perf-focus") >= 0
+    function step_popups(done) {
+        var tb = refs.kTitleBar, cl = refs.kChatList, conv = refs.kConversation
+        var chatId = chatBe.currentChatId
+        var list = [
+            ["profile_flyout", () => { tb.profileFlyoutForTest.visible = true }, () => tb.profileFlyoutForTest.opened, () => { tb.closeProfileForTest() }, () => focusFirst ? tb.focusProfileForTest() : tb.prepareProfileForTest()],
+            ["status_menu", () => tb.openProfileForTest(), () => tb.profileFlyoutForTest.opened, () => { tb.closeProfileForTest() }],
+            ["settings_more", () => tb.moreMenuForTest(true), () => tb.settingsFlyoutForTest.opened, () => { tb.moreMenuForTest(false) }, () => focusFirst ? tb.focusMoreForTest() : tb.prepareMoreForTest()],
+            ["chat_more", () => conv.openChatMenuForTest(), () => true, () => conv.closeChatMenuForTest()],
+            ["chat_row_more", () => cl.openRowMenuForTest(chatId), () => true, () => cl.closeRowMenuForTest()],
+            ["new_items", () => cl.openNewItemsForTest(), () => cl.newItemsMenuForTest().opened, () => cl.newItemsMenuForTest().close()],
+            ["list_menu", () => cl.openListMenuForTest(), () => cl.listMenuForTest().opened, () => cl.listMenuForTest().close()],
+            ["emoji_picker", () => conv.funPickerForTest().open(), () => conv.funPickerForTest().opened, () => conv.funPickerForTest().close()],
+            ["profile_card", () => win.needProfileCard().show(be.userMri), () => win.needProfileCard().opened, () => win.needProfileCard().close()]
+        ]
+        var i = 0
+        var one = () => {
+            if (i >= list.length * 2) { step_eventCard(done); return }
+            var [name, open, cond, close, hover] = list[i % list.length]
+            var n = i < list.length ? 1 : 2
+            i++
+            // What the pointer resting on the popup's button does first
+            // (where the build has it), hoverMs before the click.
+            var click = () => {
+                var start = Date.now()
+                try { open() } catch (e) { log("popup_open", "error", "name", name, String(e)); later(500, one); return }
+                timed(start, cond, 5000, (ms, ok) => {
+                    log("popup_open", ok ? ms : "timeout", "name", name, "open", n)
+                    later(1500, () => { try { close() } catch (e) {} later(1500, one) })
+                })
+            }
+            if (hoverMs > 0 && hover) { try { hover() } catch (e) {} later(hoverMs, click) } else click()
+        }
+        one()
+    }
+    // Calendar's event card (the first event of the week), first and
+    // second open.
+    function step_eventCard(done) {
+        refs.kRail.pickNow("calendar")
+        waitFor(() => refs.kCalendar && refs.kCalendar.visible && (cal.calendarJson || "").length > 2, 30000, () => later(1500, () => {
+            var evs = []
+            try { evs = JSON.parse(cal.calendarJson) } catch (e) {}
+            var ev = evs.find(e => e.subject)
+            if (!ev) { log("popup_open none name event_card"); refs.kRail.pickNow("chat"); done(); return }
+            var n = 0
+            var one = () => {
+                if (n >= 2) { refs.kRail.pickNow("chat"); done(); return }
+                n++
+                var click = () => {
+                    var start = Date.now()
+                    refs.kCalendar.cardForTest(ev.subject)
+                    timed(start, () => refs.kCalendar.detailsForTest.visible, 5000, (ms, ok) => {
+                        log("popup_open", ok ? ms : "timeout", "name", "event_card", "open", n)
+                        // (Closed, then Calendar left and shown again.)
+                        later(1500, () => { refs.kCalendar.detailsForTest.close(); refs.kRail.pickNow("chat"); later(1500, () => { refs.kRail.pickNow("calendar"); later(1500, one) }) })
+                    })
+                }
+                if (hoverMs > 0 && refs.kCalendar.prepareCard) { refs.kCalendar.prepareCard(ev); later(hoverMs, click) } else click()
+            }
+            one()
+        }))
+    }
+
+    // reader: Immersive Reader's first open on the open chat's newest
+    // message, from launch to its web view made (reader_view, with a frame).
+    // --perf-hover-ms: the message menu's Immersive Reader row highlighted
+    // that long first (a build without the warm-up ignores it; TASK-0492).
+    function step_reader(done) {
+        var host = refs.kConversation.messageHostForTest ? refs.kConversation.messageHostForTest() : null
+        var newest = () => {
+            var msgs = []
+            try { msgs = JSON.parse(chatBe.messagesJson || "[]") } catch (e) {}
+            return msgs.filter(x => x && (x.content || x.html || x.text)).pop()
+        }
+        if (!host) { log("reader_view none"); done(); return }
+        // (A chat with messages open first: --perf-chats' first, else the
+        // chat list's first.)
+        if (!newest()) {
+            var want = (arg("--perf-chats", "").split("|")[0] || "").replace(/~/g, " ")
+            var c = chats().find(x => x.name === want) || chats()[0]
+            if (c) chatBe.selectChat(c.id, c.name)
+        }
+        var run = m => {
+        var go = () => {
+            var start = Date.now()
+            host.openImmersiveReader(m)
+            // (Its token comes over the network first: reader_block is from
+            // the token's arrival, where the view is made, to the frame
+            // that shows it, the app's own part.)
+            var r0 = host.immersiveReaderObj
+            var tokenAt = 0
+            if (r0) r0.state_Changed.connect(() => { if (!tokenAt && r0.state_ === "loading") tokenAt = Date.now() })
+            timed(start, () => { var r = host.immersiveReaderObj; return !!r && !!r.web }, 15000, (ms, ok) => {
+                log("reader_view", ok ? ms : "timeout")
+                if (ok && tokenAt) log("reader_block", Date.now() - tokenAt)
+                later(1500, () => { try { host.immersiveReaderObj.close() } catch (e) {} later(1000, done) })
+            })
+        }
+        if (hoverMs > 0 && host.warmWeb) { host.warmWeb(); later(hoverMs, go) } else go()
+        }
+        waitFor(() => !!newest(), 30000, () => later(1500, () => {
+            var m = newest()
+            if (!m) { log("reader_view none"); done(); return }
+            run(m)
+        }))
+    }
+
+    // sound: a notification banner's first sound, from the banner's
+    // add() to its player playing (sound_play), and the device it plays
+    // on against Settings ▸ Devices' speaker (sound_device); then the
+    // ringtone's first start the same way (ring_play). Run it after the
+    // start has settled (TASK-0492: Qt Multimedia's backend timing).
+    function step_sound(done) {
+        var b = refs.kBanners
+        if (!b || !b.soundForTest) { log("sound_play none"); done(); return }
+        // --perf-speaker=<device description>: chosen in Settings ▸ Devices
+        // for the run, and the setting put back after.
+        var sb = refs.kSettingsBackend
+        var spk = arg("--perf-speaker", "").replace(/~/g, " ")
+        var prev = sb.setting("speakerDevice")
+        if (spk) sb.setSetting("speakerDevice", spk)
+        var t = Date.now()
+        b.add({ id: "perf-sound", kind: "message", title: "OST perf", text: "sound check", sound: "00_teams_basic_notification_r4_default", seconds: 3 })
+        var p = () => b.soundForTest()
+        waitFor(() => !!p() && p().playing, 10000, ok => {
+            log("sound_play", ok ? Date.now() - t : "timeout")
+            var dev = p() && p().audioOutput && p().audioOutput.device ? p().audioOutput.device.description : ""
+            log("sound_device", JSON.stringify(dev), "chosen", JSON.stringify(refs.kSettingsBackend.setting("speakerDevice") || ""))
+            later(3000, () => {
+                b.dismiss("perf-sound")
+                if (!refs.ringForTest) { log("ring_play none"); if (spk) sb.setSetting("speakerDevice", prev); done(); return }
+                var t2 = Date.now()
+                var r = refs.ringForTest(true)
+                waitFor(() => !!r && r.playing, 10000, ok2 => {
+                    log("ring_play", ok2 ? Date.now() - t2 : "timeout")
+                    var rdev = r && r.audioOutput && r.audioOutput.device ? r.audioOutput.device.description : ""
+                    log("ring_device", JSON.stringify(rdev))
+                    later(1500, () => { refs.ringForTest(false); if (spk) sb.setSetting("speakerDevice", prev); done() })
+                })
+            })
+        })
+    }
+
+    // renew: the silent renewal's block of the UI thread, from
+    // backend.renewSignIn() to its return (its page, RenewWeb.qml, is made
+    // in that call: renew_block), with Qt WebEngine's libraries opened off
+    // the UI thread 3 s before (--perf-preload) or not (TASK-0492).
+    function step_renew(done) {
+        var pre = Qt.application.arguments.indexOf("--perf-preload") >= 0
+        // --perf-renew-split: the web profile made first on its own
+        // (renew_profile), then the renewal with it there (renew_view).
+        var split = Qt.application.arguments.indexOf("--perf-renew-split") >= 0 && !!refs.webProfileForTest
+        var go = () => {
+            if (split) {
+                var t0 = Date.now()
+                refs.webProfileForTest()
+                log("renew_profile", Date.now() - t0, "preloaded", pre ? 1 : 0)
+            }
+            var t = Date.now()
+            be.renewSignIn()
+            log(split ? "renew_view" : "renew_block", Date.now() - t, "preloaded", pre ? 1 : 0)
+            later(10000, done)
+        }
+        if (pre && be.preloadWebEngine) { be.preloadWebEngine(); later(3000, go) } else go()
+    }
+
     function driveItems() { return ((refs.kOneDrive || {}).driveData || {}).items || [] }
+    // webapp: the first web app opened (Whiteboard, as View more apps
+    // opens it): its view made, with a frame (webapp_view: Qt WebEngine
+    // loaded and the view created), OST's host page loaded (webapp_host),
+    // then the app loaded in it (webapp_load: its TeamsJS appLoaded or
+    // success).
+    function step_webapp(done) {
+        var view = () => { var v = win.hostedAppView("whiteboard"); return v ? v.view : null }
+        // --perf-webapp-via=link: as a Teams link to the app opens it
+        // (openAppById), with nothing before it.
+        var viaLink = arg("--perf-webapp-via", "") === "link"
+        var click = () => {
+            var start = Date.now()
+            if (viaLink) win.openAppById("", "Whiteboard")
+            else refs.kRail.openAppNow("whiteboard")
+            timed(start, () => !!view(), 30000, (ms, ok) => {
+                log("webapp_view", ok ? ms : "timeout")
+                // OST's host page (a local page), then the app in its frame
+                // telling TeamsJS it has loaded.
+                timed(start, () => !!view() && view().loadProgress === 100, 60000, (ms2, ok2) => {
+                    log("webapp_host", ok2 ? ms2 : "timeout")
+                    var events = () => (win.hostedAppView("whiteboard") || {}).hostEvents || []
+                    timed(start, () => events().some(e => e === "appLoaded" || e === "success"), 60000, (ms3, ok3) => {
+                        log("webapp_load", ok3 ? ms3 : "timeout", "events", JSON.stringify(events()))
+                        refs.kRail.pickNow("chat")
+                        done()
+                    })
+                })
+            })
+        }
+        // (--perf-hover-ms=<ms>: the pointer on the app's row that long
+        // before the click.)
+        var hoverMs = Number(arg("--perf-hover-ms", "0"))
+        // (--perf-ctrl-ms=<ms>: Ctrl down that long before, as for Ctrl+1 …
+        // 9 on a pinned web app; the press as the input watch reports it.)
+        var ctrlMs = Number(arg("--perf-ctrl-ms", "0"))
+        if (hoverMs > 0 && refs.kRail.appHovered) { refs.kRail.appHovered("whiteboard"); later(hoverMs, click) }
+        else if (ctrlMs > 0 && be.ctrlPressed) { be.ctrlPressed(); later(ctrlMs, click) }
+        else click()
+    }
+
     function step_onedrive(done) {
-        const start = Date.now()
+        var start = Date.now()
         refs.kRail.pickNow("onedrive")
         // (OneDrive is made when first opened: its making is timed too.)
         const od = refs.kOneDrive
@@ -658,7 +907,7 @@ Item {
         const oids = arg("--perf-seed-oids")
         if (!oids) { log("seedchats nooids"); done(); return }
         let k = 1, made = 0
-        const one = () => {
+        var one = () => {
             while (k <= n && chats().some(c => c.name === "OST perf chat " + k)) k++
             if (k > n) { log("seedchats_done", "made", made); done(); return }
             var topic = "OST perf chat " + k
@@ -792,7 +1041,7 @@ Item {
     }
 
     function step_call(done) {
-        const start = Date.now()
+        var start = Date.now()
         callBe.makeTestCall()
         timed(start, () => callBe.callState === "connected", 60000, (ms, ok) => {
             log("call_connect", ok ? ms : "timeout")
@@ -819,7 +1068,7 @@ Item {
         // RAM is sampled (chats20_done) only after 20 chats all showed their
         // messages; otherwise chats20_incomplete, and no sample.
         let i = 0, opened = 0
-        const one = () => {
+        var one = () => {
             if (i >= list.length) {
                 if (opened === 20) log("chats20_done", opened)
                 else log("chats20_incomplete", "opened", opened, "of", list.length)

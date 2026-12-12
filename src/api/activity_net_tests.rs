@@ -20,6 +20,13 @@ fn mock_login(server: &MockServer) {
     );
 }
 
+/// A time `hours` ago: the feed keeps only Teams' 30 days.
+fn ago(hours: i64) -> String {
+    // (One "now" for the whole run: equal times stay equal, in order.)
+    static NOW: std::sync::OnceLock<jiff::Timestamp> = std::sync::OnceLock::new();
+    (*NOW.get_or_init(jiff::Timestamp::now) - jiff::SignedDuration::from_hours(hours)).to_string()
+}
+
 fn feed_url() -> String {
     format!("{CHAT}/v1/users/ME/conversations/48:notifications/messages")
 }
@@ -35,10 +42,10 @@ async fn the_work_feed_names_channels_from_their_threads() {
         200,
         json!({"messages": [
             msg("100", json!({"activityType": "reactionInChat", "activitySubtype": "like",
-                "activityTimestamp": "2026-11-05T06:09:29Z", "sourceThreadType": "chat",
+                "activityTimestamp": ago(16 * 24), "sourceThreadType": "chat",
                 "sourceThreadId": "19:x@unq.gbl.spaces", "sourceUserImDisplayName": "Ann"}), true),
             msg("101", json!({"activityType": "mention", "activitySubtype": "person",
-                "activityTimestamp": "2026-11-05T07:00:00Z", "sourceThreadType": "topic",
+                "activityTimestamp": ago(16 * 24 - 1), "sourceThreadType": "topic",
                 "sourceThreadTopic": "Team From Activity", "sourceThreadId": chan,
                 "sourceMessageId": "55", "sourceUserImDisplayName": "Bob"}), false)
         ]}),
@@ -94,7 +101,7 @@ async fn a_channel_that_cant_be_read_is_unavailable() {
         200,
         json!({"messages": [msg("200", json!({"activityType": "reply", "sourceThreadType": "space",
             "sourceThreadTopic": "Old Team", "sourceThreadId": chan, "sourceUserImDisplayName": "Cy",
-            "activityTimestamp": "2026-11-05T07:00:00Z"}), false)]}),
+            "activityTimestamp": ago(16 * 24 - 1)}), false)]}),
     );
     let seg = "19%3Aactgonechan%40thread.tacv2";
     server.json(
@@ -226,7 +233,7 @@ fn app_activity(
     location: serde_json::Value,
     thread: &str,
 ) -> serde_json::Value {
-    json!({"activityType": "msGraph", "activitySubtype": sub, "activityTimestamp": "2026-11-06T00:00:00Z",
+    json!({"activityType": "msGraph", "activitySubtype": sub, "activityTimestamp": ago(15 * 24),
         "customTapAction": "https://tasks.office.com/x", "sourceThreadId": thread,
         "activityContext": json!({"teamsAppId": app, "iconUrl": "https://teams.microsoft.com/v2/evergreen-assets/apps/x.png",
             "templateParameters": json!({"task": "Ship it"}).to_string(),
@@ -253,7 +260,7 @@ async fn app_activities_are_worded_from_their_manifests() {
             msg("5", app_activity("act-app-unknown", "taskAssigned", json!({}), ""), false),
             msg("6", json!({"activityType": "mention", "sourceUserId": "28:bot", "sourceAppId": "act-app-bot",
                 "sourceAppDisplayName": "Channel Agent", "sourceThreadType": "chat",
-                "activityTimestamp": "2026-11-01T00:00:00Z"}), false),
+                "activityTimestamp": ago(20 * 24)}), false),
         ]}),
     );
     server.json(
@@ -350,7 +357,7 @@ async fn app_definitions_that_fail_drop_app_activities() {
             // An app activity without a valid link is never shown.
             msg("2", json!({"activityType": "msGraph", "customTapAction": "not a url"}), false),
             msg("3", json!({"activityType": "call", "activitySubtype": "missedCall",
-                "sourceUserImDisplayName": "Dee", "activityTimestamp": "2026-11-01T00:00:00Z"}), true),
+                "sourceUserImDisplayName": "Dee", "activityTimestamp": ago(20 * 24)}), true),
         ]}),
     );
     server.json(
@@ -394,7 +401,7 @@ async fn a_personal_feed_is_its_own_stream() {
         200,
         json!({"messages": [{"id": "9", "conversationid": stream, "properties": {"activity": json!({
             "activityType": "reactionInChat", "activitySubtype": "heart", "sourceThreadId": "19:abc@thread.v2",
-            "sourceUserImDisplayName": "Robin Example", "activityTimestamp": "2026-11-28T00:00:00Z"}).to_string(), "isread": "false"}}]}),
+            "sourceUserImDisplayName": "Robin Example", "activityTimestamp": ago(5 * 24)}).to_string(), "isread": "false"}}]}),
     );
     let items = feed(&client, 10).await.unwrap();
     assert_eq!(items.len(), 1);

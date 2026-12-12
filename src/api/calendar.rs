@@ -5469,6 +5469,113 @@ mod tests {
     }
 
     #[test]
+    fn the_recurring_plan_is_read_and_saved_a_day_at_a_time() {
+        // Shapes from Teams on the web (OST Test 3, 2026-12-10).
+        let v = serde_json::json!([{"data": {"flexibleWorkingHours": {"segments": [
+            {"id": "W1", "workLocationType": "Unspecified",
+             "start": {"dateTime": "2026-12-09T08:00:00-08:00", "timeZone": {"name": "Pacific Standard Time"}},
+             "end": {"dateTime": "2026-12-09T17:00:00-08:00", "timeZone": {"name": "Pacific Standard Time"}},
+             "recurrenceDetailsWH": {"recurrence": {"recurrencePattern": {"weeklyRecurrencePattern": {"interval": 1, "firstDayOfWeek": "Sunday", "daysOfWeek": ["Wednesday"]}}}}},
+            {"id": "M1", "workLocationType": "Unspecified",
+             "start": {"dateTime": "2026-12-14T08:00:00-08:00", "timeZone": {"name": "Pacific Standard Time"}},
+             "end": {"dateTime": "2026-12-14T17:00:00-08:00", "timeZone": {"name": "Pacific Standard Time"}},
+             "recurrenceDetailsWH": {"recurrence": {"recurrencePattern": {"weeklyRecurrencePattern": {"interval": 1, "firstDayOfWeek": "Sunday", "daysOfWeek": ["Monday"]}}}}},
+            // (No weekday: not a recurring day.)
+            {"id": "X", "workLocationType": "Office"}]}}}]);
+        let r = super::recurring_segments(&v);
+        assert_eq!(r.as_array().map(Vec::len), Some(2));
+        assert_eq!(
+            (r[0]["id"].as_str(), r[0]["day"].as_str()),
+            (Some("W1"), Some("Wednesday"))
+        );
+        assert_eq!(r[1]["timeZone"], "Pacific Standard Time");
+        // Every day unset: the day button asks which days you go in.
+        assert!(super::plan_needs_setup(&r));
+        let mut set = r.clone();
+        set[1]["type"] = "Remote".into();
+        assert!(!super::plan_needs_setup(&set));
+        assert!(!super::plan_needs_setup(&serde_json::json!([])));
+        // The day's segment with its new location, as Set plan sends it.
+        let b = super::recurring_update_body("me@x.com", &r[0], "Office").unwrap();
+        let seg = &b[0]["variables"]["input"]["updateDetails"]["segment"];
+        assert_eq!(b[0]["operationName"], "UpdateFlexibleWorkingHours");
+        assert_eq!(b[0]["variables"]["input"]["mailboxId"], "me@x.com");
+        assert_eq!(
+            (seg["id"].as_str(), seg["workLocationType"].as_str()),
+            (Some("W1"), Some("Office"))
+        );
+        assert_eq!(seg["start"]["dateTime"], "2026-12-09T08:00:00-08:00");
+        assert_eq!(
+            seg["recurrenceDetailsWH"]["recurrence"]["recurrencePattern"]["weeklyRecurrencePattern"],
+            serde_json::json!({"firstDayOfWeek": "Sunday", "daysOfWeek": ["Wednesday"], "interval": 1})
+        );
+        assert_eq!(
+            seg["recurrenceDetailsWH"]["timeZone"]["name"],
+            "Pacific Standard Time"
+        );
+        assert!(seg["workLocationDetails"].is_null());
+        assert!(super::recurring_update_body("me@x.com", &r[0], "Moon").is_err());
+        assert!(
+            super::recurring_update_body("me@x.com", &serde_json::json!({"id": "A"}), "Office")
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn todays_office_is_their_presence_confirmed_first() {
+        let people = [
+            serde_json::json!({"address": "a@x.com", "name": "A", "mri": "8:orgid:a"}),
+            serde_json::json!({"address": "b@x.com", "name": "B", "mri": "8:orgid:b"}),
+            serde_json::json!({"address": "c@x.com", "name": "C", "mri": "8:orgid:c"}),
+            serde_json::json!({"address": "d@x.com", "name": "D", "mri": ""}),
+        ];
+        let pres = |mri: &str, loc: &str, src: &str| super::super::presence::UserPresence {
+            mri: mri.into(),
+            work_location: loc.into(),
+            work_location_source: src.into(),
+            ..Default::default()
+        };
+        let got = super::in_office_now(
+            &people,
+            &[
+                pres("8:orgid:a", "Office", "ScheduledLocation"),
+                pres("8:orgid:B", "Office", "ForcedLocation"),
+                pres("8:orgid:c", "Remote", "ForcedLocation"),
+            ],
+        );
+        let names: Vec<_> = got
+            .iter()
+            .map(|v| (v["name"].as_str(), v["confirmed"].as_bool()))
+            .collect();
+        assert_eq!(names, [(Some("B"), Some(true)), (Some("A"), Some(false))]);
+    }
+
+    #[test]
+    fn addresses_go_into_a_graph_path_encoded() {
+        assert_eq!(super::path_segment("a.b-c_d@x.com"), "a.b-c_d@x.com");
+        assert_eq!(super::path_segment("d.o'brien@x.com"), "d.o%27brien@x.com");
+        assert_eq!(super::path_segment("alice+ext@x.com"), "alice%2Bext@x.com");
+        assert_eq!(super::path_segment("a/b?c"), "a%2Fb%3Fc");
+    }
+
+    #[test]
+    fn colleagues_in_the_office_get_their_names_and_ids() {
+        let addrs = ["ost-test3@x.com".to_string(), "gone@x.com".to_string()];
+        let users = [
+            Some(serde_json::json!({"id": "0c1", "displayName": "OST Test 3"})),
+            None,
+        ];
+        let p = super::people_of(&addrs, &users);
+        assert_eq!(
+            p,
+            [
+                serde_json::json!({"address": "ost-test3@x.com", "name": "OST Test 3", "mri": "8:orgid:0c1"}),
+                serde_json::json!({"address": "gone@x.com", "name": "gone@x.com", "mri": ""}),
+            ]
+        );
+    }
+
+    #[test]
     fn without_outlook_the_week_is_graphs_working_hours_from_sunday() {
         let graph = serde_json::json!({"daysOfWeek": ["tuesday", "Saturday", "wednesday", "thursday", "friday"],
             "startTime": "09:30:00.0000000", "endTime": "18:00:00.0000000"});
@@ -7458,6 +7565,24 @@ pub async fn office_colleagues(
     zone: &str,
 ) -> Result<Vec<String>> {
     let at = |t: &str| serde_json::json!({ "dateTime": t, "timeZone": { "name": zone } });
+    let people = collaborators(mailbox, start, zone).await?;
+    if people.is_empty() {
+        return Ok(Vec::new());
+    }
+    let body = serde_json::json!([{
+        "operationName": "GetScheduleWithLocationFWH",
+        "variables": { "input": { "userId": me, "availabilityViewInterval": 30, "startTime": at(start), "endTime": at(end),
+            "schedules": people, "viewType": "WorkPlansOnly" } },
+        "query": SCHEDULE_FWH_QUERY,
+    }]);
+    let v = ows(reqwest::Method::POST, WORK_PLAN_GATEWAY, Some(&body)).await?;
+    Ok(in_office(&v))
+}
+
+/// Places' suggested collaborators for a day (`GetCollaborators`,
+/// Suggested, 40), by address.
+async fn collaborators(mailbox: &str, start: &str, zone: &str) -> Result<Vec<String>> {
+    let at = |t: &str| serde_json::json!({ "dateTime": t, "timeZone": { "name": zone } });
     // (Places names your mailbox by its object id, as the page does.)
     let cfg = crate::config::Config::load().ok();
     let oid = cfg
@@ -7471,18 +7596,68 @@ pub async fn office_colleagues(
         "query": COLLABORATORS_QUERY,
     });
     let v = ows(reqwest::Method::POST, WORK_PLAN_GATEWAY, Some(&body)).await?;
-    let people = collaborator_addresses(&v);
-    if people.is_empty() {
+    Ok(collaborator_addresses(&v))
+}
+
+/// Who's in the office now, for today's card (the hosted calendar's
+/// today's peek, read 2026-12-10): your suggested collaborators whose
+/// presence work location is Office, as `{address, name, mri, confirmed}`,
+/// `confirmed` when it wasn't taken from their plan (checked in or set by
+/// hand rather than `ScheduledLocation`), those first. Other days use the
+/// plan (`office_colleagues`).
+pub async fn office_colleagues_now(
+    client: &TeamsClient,
+    mailbox: &str,
+    start: &str,
+    zone: &str,
+) -> Result<Vec<serde_json::Value>> {
+    let addresses = collaborators(mailbox, start, zone).await?;
+    if addresses.is_empty() {
         return Ok(Vec::new());
     }
-    let body = serde_json::json!([{
-        "operationName": "GetScheduleWithLocationFWH",
-        "variables": { "input": { "userId": me, "availabilityViewInterval": 30, "startTime": at(start), "endTime": at(end),
-            "schedules": people, "viewType": "WorkPlansOnly" } },
-        "query": SCHEDULE_FWH_QUERY,
-    }]);
-    let v = ows(reqwest::Method::POST, WORK_PLAN_GATEWAY, Some(&body)).await?;
-    Ok(in_office(&v))
+    let people = colleague_people(client, &addresses).await;
+    let mris: Vec<String> = people
+        .iter()
+        .filter_map(|p| {
+            p["mri"]
+                .as_str()
+                .filter(|m| !m.is_empty())
+                .map(str::to_string)
+        })
+        .collect();
+    let presences = super::presence::get_presences(client.http(), &mris).await?;
+    let now = in_office_now(&people, &presences);
+    tracing::debug!(
+        collaborators = addresses.len(),
+        with_ids = mris.len(),
+        presences = presences.len(),
+        locations = ?presences.iter().map(|p| format!("{}/{}", p.work_location, p.work_location_source)).collect::<Vec<_>>(),
+        in_office = now.len(),
+        "today's office"
+    );
+    Ok(now)
+}
+
+/// The people whose presence says they're in the office, confirmed first.
+pub(crate) fn in_office_now(
+    people: &[serde_json::Value],
+    presences: &[super::presence::UserPresence],
+) -> Vec<serde_json::Value> {
+    let mut out: Vec<serde_json::Value> = people
+        .iter()
+        .filter_map(|p| {
+            let mri = p["mri"].as_str()?;
+            let pr = presences.iter().find(|x| x.mri.eq_ignore_ascii_case(mri))?;
+            if pr.work_location != "Office" {
+                return None;
+            }
+            let mut v = p.clone();
+            v["confirmed"] = (pr.work_location_source != "ScheduledLocation").into();
+            Some(v)
+        })
+        .collect();
+    out.sort_by_key(|v| !v["confirmed"].as_bool().unwrap_or(false));
+    out
 }
 
 const COLLABORATORS_QUERY: &str = "query GetCollaborators($input: ListCollaboratorsRequest!) {\n  listCollaborators(request: $input) {\n    collaborators {\n      id: mailboxId\n      mailboxId\n      isFavorite\n      suggestedReasons\n      source\n      primarySmtpAddress\n      sortKey\n      __typename\n    }\n    __typename\n  }\n}\n";
@@ -7610,6 +7785,184 @@ pub(crate) fn time_off_body(
     }]))
 }
 
+/// Your recurring work plan (Calendar settings ▸ Work hours and location,
+/// one weekly segment per work day): `[{id, day, type, start, end,
+/// timeZone}]`, `day` the weekday's English name, `type` Outlook's
+/// workLocationType. Teams on the web reads it with
+/// `RecurringFlexibleWorkingHoursQuery` (2026-12-10).
+pub async fn recurring_work_plan(mailbox: &str) -> Result<serde_json::Value> {
+    let body = serde_json::json!([{
+        "operationName": "RecurringFlexibleWorkingHoursQuery",
+        "variables": { "input": { "mailboxId": mailbox } },
+        "query": RECURRING_PLAN_QUERY,
+    }]);
+    let v = ows(reqwest::Method::POST, WORK_PLAN_GATEWAY, Some(&body)).await?;
+    if let Some(e) = v.pointer("/0/errors/0/message").and_then(|m| m.as_str()) {
+        bail!("Work plan: {e}");
+    }
+    Ok(recurring_segments(&v))
+}
+
+const RECURRING_PLAN_QUERY: &str = "query RecurringFlexibleWorkingHoursQuery($input: ListFlexibleWorkingHoursRequest!) {\n  flexibleWorkingHours(request: $input) {\n    segments {\n      id\n      start {\n        dateTime\n        timeZone {\n          name\n        }\n      }\n      end {\n        dateTime\n        timeZone {\n          name\n        }\n      }\n      workLocationType\n      recurrenceDetailsWH {\n        recurrence {\n          recurrencePattern {\n            weeklyRecurrencePattern {\n              interval\n              firstDayOfWeek\n              daysOfWeek\n            }\n          }\n        }\n      }\n    }\n  }\n}\n";
+
+/// The segments of a RecurringFlexibleWorkingHoursQuery answer.
+pub fn recurring_segments(v: &serde_json::Value) -> serde_json::Value {
+    let segs = v
+        .pointer("/0/data/flexibleWorkingHours/segments")
+        .or_else(|| v.pointer("/data/flexibleWorkingHours/segments"))
+        .and_then(|s| s.as_array())
+        .cloned()
+        .unwrap_or_default();
+    serde_json::Value::Array(
+        segs.iter()
+            .filter_map(|s| {
+                let week = &s["recurrenceDetailsWH"]["recurrence"]["recurrencePattern"]["weeklyRecurrencePattern"];
+                Some(serde_json::json!({
+                    "id": s["id"].as_str()?, "day": week["daysOfWeek"][0].as_str()?,
+                    "firstDayOfWeek": week["firstDayOfWeek"].as_str().unwrap_or("Sunday"),
+                    "type": s["workLocationType"], "start": s["start"]["dateTime"], "end": s["end"]["dateTime"],
+                    "timeZone": s["start"]["timeZone"]["name"],
+                }))
+            })
+            .collect(),
+    )
+}
+
+/// Whether the work plan's day button opens "Which days do you usually go
+/// to the office?" rather than the day's plan: you have work days but none
+/// has a location yet (the hosted calendar's own test, 2026-12-10).
+pub fn plan_needs_setup(recurring: &serde_json::Value) -> bool {
+    recurring
+        .as_array()
+        .is_some_and(|r| !r.is_empty() && r.iter().all(|s| s["type"] == "Unspecified"))
+}
+
+/// Save a recurring plan (the onboarding's Set plan or Confirm): each work
+/// day's weekly segment with its new location, one
+/// `UpdateFlexibleWorkingHours` each, as Teams on the web does
+/// (2026-12-10). `kinds` maps a weekday's name to Office or Remote.
+pub async fn set_recurring_plan(
+    mailbox: &str,
+    recurring: &serde_json::Value,
+    kinds: &serde_json::Value,
+) -> Result<()> {
+    // (Every day is tried; a failure is reported once all have been, so a
+    // retry finds the rest saved.)
+    let mut failed = Vec::new();
+    for seg in recurring.as_array().into_iter().flatten() {
+        let Some(day) = seg["day"].as_str() else {
+            continue;
+        };
+        let Some(kind) = kinds[day].as_str() else {
+            continue;
+        };
+        let done = match recurring_update_body(mailbox, seg, kind) {
+            Ok(body) => match ows(reqwest::Method::POST, WORK_PLAN_GATEWAY, Some(&body)).await {
+                Ok(v) => v
+                    .pointer("/0/errors/0/message")
+                    .and_then(|m| m.as_str())
+                    .map(|e| e.to_string()),
+                Err(e) => Some(format!("{e:#}")),
+            },
+            Err(e) => Some(format!("{e:#}")),
+        };
+        if let Some(e) = done {
+            failed.push(format!("{day}: {e}"));
+        }
+    }
+    if !failed.is_empty() {
+        bail!("Work plan: {}", failed.join("; "));
+    }
+    Ok(())
+}
+
+/// One recurring day's `UpdateFlexibleWorkingHours`.
+pub(crate) fn recurring_update_body(
+    mailbox: &str,
+    seg: &serde_json::Value,
+    kind: &str,
+) -> Result<serde_json::Value> {
+    if !["Office", "Remote", "Unspecified"].contains(&kind) {
+        bail!("Not a work location: {kind}");
+    }
+    let (Some(id), Some(day)) = (seg["id"].as_str(), seg["day"].as_str()) else {
+        bail!("Not a work plan day");
+    };
+    let tz = seg["timeZone"].as_str().unwrap_or("UTC");
+    Ok(serde_json::json!([{
+        "operationName": "UpdateFlexibleWorkingHours",
+        "variables": { "input": { "mailboxId": mailbox, "updateDetails": { "segment": {
+            "id": id,
+            "start": { "dateTime": seg["start"], "timeZone": { "name": tz } },
+            "end": { "dateTime": seg["end"], "timeZone": { "name": tz } },
+            "workLocationType": kind,
+            "recurrenceDetailsWH": {
+                "recurrence": { "recurrencePattern": { "weeklyRecurrencePattern": {
+                    "firstDayOfWeek": seg["firstDayOfWeek"].as_str().unwrap_or("Sunday"), "daysOfWeek": [day], "interval": 1 } } },
+                "timeZone": { "name": tz },
+            },
+            "workLocationDetails": null,
+        } } } },
+        "query": RECURRING_PLAN_MUTATION,
+    }]))
+}
+
+const RECURRING_PLAN_MUTATION: &str = "mutation UpdateFlexibleWorkingHours($input: UpdateFlexibleWorkingHoursRequest!) {\n  updateFlexibleWorkingHours(request: $input) {\n    segment {\n      id\n      __typename\n    }\n    __typename\n  }\n}\n";
+
+/// The people planned in the office, for the work plan card's avatars:
+/// `[{address, name, mri}]`, their names and ids from Graph (20 to a
+/// `$batch`); someone Graph doesn't know keeps their address as the name.
+pub async fn colleague_people(
+    client: &TeamsClient,
+    addresses: &[String],
+) -> Vec<serde_json::Value> {
+    let addresses: Vec<String> = addresses.iter().take(40).cloned().collect();
+    let paths: Vec<String> = addresses
+        .iter()
+        .map(|a| format!("/users/{}?$select=id,displayName", path_segment(a)))
+        .collect();
+    let users = super::drive_speed::graph_gets(client, &paths).await;
+    people_of(&addresses, &users)
+}
+
+/// A URL path segment: anything but letters, digits and `-._~@` percent-encoded
+/// (an address may hold `'` or `+`).
+pub(crate) fn path_segment(s: &str) -> String {
+    s.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() || b"-._~@".contains(&b) {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
+
+/// Addresses and their Graph users (in the same order) as `{address, name, mri}`.
+pub(crate) fn people_of(
+    addresses: &[String],
+    users: &[Option<serde_json::Value>],
+) -> Vec<serde_json::Value> {
+    addresses
+        .iter()
+        .take(40)
+        .enumerate()
+        .map(|(i, a)| {
+            let u = users.get(i).and_then(|u| u.as_ref());
+            let name = u
+                .and_then(|u| u["displayName"].as_str())
+                .filter(|n| !n.is_empty())
+                .unwrap_or(a);
+            let mri = u
+                .and_then(|u| u["id"].as_str())
+                .map(|id| format!("8:orgid:{id}"))
+                .unwrap_or_default();
+            serde_json::json!({ "address": a, "name": name, "mri": mri })
+        })
+        .collect()
+}
+
 /// The calendar's weather (Calendar settings ▸ Weather: `WeatherEnabled`,
 /// `WeatherUnit` 1 Celsius / 2 Fahrenheit, `WeatherLocations`): Outlook's
 /// forecast service for the first location, five days (Teams on the web,
@@ -7670,3 +8023,19 @@ pub fn weather_summary(v: &serde_json::Value, units: &str) -> serde_json::Value 
 #[cfg(test)]
 #[path = "calendar_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "calendar_groups_net_tests.rs"]
+mod groups_net_tests;
+
+#[cfg(test)]
+#[path = "calendar_invitees_net_tests.rs"]
+mod invitees_net_tests;
+
+#[cfg(test)]
+#[path = "calendar_team_event_tests.rs"]
+mod team_event_tests;
+
+#[cfg(test)]
+#[path = "calendar_other_calendar_tests.rs"]
+mod other_calendar_tests;

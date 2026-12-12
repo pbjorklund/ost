@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -19,6 +20,7 @@ import QtQuick.Controls.Basic
 //   OK.
 Popup {
     id: dlg
+    onAboutToShow: inside.active = true
     property string kind: "archive"
     property string teamName: ""
     property bool checked: false
@@ -53,72 +55,86 @@ Popup {
 
     anchors.centerIn: Overlay.overlay
     modal: true; width: 600
-    height: buttons.y + buttons.height + 52
+    height: buttonsBottom + 52
+    // Where the buttons end, once what it shows is made.
+    property real buttonsBottom: 0
     topPadding: 20; leftPadding: 30.7; rightPadding: 30.7; bottomPadding: 32
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
     Overlay.modal: Rectangle { color: theme.pick(Qt.rgba(0, 0, 0, 0.4), Qt.rgba(0, 0, 0, 0.5)) }
+    // What it shows, made when it first opens (TASK-0492).
+    Loader {
+        id: inside
+        active: false
+        width: dlg.availableWidth; height: dlg.availableHeight
+        sourceComponent: Component {
+            Item {
+                Binding { target: dlg; property: "buttonsBottom"; value: buttons.y + buttons.height }
+                width: dlg.availableWidth; height: dlg.availableHeight
 
-    Item {
-        anchors.fill: parent
-        Text {
-            id: titleText
-            y: 0.6; width: parent.width
-            wrapMode: Text.Wrap
-            textFormat: Text.PlainText
-            text: dlg.spec.title
-            font.family: theme.font; font.pixelSize: 18; font.weight: Font.DemiBold
-            lineHeight: 28; lineHeightMode: Text.FixedHeight
-            color: theme.text
-        }
-        Text {
-            id: bodyText
-            visible: dlg.spec.body.length > 0
-            y: titleText.y + titleText.height + 8; width: parent.width
-            wrapMode: Text.Wrap
-            textFormat: Text.StyledText
-            text: dlg.spec.body
-            font.family: theme.font; font.pixelSize: 14
-            lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: theme.text
-        }
-        Item {
-            id: check
-            visible: dlg.spec.check.length > 0
-            y: bodyText.y + bodyText.height
-            width: 32 + checkText.implicitWidth + 12; height: 32
-            Rectangle {
-                id: hcFill1
-                x: 8; y: 8; width: 16; height: 16; radius: 2
-                color: dlg.checked ? theme.checkedFill : "transparent"
-                border.color: dlg.checked ? theme.checkedFill : theme.textSecondary; border.width: 0.67
-                FluentIcon { visible: dlg.checked; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: theme.onFill(hcFill1, theme.textOnBrand) }
+            Item {
+                anchors.fill: parent
+                Text {
+                    id: titleText
+                    y: 0.6; width: parent.width
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                    text: dlg.spec.title
+                    font.family: theme.font; font.pixelSize: 18; font.weight: Font.DemiBold
+                    lineHeight: 28; lineHeightMode: Text.FixedHeight
+                    color: theme.text
+                }
+                Text {
+                    id: bodyText
+                    visible: dlg.spec.body.length > 0
+                    y: titleText.y + titleText.height + 8; width: parent.width
+                    wrapMode: Text.Wrap
+                    textFormat: Text.StyledText
+                    text: dlg.spec.body
+                    font.family: theme.font; font.pixelSize: 14
+                    lineHeight: 20; lineHeightMode: Text.FixedHeight
+                    color: theme.text
+                }
+                Item {
+                    id: check
+                    visible: dlg.spec.check.length > 0
+                    y: bodyText.y + bodyText.height
+                    width: 32 + checkText.implicitWidth + 12; height: 32
+                    Rectangle {
+                        id: hcFill1
+                        x: 8; y: 8; width: 16; height: 16; radius: 2
+                        color: dlg.checked ? theme.checkedFill : "transparent"
+                        border.color: dlg.checked ? theme.checkedFill : theme.textSecondary; border.width: 0.67
+                        FluentIcon { visible: dlg.checked; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: theme.onFill(hcFill1, theme.textOnBrand) }
+                    }
+                    Text {
+                        id: checkText
+                        x: 36; y: 6
+                        textFormat: Text.PlainText
+                        text: dlg.spec.check
+                        font.family: theme.font; font.pixelSize: 14
+                        lineHeight: 20; lineHeightMode: Text.FixedHeight
+                        color: dlg.checked ? theme.text : theme.textSecondary
+                    }
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: dlg.checked = !dlg.checked }
+                    Accessible.role: Accessible.CheckBox
+                    Accessible.checked: dlg.checked
+                    Accessible.name: dlg.spec.check
+                }
+                Row {
+                    id: buttons
+                    anchors.right: parent.right
+                    y: check.visible ? check.y + check.height + 8 : bodyText.visible ? bodyText.y + bodyText.height + 8 : titleText.y + titleText.height + 16
+                    spacing: 8
+                    Btn { visible: dlg.spec.cancel.length > 0; text: dlg.spec.cancel; onClicked: dlg.close() }
+                    Btn {
+                        text: dlg.spec.action; primary: true
+                        enabled: dlg.kind !== "delete" || dlg.checked
+                        onClicked: { dlg.close(); if (dlg.kind !== "lastOwner") dlg.confirmed(dlg.checked) }
+                    }
+                }
             }
-            Text {
-                id: checkText
-                x: 36; y: 6
-                textFormat: Text.PlainText
-                text: dlg.spec.check
-                font.family: theme.font; font.pixelSize: 14
-                lineHeight: 20; lineHeightMode: Text.FixedHeight
-                color: dlg.checked ? theme.text : theme.textSecondary
-            }
-            HoverHandler { cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: dlg.checked = !dlg.checked }
-            Accessible.role: Accessible.CheckBox
-            Accessible.checked: dlg.checked
-            Accessible.name: dlg.spec.check
-        }
-        Row {
-            id: buttons
-            anchors.right: parent.right
-            y: check.visible ? check.y + check.height + 8 : bodyText.visible ? bodyText.y + bodyText.height + 8 : titleText.y + titleText.height + 16
-            spacing: 8
-            Btn { visible: dlg.spec.cancel.length > 0; text: dlg.spec.cancel; onClicked: dlg.close() }
-            Btn {
-                text: dlg.spec.action; primary: true
-                enabled: dlg.kind !== "delete" || dlg.checked
-                onClicked: { dlg.close(); if (dlg.kind !== "lastOwner") dlg.confirmed(dlg.checked) }
             }
         }
     }

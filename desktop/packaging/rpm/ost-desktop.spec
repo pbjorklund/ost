@@ -62,7 +62,13 @@ BuildRequires:  qt6-qtshadertools
 %endif
 
 # The shared libraries are found automatically; Qt's QML modules and
-# plugins that OST loads at run time are not.
+# plugins that OST loads at run time are not, and neither are FFmpeg's
+# libraries, which OST opens on first use (desktop/src/ffmpeg_lazy.cpp):
+# those by the sonames of the FFmpeg it is built against.
+%global ffmpeg_requires %(for l in avutil avcodec avformat avfilter swscale; do v=$(pkg-config --modversion lib$l 2>/dev/null) && printf 'lib%%s.so.%%s()(64bit) ' "$l" "${v%%%%.*}"; done)
+%if "%{ffmpeg_requires}" != ""
+Requires:       %{ffmpeg_requires}
+%endif
 %if 0%{?suse_version}
 Requires:       qt6-declarative-imports
 Requires:       qt6-multimedia-imports

@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -49,24 +50,35 @@ Flickable {
 
     readonly property var policy: mt.callingPolicy || {}
     readonly property bool pstn: policy.pstn === true
-    property var chosen: null
-    readonly property bool canCall: chosen !== null || nameField.text.trim().length > 0
+    /// The people picked (Teams' chips, {id, name, mail}); several make a
+    /// group call (TASK-0630).
+    property var chosen: []
+    readonly property bool canCall: chosen.length > 0 || nameField.text.trim().length > 0
+    /// How much taller the box is than one line (the keypad moves down).
+    readonly property real grow: nameBox.height - 33.3
 
     function startCall() {
         if (!canCall) return
-        if (chosen) root.callPerson(chosen.id, chosen.name)
+        if (chosen.length > 1) callBackend.callPeople(JSON.stringify(chosen.map(p => p.id)), chosen.map(p => p.name).join(", "))
+        else if (chosen.length === 1) root.callPerson(chosen[0].id, chosen[0].name)
         else callBackend.callPhoneNumber(nameField.text)
-        chosen = null
+        chosen = []
         nameField.text = ""
     }
+    function pick(p) {
+        if (!chosen.some(c => c.id === p.id)) chosen = chosen.concat([p])
+        nameField.text = ""
+        nameField.forceActiveFocus()
+    }
+    function unpick(i) { const c = chosen.slice(); c.splice(i, 1); chosen = c }
     /// A key typed into the box; a pointer press moves focus to the box,
     /// a keyboard press keeps it on the keypad (arrow keys go on).
     function press(k, fromKeyboard) {
         nameField.insert(nameField.cursorPosition, k)
         if (!fromKeyboard) nameField.forceActiveFocus()
-        chosen = null
     }
-    function typeForTest(t) { nameField.text = t; chosen = null }
+    function typeForTest(t) { nameField.text = t; chosen = [] }
+    function pickForTest(p) { pick(p) }
     function pressForTest(k) { press(k) }
     function callForTest() { startCall() }
     function openForwardingForTest() { forwardRow.openMenu() }
@@ -85,30 +97,66 @@ Flickable {
         function onSignedInChanged() { if (backend.signedIn) callBackend.prepareDialPad() }
     }
 
+    // Teams' dial box: the people picked as chips (24 px picture, the
+    // name 14/16 #424242, a 12 px dismiss; 8 apart), the input after them;
+    // the box grows a line when they fill it (Teams on the web 26304).
     Rectangle {
         id: nameBox
-        x: 16; y: 18; width: 347.3; height: 33.3; radius: 4
+        x: 16; y: 18; width: 347.3; height: Math.max(33.3, chipFlow.implicitHeight + 7.3); radius: 4
         color: theme.hc(theme.dark ? "#2E2E2E" : "#F0F0F0", "#000000")
         border.color: theme.highContrast ? theme.stroke : "transparent"
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: theme.brand; visible: nameField.activeFocus }
-        TextInput {
-            id: nameField
-            x: 12; width: parent.width - 24
-            anchors.verticalCenter: parent.verticalCenter
-            font.family: theme.font; font.pixelSize: theme.base
-            color: theme.text
-            clip: true
-            onTextEdited: { root.chosen = null; if (text.trim().length > 1) searchDelay.restart() }
-            Keys.onReturnPressed: root.startCall()
-            Keys.onEnterPressed: root.startCall()
-            Text { visible: !nameField.text; text: root.pstn ? qsTr("Type a name or number") : qsTr("Type a name"); color: theme.textStrong; font: nameField.font }
-            Accessible.name: root.pstn ? qsTr("Type a name or number") : qsTr("Type a name")
+        Flow {
+            id: chipFlow
+            x: 12; y: root.chosen.length ? 3.65 : 0
+            width: parent.width - 24
+            spacing: 8
+            Repeater {
+                model: root.chosen
+                Rectangle {
+                    id: chip
+                    required property var modelData
+                    required property int index
+                    // (measured: "OST Test 1" 124.2 wide; the picture 2 in,
+                    // the name 8 after it, the dismiss 4 after the name, 6
+                    // to the edge)
+                    width: 2 + 24 + 8 + chipName.implicitWidth + 4 + 12 + 6; height: 26; radius: 4
+                    color: theme.hc(theme.dark ? "#2E2E2E" : "#F0F0F0", "#000000")
+                    Avatar { x: 2; anchors.verticalCenter: parent.verticalCenter; size: 24; name: chip.modelData.name; photoId: chip.modelData.id }
+                    Text { id: chipName; x: 34; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: chip.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
+                    FluentIcon {
+                        x: chipName.x + chipName.implicitWidth + 4; anchors.verticalCenter: parent.verticalCenter
+                        name: "dismiss-12"; size: 12; color: theme.textStrong
+                        TapHandler { onTapped: root.unpick(chip.index) }
+                    }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Remove %1").arg(chip.modelData.name)
+                    Accessible.onPressAction: root.unpick(chip.index)
+                }
+            }
+            TextInput {
+                id: nameField
+                width: root.chosen.length ? Math.max(60, contentWidth + 8) : chipFlow.width
+                height: root.chosen.length ? 26 : 33.3
+                verticalAlignment: TextInput.AlignVCenter
+                font.family: theme.font; font.pixelSize: theme.base
+                color: theme.text
+                clip: true
+                onTextEdited: if (text.trim().length > 1) searchDelay.restart()
+                Keys.onReturnPressed: root.startCall()
+                Keys.onEnterPressed: root.startCall()
+                // Backspace in an empty box takes the last person off.
+                Keys.onPressed: e => { if (e.key === Qt.Key_Backspace && text.length === 0 && root.chosen.length) { root.unpick(root.chosen.length - 1); e.accepted = true } }
+                Text { visible: !nameField.text && !root.chosen.length; anchors.verticalCenter: parent.verticalCenter; text: root.pstn ? qsTr("Type a name or number") : qsTr("Type a name"); color: theme.textStrong; font: nameField.font }
+                Accessible.name: root.pstn ? qsTr("Type a name or number") : qsTr("Type a name")
+            }
         }
+        TapHandler { onTapped: nameField.forceActiveFocus() }
         Timer { id: searchDelay; interval: 300; onTriggered: root.searchPeople(nameField.text.trim()) }
     }
     // Matches while typing.
     Rectangle {
-        visible: nameField.activeFocus && nameField.text.trim().length > 1 && !root.chosen && root.people.length > 0
+        visible: nameField.activeFocus && nameField.text.trim().length > 1 && root.people.filter(p => !root.chosen.some(c => c.id === p.id)).length > 0
         z: 10
         x: 16; y: nameBox.y + nameBox.height + 2; width: nameBox.width
         height: Math.min(240, pplCol.implicitHeight + 8); radius: 8
@@ -118,7 +166,7 @@ Flickable {
             id: pplCol
             x: 4; y: 4; width: parent.width - 8
             Repeater {
-                model: root.people.slice(0, 5)
+                model: root.people.filter(p => !root.chosen.some(c => c.id === p.id)).slice(0, 5)
                 Rectangle {
                     id: hcPerson
                     required property var modelData
@@ -131,7 +179,7 @@ Flickable {
                         Text { textFormat: Text.PlainText; text: parent.parent.modelData.mail || parent.parent.modelData.job_title || ""; font.family: theme.font; font.pixelSize: theme.small; color: theme.onFill(hcPerson, theme.textSecondary) }
                     }
                     HoverHandler { id: ph; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { root.chosen = parent.modelData; nameField.text = parent.modelData.name } }
+                    TapHandler { onTapped: root.pick(parent.modelData) }
                 }
             }
         }
@@ -141,7 +189,7 @@ Flickable {
     Item {
         id: keypad
         visible: root.pstn
-        x: 0; y: 66.3; width: 379; height: 270
+        x: 0; y: 66.3 + root.grow; width: 379; height: 270
         Accessible.role: Accessible.Grouping
         Accessible.name: qsTr("Use arrow keys to navigate between numbers and press Enter or Space to select a number.")
         Repeater {
@@ -208,7 +256,7 @@ Flickable {
 
     Rectangle {
         id: callButton
-        x: 16; y: root.pstn ? 351.3 : 82; width: 347.3; height: 32; radius: 4
+        x: 16; y: (root.pstn ? 351.3 : 82) + root.grow; width: 347.3; height: 32; radius: 4
         color: root.canCall ? (cbh.hovered ? theme.brandHover : theme.brandFill) : (theme.dark ? theme.hc("#2E2E2E", "#000000") : theme.hc("#F0F0F0", "#000000"))
         Row {
             anchors.centerIn: parent

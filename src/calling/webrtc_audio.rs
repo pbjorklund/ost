@@ -1846,6 +1846,10 @@ pub struct WebRtcAudioSession {
     /// Teams' network strength for this call (0 Good, 1 Poor, 2 Bad),
     /// rated every second.
     strength: Arc<std::sync::atomic::AtomicU8>,
+    /// Its call health counts (made by `call_health::new_session`, fed by
+    /// its receive loop): what the reconnect watch reads while its call is
+    /// the one shown, held calls' sessions keeping theirs.
+    health: Arc<super::call_health::Media>,
     /// What sending our camera needs: the socket, the peer, SRTP, and the
     /// negotiated video payload type and our SSRC.
     #[cfg(feature = "video")]
@@ -2011,6 +2015,11 @@ impl Drop for WebRtcAudioSession {
 }
 
 impl WebRtcAudioSession {
+    /// Its call health counts (see the field).
+    pub fn health(&self) -> Arc<super::call_health::Media> {
+        self.health.clone()
+    }
+
     pub fn set_muted(&self, muted: bool) {
         self.muted.store(muted, Ordering::Relaxed);
     }
@@ -3195,11 +3204,13 @@ impl WebRtcAudioSession {
             tracker
         });
 
-        // Call health counts this call from here.
-        super::call_health::begin_call();
+        // Call health counts this session from here (its counts are the
+        // call's once its path works: below).
+        let health = super::call_health::new_session();
         // Receive and demultiplex.
         let pending = ice::PendingChecks::default();
         tasks.push(tokio::spawn(recv_loop(RecvCtx {
+            health: health.clone(),
             socket: socket.clone(),
             local_pwd: local.pwd.clone(),
             remote_pwd: offer.ice_pwd.clone(),
@@ -3336,6 +3347,9 @@ impl WebRtcAudioSession {
         };
         *srtp_ctx.lock().await = Some(keys.streams()?);
         tracing::info!("DTLS-SRTP established");
+        // Its path works: its counts are the call's (a session that failed
+        // before this never took the running one's place).
+        super::call_health::adopt(health.clone());
         // Teams' verification numbers for this session (shown when the
         // call is end-to-end encrypted).
         let security_numbers = security_numbers(dtls.ssl());
@@ -3541,6 +3555,7 @@ impl WebRtcAudioSession {
         Ok(Self {
             tasks,
             strength,
+            health,
             #[cfg(feature = "video")]
             video_out,
             #[cfg(feature = "video")]
@@ -3660,6 +3675,8 @@ fn in_range(range: &std::sync::atomic::AtomicU64, ssrc: u32) -> bool {
 const MAX_ICE_PATHS: usize = 32;
 
 struct RecvCtx {
+    /// This call's health counts (its media path's liveness).
+    health: Arc<super::call_health::Media>,
     socket: Arc<UdpSocket>,
     local_pwd: String,
     /// The peer's ICE password: responses to our checks are signed with it.
@@ -3714,7 +3731,8 @@ type KeyframeSlot = Arc<std::sync::Mutex<Option<Arc<AtomicBool>>>>;
 
 async fn recv_loop(ctx: RecvCtx) {
     let mut buf = vec![0u8; RECV_BUF];
-    let health = super::call_health::current();
+    // This call's own health counts (never another call's).
+    let health = ctx.health.clone();
     let started = std::time::Instant::now();
     let mut decoder = super::audio_codec::Decoder::new(ctx.opus_pt);
     let mut rr_logged = std::time::Instant::now() - Duration::from_secs(10);
@@ -3746,6 +3764,22 @@ async fn recv_loop(ctx: RecvCtx) {
     // a line in the log every 10 s while there are any (diagnostics).
     let mut losses = (0u64, 0u64, 0u64);
     let mut losses_logged = std::time::Instant::now();
+    // The reconnect watch hears this call's path is alive at most twice a
+    // second (packets come by the hundred). Teams judges the path by ICE
+    // consent, the peer's answers to our checks (RFC 7675): once the peer
+    // has answered one, only answers count (its checks and media still
+    // arrive when ours no longer reach it); a peer that never answers them
+    // (the voicemail service's media server) is judged by its
+    // authenticated RTP and RTCP.
+    let mut consent_seen = false;
+    let alive = health.clone();
+    let mut alive_noted: Option<std::time::Instant> = None;
+    let mut note_alive = |now: std::time::Instant| {
+        if alive_noted.is_none_or(|t| now.duration_since(t) >= Duration::from_millis(500)) {
+            alive_noted = Some(now);
+            alive.path_alive();
+        }
+    };
     let pt = ctx.much_pt.load(Ordering::Relaxed);
     if pt != 0 {
         tracing::info!(pt, "meeting audio per speaker (x-much2)");
@@ -3770,7 +3804,13 @@ async fn recv_loop(ctx: RecvCtx) {
                     unsigned_logged += 1;
                     tracing::info!(%from, len, "ICE: a check we didn't answer (not signed with our password)");
                 }
-                let checked = theirs || ctx.pending.answered(data, &ctx.remote_pwd);
+                let answered = !theirs && ctx.pending.answered(data, &ctx.remote_pwd);
+                let checked = theirs || answered;
+                if answered {
+                    // (the call's reconnect watch, TASK-0628)
+                    consent_seen = true;
+                    note_alive(std::time::Instant::now());
+                }
                 if checked && ice_paths.len() < MAX_ICE_PATHS {
                     ice_paths.insert(from);
                 }
@@ -3811,6 +3851,12 @@ async fn recv_loop(ctx: RecvCtx) {
                 } else {
                     None
                 };
+                // The peer's authenticated RTCP says the path works too (a
+                // media server that stops answering consent checks, as the
+                // voicemail service's, still reports; TASK-0628).
+                if rtcp_plain.is_some() && !consent_seen {
+                    note_alive(std::time::Instant::now());
+                }
                 // Transport-wide feedback on what we send: the send-side
                 // estimate (Teams' send limit).
                 if let (Some(p), Some(b)) = (&rtcp_plain, &ctx.bwe)
@@ -3892,6 +3938,9 @@ async fn recv_loop(ctx: RecvCtx) {
                     ctx.stats.lock().await.packets_undecryptable += 1;
                     continue;
                 };
+                if !consent_seen {
+                    note_alive(arrived);
+                }
                 // Congestion control counts only the peer's authenticated
                 // packets (the header and its extensions are in the clear,
                 // so anyone could otherwise fake arrivals).

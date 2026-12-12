@@ -587,3 +587,7 @@ mod tests {
         assert!(e.loss_bps < 1_000_000.0);
     }
 }
+
+#[cfg(test)]
+#[path = "send_bwe_more_tests.rs"]
+mod more_tests;

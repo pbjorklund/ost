@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-10T02:20:00Z'
-updated_date: '2026-12-10T16:16:00Z'
+updated_date: '2026-12-11T19:05:00Z'
 labels:
   - testing
   - openssf
@@ -52,4 +52,18 @@ Built so far (#374): engine tests batch 2: Join with an ID and a breakout room's
 Built so far (#376): MUCHv2 loss concealment per speaker (and packets OST can't use), search's People section and terms, activity kinds Teams words (team added, channel shared, voicemail, unknown), calling and personal settings shown at once, and a knowledge-agent plan the VM refuses or whose host went away.
 
 Built so far (#386): call waiting's and presenting's decisions moved into tested call_waiting_logic.rs and presenting_logic.rs (when a second call can wait, the first call's hold and its undo, whose an event is, the second call's late ends, the held call's roster and hand; the call window's presenting JSON, give / take control's actions and control plane events, held keys and mouse input, the screen a share reports, a presenter's layout); call_waiting.rs and presenting.rs, now QObject and live-call glue, left out with the coordinator's approval; coverage.md states the rule for leaving a file out, and coverage.md and the OpenSSF page give both figures.
+
+Built so far (#388): engine tests batch 3: the calendar pane's groups in Outlook (made, renamed, deleted, refused), groups and calendars moved by Outlook's reorder and arranged by name one move at a time, the work plan read and set (work location, out of office) through Outlook's gateway, who's in the office, the weather's forecast, and teams-cli status's token states.
+
+Built so far (#367): teams-cli's test-support feature (its test server and test configuration for the desktop's tests, test builds only, isolated per test thread only while a test signed in), and the desktop's network tests: the Calls history's names, topics and unread missed calls, Cast's rooms, Teams free and federated profile cards, a room call's title, Share to's conversation, a sender's short name, chat members with presence, breakout rooms' actions, meeting option pickers, suggestions' Teams free names, and work location's check-in and check-out.
+
+Built so far (#391): the headset call service's and Room audio Bluetooth's decisions moved into tested hfp_calls_logic.rs and room_ble_logic.rs (whose commands count, the caller id, the modem, OST's call as ModemManager's call states, the name's outcome, why the buttons aren't offered; who wants a scan, the rooms and phones heard and kept, BlueZ's adapters, power, a device's signal and data, the beacon's data); hfp_calls.rs and room_ble.rs, now system-bus I/O, left out under the hardware and system-bus rule with the coordinator's approval.
+
+Built so far (#392): engine tests batch 4: leaving a shared or private channel (middle tier or provisioning, refusals), a channel meeting's People suggestions (contributors then members), a drive's folder and an item by name, knowledge agent citation types and primitive errors, a plain status note, Windows zone names, People and Channel suggestions, your teams' tag cards, the chat list's section order, and the send side's bandwidth estimate from transport-wide feedback.
+
+Built so far (#394): Better Together's decisions moved into tested better_together_logic.rs (the Manage devices list, a phone's status, the salt answers, a command's target and whether it's answered, a phone's response, a pairing kept, moved or forgotten, the pairing prompt's outcome, the keep-alive's misses); better_together.rs stays measured.
+
+Built so far (#397): engine tests batch 5: a meeting's invitees from your calendar (found, not there, not an iCalUId), a new event's registration form, Share's ECS defaults, and a video packetizer made with its own SVC configuration describing it in its PACSI.
+
+Built so far (#409): batch 6: the room remote's controller side against the test server (session start, the room's acceptance, pairing with the beacon's salt, commands, the room's updates, ending), room devices' PipeWire endpoints (mapping extracted, tested), Better Together's commands from unknown phones, and edge cases in messages (names, compose media, the edit box), calendar (another calendar, team events, all-day dates), chat call logs, search queries and bodies, suggestions (files, people, channels), status notes, JS strings, OAuth renewal and small backend helpers.
 <!-- SECTION:NOTES:END -->

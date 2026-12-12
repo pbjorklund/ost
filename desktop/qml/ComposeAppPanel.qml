@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import "request_ids.mjs" as RequestIds
@@ -15,6 +16,7 @@ import "request_ids.mjs" as RequestIds
 //   command, its title and description.
 Popup {
     id: root
+    onAboutToShow: inside.active = true
     property var app: ({})
     /// The search command (a query panel) or null (the command list).
     property var command: null
@@ -29,7 +31,9 @@ Popup {
     signal resultPicked(var attachment)
     parent: Overlay.overlay
     width: 340; padding: 0
-    height: Math.min(434, 103 + Math.max(40, body.implicitHeight) + 16)
+    height: Math.min(434, 103 + Math.max(40, bodyHeight) + 16)
+    // Its list's height, once what it shows is made.
+    property real bodyHeight: 0
     x: !anchorItem ? 0 : Math.min(Overlay.overlay.width - width - 8, anchorItem.mapToItem(Overlay.overlay, 0, 0).x + anchorItem.width - width)
     y: anchorItem ? anchorItem.mapToItem(Overlay.overlay, 0, 0).y - height - 8 : 0
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
@@ -79,109 +83,121 @@ Popup {
             if (root.results.length === 0) root.error = qsTr("We didn't find any matches.")
         }
     }
-    Item {
-        anchors.fill: parent
-        Rectangle {
-            x: 16; y: 17; width: 32; height: 32; radius: 16
-            color: theme.pick("#FAFAFA", "#292929", "#000000")
-            Image { anchors.centerIn: parent; width: 24; height: 24; sourceSize: Qt.size(48, 48); source: { backend.emoticonsVersion; return backend.appPicture(root.app.icon || "") }
-                asynchronous: true; fillMode: Image.PreserveAspectFit }
-        }
-        Text {
-            x: 60; y: 23; width: parent.width - 76
-            elide: Text.ElideRight
-            textFormat: Text.PlainText
-            text: root.app.name || ""
-            lineHeight: 20; lineHeightMode: Text.FixedHeight
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text
-            Accessible.role: Accessible.Heading
-        }
-        Rectangle {
-            id: box
-            visible: !!root.command
-            x: 16; y: 60; width: 308; height: 32
-            topLeftRadius: 4; topRightRadius: 4; bottomLeftRadius: 2; bottomRightRadius: 2
-            color: theme.pick("#F5F5F5", "#1F1F1F", "#000000")
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: query.activeFocus ? 2 : 0.67; color: query.activeFocus ? theme.brand : theme.textSecondary }
-            TextInput {
-                id: query
-                x: 12; width: parent.width - 48; anchors.verticalCenter: parent.verticalCenter
-                font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true
-                Text { visible: !query.text; text: qsTr("Search here"); font: query.font; color: theme.textSecondary }
-                onAccepted: root.ask(text)
-                onTextEdited: searchDelay.restart()
-                Accessible.role: Accessible.EditableText
-                Accessible.name: qsTr("Search here")
-            }
-            Timer { id: searchDelay; interval: 400; onTriggered: root.ask(query.text) }
-            FluentIcon { anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter } name: "search-20"; size: 20; color: theme.textSecondary }
-        }
-        Flickable {
-            x: 0; y: root.command ? 103 : 60
-            width: parent.width; height: parent.height - y - 8
-            contentHeight: body.implicitHeight
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            Column {
-                id: body
-                width: parent.width
+    // What it shows, made when it first opens (TASK-0492).
+    Loader {
+        id: inside
+        active: false
+        width: root.availableWidth; height: root.availableHeight
+        sourceComponent: Component {
+            Item {
+                Binding { target: root; property: "bodyHeight"; value: body.implicitHeight }
+                width: root.availableWidth; height: root.availableHeight
+            Item {
+                anchors.fill: parent
+                Rectangle {
+                    x: 16; y: 17; width: 32; height: 32; radius: 16
+                    color: theme.pick("#FAFAFA", "#292929", "#000000")
+                    Image { anchors.centerIn: parent; width: 24; height: 24; sourceSize: Qt.size(48, 48); source: { backend.emoticonsVersion; return backend.appPicture(root.app.icon || "") }
+                        asynchronous: true; fillMode: Image.PreserveAspectFit }
+                }
                 Text {
-                    visible: !!root.error
-                    x: 16; width: 308
-                    horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+                    x: 60; y: 23; width: parent.width - 76
+                    elide: Text.ElideRight
                     textFormat: Text.PlainText
-                    text: root.error
+                    text: root.app.name || ""
                     lineHeight: 20; lineHeightMode: Text.FixedHeight
-                    font.family: theme.font; font.pixelSize: 14; color: theme.text
+                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text
+                    Accessible.role: Accessible.Heading
                 }
-                BusyIndicator { visible: root.loading; running: visible; anchors.horizontalCenter: parent.horizontalCenter }
-                // The app's commands (no search command picked).
-                Repeater {
-                    model: root.command ? [] : root.commands
-                    Rectangle {
-                        id: cmdRow
-                        required property var modelData
-                        x: 8; width: 324; height: cmdCol.implicitHeight + 16; radius: 4
-                        color: cmdHover.hovered ? theme.menuHover : "transparent"
-                        Column {
-                            id: cmdCol
-                            x: 8; y: 8; width: parent.width - 16
-                            Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: cmdRow.modelData.title || cmdRow.modelData.id || ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-                            Text { visible: !!cmdRow.modelData.description; width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; text: cmdRow.modelData.description || ""; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                Rectangle {
+                    id: box
+                    visible: !!root.command
+                    x: 16; y: 60; width: 308; height: 32
+                    topLeftRadius: 4; topRightRadius: 4; bottomLeftRadius: 2; bottomRightRadius: 2
+                    color: theme.pick("#F5F5F5", "#1F1F1F", "#000000")
+                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: query.activeFocus ? 2 : 0.67; color: query.activeFocus ? theme.brand : theme.textSecondary }
+                    TextInput {
+                        id: query
+                        x: 12; width: parent.width - 48; anchors.verticalCenter: parent.verticalCenter
+                        font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true
+                        Text { visible: !query.text; text: qsTr("Search here"); font: query.font; color: theme.textSecondary }
+                        onAccepted: root.ask(text)
+                        onTextEdited: searchDelay.restart()
+                        Accessible.role: Accessible.EditableText
+                        Accessible.name: qsTr("Search here")
+                    }
+                    Timer { id: searchDelay; interval: 400; onTriggered: root.ask(query.text) }
+                    FluentIcon { anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter } name: "search-20"; size: 20; color: theme.textSecondary }
+                }
+                Flickable {
+                    x: 0; y: root.command ? 103 : 60
+                    width: parent.width; height: parent.height - y - 8
+                    contentHeight: body.implicitHeight
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    Column {
+                        id: body
+                        width: parent.width
+                        Text {
+                            visible: !!root.error
+                            x: 16; width: 308
+                            horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+                            textFormat: Text.PlainText
+                            text: root.error
+                            lineHeight: 20; lineHeightMode: Text.FixedHeight
+                            font.family: theme.font; font.pixelSize: 14; color: theme.text
                         }
-                        HoverHandler { id: cmdHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: { const c = cmdRow.modelData; root.close(); root.commandPicked(c) } }
-                        Accessible.role: Accessible.MenuItem
-                        Accessible.name: cmdRow.modelData.title || ""
+                        BusyIndicator { visible: root.loading; running: visible; anchors.horizontalCenter: parent.horizontalCenter }
+                        // The app's commands (no search command picked).
+                        Repeater {
+                            model: root.command ? [] : root.commands
+                            Rectangle {
+                                id: cmdRow
+                                required property var modelData
+                                x: 8; width: 324; height: cmdCol.implicitHeight + 16; radius: 4
+                                color: cmdHover.hovered ? theme.menuHover : "transparent"
+                                Column {
+                                    id: cmdCol
+                                    x: 8; y: 8; width: parent.width - 16
+                                    Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: cmdRow.modelData.title || cmdRow.modelData.id || ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                                    Text { visible: !!cmdRow.modelData.description; width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; text: cmdRow.modelData.description || ""; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                                }
+                                HoverHandler { id: cmdHover; cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: { const c = cmdRow.modelData; root.close(); root.commandPicked(c) } }
+                                Accessible.role: Accessible.MenuItem
+                                Accessible.name: cmdRow.modelData.title || ""
+                            }
+                        }
+                        // Search results: each attachment's preview.
+                        Repeater {
+                            model: root.command ? root.results : []
+                            Rectangle {
+                                id: resRow
+                                required property var modelData
+                                x: 8; width: 324; height: Math.max(56, resCol.implicitHeight + 16); radius: 4
+                                color: resHover.hovered ? theme.menuHover : "transparent"
+                                Image {
+                                    id: resImg
+                                    visible: !!resRow.modelData.image
+                                    x: 8; y: 8; width: 40; height: 40; sourceSize: Qt.size(80, 80)
+                                    source: { backend.emoticonsVersion; return backend.picture(resRow.modelData.image) }
+                                    asynchronous: true; fillMode: Image.PreserveAspectCrop
+                                }
+                                Column {
+                                    id: resCol
+                                    x: resImg.visible ? 56 : 8; y: 8; width: parent.width - x - 8
+                                    Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: resRow.modelData.title; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                                    Text { visible: !!resRow.modelData.text; width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; text: resRow.modelData.text; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                                }
+                                HoverHandler { id: resHover; cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: { const a = resRow.modelData.attachment; root.close(); root.resultPicked(a) } }
+                                Accessible.role: Accessible.ListItem
+                                Accessible.name: resRow.modelData.title
+                            }
+                        }
                     }
                 }
-                // Search results: each attachment's preview.
-                Repeater {
-                    model: root.command ? root.results : []
-                    Rectangle {
-                        id: resRow
-                        required property var modelData
-                        x: 8; width: 324; height: Math.max(56, resCol.implicitHeight + 16); radius: 4
-                        color: resHover.hovered ? theme.menuHover : "transparent"
-                        Image {
-                            id: resImg
-                            visible: !!resRow.modelData.image
-                            x: 8; y: 8; width: 40; height: 40; sourceSize: Qt.size(80, 80)
-                            source: { backend.emoticonsVersion; return backend.picture(resRow.modelData.image) }
-                            asynchronous: true; fillMode: Image.PreserveAspectCrop
-                        }
-                        Column {
-                            id: resCol
-                            x: resImg.visible ? 56 : 8; y: 8; width: parent.width - x - 8
-                            Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: resRow.modelData.title; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-                            Text { visible: !!resRow.modelData.text; width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; text: resRow.modelData.text; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
-                        }
-                        HoverHandler { id: resHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: { const a = resRow.modelData.attachment; root.close(); root.resultPicked(a) } }
-                        Accessible.role: Accessible.ListItem
-                        Accessible.name: resRow.modelData.title
-                    }
-                }
+            }
             }
         }
     }

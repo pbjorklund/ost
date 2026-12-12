@@ -3,9 +3,11 @@ id: TASK-0635
 title: >-
   Activity feed as Teams: remaining notification types, item ··· menu, paging,
   app and recap targets, Activity shortcuts
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@shell-agent'
 created_date: '2026-12-09T01:05:00Z'
+updated_date: '2026-12-09T12:08:00Z'
 labels:
   - parity
   - desktop
@@ -31,5 +33,27 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - [ ] #3 Scrolling to the end loads older items back to Teams' 30-day limit
 - [ ] #4 Opening an app activity (meeting recap, Planner task, other apps) goes where Teams goes
 - [ ] #5 Activity shortcuts and the filter set match Teams desktop 26304, checked side by side
-- [ ] #6 Unit tests cover the new types' parsing and wording
+- [x] #6 Unit tests cover the new types' parsing and wording
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Read Teams 26304's activity processors (titles per type), item ··· options per processor, retention and paging, app targets; check the feed on testpc2.
+2. Parse and word the remaining types (@team/@channel/@Everyone, made owner, shared channel, followed posts); unit tests.
+3. Item ··· menu (read/unread, Remove, Notification settings, turn-offs, Call back, Chat) with activity_menu.mjs + tests.
+4. 30-day paging on scroll; app items open their customTapAction.
+5. Activity shortcuts (Ctrl+Alt+U, Ctrl+Alt+M, Shift+Esc) and dialog section; live checks.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Teams 26304 activity processors (shared worker m2n: mention_team/channel via the thread's name, General, Everyone, promoted to admin, added to a shared channel, follow) and item options per processor; feed compared with Teams' Activity on testpc2 (reactions, calendar updates, missed calls, voicemail, cancellations).
+- New wording with Teams' string ids; unit tests (parse and words).
+- Item ··· (read/unread, Remove, Notification settings, Turn off likes and reactions / team and channel mentions / an app, Call back, Chat).
+- 30 days: older pages on scroll (syncState), net tests with recent times.
+- App items open their customTapAction, else the thread, else the browser.
+- Keys in Activity: Ctrl+Alt+U, Ctrl+Alt+M, Shift+Esc; the dialog's Activity feed section as Teams'. Teams 26304 has no More filters dropdown.
+- --activity-check-test logs the feed, the first item's menu, the filters and paging (run pending a build that loads; the first run caught a binding on the wrong view, fixed).
+<!-- SECTION:NOTES:END -->

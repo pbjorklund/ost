@@ -2215,3 +2215,7 @@ mod paging_tests {
 #[cfg(test)]
 #[path = "drive_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "drive_folder_net_tests.rs"]
+mod folder_net_tests;

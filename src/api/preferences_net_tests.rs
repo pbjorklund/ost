@@ -493,7 +493,11 @@ async fn calling_policy_combines_the_policies_and_voice_aggregates() {
     let sent = server.requests_to(&format!("{MT}/beta/users/effectivePolicies"));
     assert_eq!(
         sent[0].json(),
-        json!(["teamsCallingPolicy", "teamsCallParkPolicy"])
+        json!([
+            "teamsCallingPolicy",
+            "teamsCallParkPolicy",
+            "teamsMeetingPolicy"
+        ])
     );
     let agg = server.requests_to(&format!("{MT}/beta/users/useraggregatesettings"));
     assert_eq!(

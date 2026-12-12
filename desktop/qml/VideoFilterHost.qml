@@ -1,5 +1,4 @@
 import QtQuick
-import QtWebEngine
 import "pinned_nav.mjs" as PinnedNav
 
 // Teams' Filters (Frames, Styles) are Teams' Custom Filters video app: a
@@ -38,41 +37,15 @@ Item {
         callBackend.setVideoFilterActive(false)
         if (running && !hostAdded) hostAdded = true
         else if (web) {
-            if (running) setHostScript(web)
+            if (running) web.setHostScript()
             web.url = running && appOrigin ? appUrl : "about:blank"
         }
     }
-    // The TeamsJS host and frame socket, for documents of the app's origin
-    // only.
-    function setHostScript(web) {
-        if (hostOrigin === appOrigin) return
-        for (const old of web.userScripts.find("ost-teamsjs-host")) web.userScripts.remove(old)
-        hostOrigin = appOrigin
-        const script = WebEngine.script()
-        script.name = "ost-teamsjs-host"
-        // The socket's address (with its secret) stays in the shim's
-        // closure, never in a global of the page's (Q25, TASK-0572); OST's
-        // server takes only this origin's page, one connection at a time.
-        script.sourceCode = "if (location.origin === " + JSON.stringify(appOrigin) + ") {\n" + host.shim
-            + "(" + JSON.stringify(callBackend.videoFilterSocket(appOrigin)) + ")\n}"
-        script.injectionPoint = WebEngineScript.DocumentCreation
-        script.worldId = WebEngineScript.MainWorld
-        script.runsOnSubFrames = false
-        web.userScripts.insert(script)
-    }
-    function addHost(web) {
-        setHostScript(web)
-        // Its frames come from OST: it never needs a camera device
-        // (src/media_gate.js; this view isn't in OST's web profile).
-        const gate = WebEngine.script()
-        gate.name = "ost-media-gate"
-        gate.sourceCode = appHostBackend.mediaGateScript()
-        gate.injectionPoint = WebEngineScript.DocumentCreation
-        gate.worldId = WebEngineScript.MainWorld
-        gate.runsOnSubFrames = true
-        web.userScripts.insert(gate)
-        web.url = running && appOrigin ? appUrl : "about:blank"
-    }
+    // (The TeamsJS host script and the media gate go in from the view's
+    // own file, VideoFilterWeb.qml, which has Qt WebEngine's types.)
+    /// The app's page has loaded (VideoFilterWeb.qml): wait for it to ask
+    /// for frames.
+    function pageLoaded() { check.restart() }
     /// Test hook: log what the next `n` frames look like after the app.
     function probe(n) { if (web) web.runJavaScript("window.ostProbe = " + n) }
     onEffectIdChanged: if (ready && web && effectId.length > 0) web.runJavaScript("window.ostSelectEffect(" + JSON.stringify(effectId) + ")")
@@ -157,29 +130,15 @@ Item {
         }
     })`
 
+    // The view (VideoFilterWeb.qml), by its address: Qt WebEngine is
+    // loaded once a web page is first shown (TASK-0492).
     Loader {
         id: viewLoader
         anchors.fill: parent
         active: host.hostAdded
-        onLoaded: host.addHost(item)
-        sourceComponent: WebEngineView {
-            settings.webGLEnabled: true
-            settings.localContentCanAccessRemoteUrls: false
-            // The app's own pages only; nothing it asks for is granted (its
-            // frames come from OST, not a camera).
-            onNavigationRequested: req => {
-                if (PinnedNav.navigation(req.url.toString(), req.isMainFrame, host.appOrigin) === "reject") {
-                    if (req.isMainFrame) console.warn("filter app: refused a page off", host.appOrigin)
-                    req.reject()
-                }
-            }
-            onPermissionRequested: p => p.deny()
-            onJavaScriptConsoleMessage: (level, message, line, source) => {
-                if (message.startsWith("OSTVFX") || level === WebEngineView.ErrorMessageLevel) console.warn("filter app:", message)
-            }
-            // Only the app's page is polled (not about:blank once it's off).
-            onLoadingChanged: req => { if (req.status === WebEngineView.LoadSucceededStatus && host.running) check.restart() }
-        }
+        // (Unset when it goes: a Loader's initial properties serve one load.)
+        onActiveChanged: if (active && !item) setSource("VideoFilterWeb.qml", { host: host, appHost: appHostBackend, call: callBackend }); else if (!active) source = ""
+        onLoaded: host.web.addHost()
     }
     // Once the app has asked for frames: choose the filter and open the
     // camera path to it.

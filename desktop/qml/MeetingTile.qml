@@ -276,12 +276,18 @@ Item {
                 readonly property bool micOff: mt.self ? (!!mt.call && (mt.call.muted || !mt.call.hasAudio)) : !!mt.person.muted
                 // Your network strength (Teams' local-nsi): three 2 px bars
                 // at 4/8/12 in an 18 px glyph, unlit ones at 30 %, then 3 px.
+                // Someone else's once their client says it's poor or bad,
+                // and for 120 s after it's good again (Teams'
+                // CallingParticipantNsi, from their clientMediaUfd state;
+                // CallWindow.remoteStrength; TASK-0646).
                 Item {
                     id: nsi
-                    visible: mt.self && !!mt.call && mt.call.nsiVisible
+                    readonly property string remote: mt.self || !mt.call ? "" : mt.call.remoteStrength(mt.person)
+                    visible: !!mt.call && (mt.self ? mt.call.nsiVisible : remote !== "")
                     width: 21; height: 18
                     anchors.verticalCenter: parent.verticalCenter
-                    readonly property int lit: !mt.call ? 3 : mt.call.networkStrength === "Bad" ? 1 : mt.call.networkStrength === "Poor" ? 2 : 3
+                    readonly property string strength: mt.self ? (mt.call ? mt.call.networkStrength : "Good") : remote
+                    readonly property int lit: strength === "Bad" ? 1 : strength === "Poor" ? 2 : 3
                     Repeater {
                         model: 3
                         Rectangle {
@@ -293,10 +299,10 @@ Item {
                         }
                     }
                     HoverHandler {
-                        onHoveredChanged: if (hovered) mt.call.showNetworkPopover(nsi); else mt.call.leaveNetworkPopover()
+                        onHoveredChanged: if (hovered) mt.call.showNetworkPopover(nsi, nsi.remote, mt.call.remoteFeedback(mt.person)); else mt.call.leaveNetworkPopover()
                     }
                     Accessible.role: Accessible.Graphic
-                    Accessible.name: mt.call ? mt.call.networkHeading : ""
+                    Accessible.name: nsi.strength === "Bad" ? qsTr("Connection is weak") : nsi.strength === "Poor" ? qsTr("Connection is unstable") : qsTr("Connection is good")
                 }
                 Text {
                     visible: !mt.nameless

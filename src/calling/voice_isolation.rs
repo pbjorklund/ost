@@ -181,9 +181,9 @@ async fn download(path: &Path) -> anyhow::Result<Vec<u8>> {
     let builder =
         || reqwest::Client::builder().user_agent(concat!("OST/", env!("CARGO_PKG_VERSION")));
     // Tests send it to their local server (crate::test_support).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     let routed = crate::auth::token_hosts::test_route::client(builder());
-    #[cfg(not(test))]
+    #[cfg(not(any(test, feature = "test-support")))]
     let routed = None;
     let client = match routed {
         Some(c) => c,

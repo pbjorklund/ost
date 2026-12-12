@@ -36,7 +36,7 @@ pub async fn connect_with_timeout<R>(request: R) -> Result<(WsStream, Response)>
 where
     R: IntoClientRequest + Unpin,
 {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     let request = crate::test_support::ws_route(request.into_client_request()?);
     let connect = tokio_tungstenite::connect_async_tls_with_config(
         request,

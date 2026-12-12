@@ -27,8 +27,9 @@ pub mod private_files;
 pub mod private_fs;
 pub mod redact;
 pub mod svg;
-#[cfg(test)]
-pub(crate) mod test_support;
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub mod test_support;
 pub mod text;
 pub mod tls;
 pub mod trouter;

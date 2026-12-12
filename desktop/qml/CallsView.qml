@@ -1,5 +1,7 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import QtMultimedia
 
 // The Calls app, laid out as Teams desktop's (measured at 1x): a header
 // with the Calls tile, the Personal tab and View contacts; then three
@@ -85,8 +87,9 @@ Item {
         if (t === "missed" && !root.isMissed(c)) return false
         if (t === "incoming" && !(c.direction === "incoming" && !root.isMissed(c))) return false
         if (t === "outgoing" && c.direction !== "outgoing") return false
-        // (no voicemail in the Calls history without Teams Phone)
-        if (t === "voicemail") return false
+        // A call with the voicemail its caller left (Teams' Voicemail
+        // filter: isOwnVoicemail or voicemailMetadata).
+        if (t === "voicemail" && !c.voicemail) return false
         if (root.filtering && root.nameFilter.trim()) {
             // Teams matches the person the call resolves to (not a group
             // call's chat name), ignoring spaces, brackets, - and +.
@@ -109,9 +112,25 @@ Item {
     }
     property bool historyOpen: true
     property bool speedDialShown: true
-    // Speed dial: people you call often (kept on this device).
-    property var speedDial: { try { return JSON.parse(settingsBackend.setting("speedDial") || "[]") } catch (e) { return [] } }
-    function saveSpeedDial(list) { speedDial = list; settingsBackend.setSetting("speedDial", JSON.stringify(list)) }
+    // Speed dial: Teams keeps it in your account, as the speed dial
+    // ("Favorites") system tag on your contacts (287061
+    // setSpeedDialSystemTag; TASK-0630), so Teams and OST show one list.
+    /// Your contacts ([{id, mri, name, speed_dial, …}], the People app's).
+    property var contacts: []
+    /// Whether `mri` is one of your contacts (the Add contact item).
+    function hasContact(mri) {
+        var m = String(mri).toLowerCase()
+        return (root.contacts || []).some(function (c) { return (c.mri || "").toLowerCase() === m })
+    }
+    // (a contact with only a phone number is dialled by it: "4:<number>")
+    readonly property var speedDial: contacts.filter(c => c.speed_dial && (c.mri || (c.phones || []).length > 0))
+        .map(c => c.mri ? { id: oidOf(c.mri), mri: c.mri, name: c.name, contact: c }
+                        : { id: "4:" + c.phones[0], mri: "4:" + c.phones[0], name: c.name || c.phones[0], contact: c })
+    /// Add someone ({mri, name}): tags their contact, or (not a contact
+    /// yet) opens Add contact for them, which tags it once saved, as
+    /// Teams' editor in speed dial mode does.
+    signal addSpeedDial(var person)
+    signal removeSpeedDial(var contact)
     property bool addingSpeedDial: false
     /// The call whose Details are open (its message id), "" for none.
     property string selectedId: ""
@@ -180,6 +199,8 @@ Item {
         }
         const caller = c.is_group ? (c.originator_name || "") : ""
         if (c.direction === "outgoing") return qsTr("Outgoing", "calling:kbaldu462")
+        // A voicemail on a call that wasn't missed (forwarded straight to it).
+        if (c.voicemail && !isMissed(c) && !caller) return qsTr("Forwarded to voicemail", "calling:k1o6yucp0")
         if (isMissed(c)) return caller ? qsTr("Missed incoming from %1", "calling:k6vhphwyh").arg(caller) : qsTr("Missed incoming", "calling:k36wdsx6g")
         return caller ? qsTr("Incoming from %1", "calling:k232pknp6").arg(caller) : qsTr("Incoming", "calling:k2j3ykqvs")
     }
@@ -265,8 +286,8 @@ Item {
         if (!pstn) its.push({ key: "chat", label: qsTr("Chat", "calling:kbjiypjsi") })
         its.push({ key: "remove", label: qsTr("Remove from view", "calling:k7kzq6d1n") })
         if (!c.is_group && c.peer_mri && !isSelf(c)) {
-            if (!root.speedDial.some(s => s.id === oidOf(c.peer_mri))) its.push({ key: "speeddial", label: qsTr("Add to speed dial", "calling:kblargjnx") })
-            if (!root.isContact(c.peer_mri)) its.push({ key: "contact", label: qsTr("Add contact", "calling:k8q1n3jdg") })
+            if (!root.speedDial.some(s => s.id === oidOf(c.peer_mri) || String(c.peer_mri).startsWith("4:") && String(s.id).replace(/[^0-9]/g, "") === String(c.peer_mri).replace(/[^0-9]/g, ""))) its.push({ key: "speeddial", label: qsTr("Add to speed dial", "calling:kblargjnx") })
+            if (!root.hasContact(c.peer_mri)) its.push({ key: "contact", label: qsTr("Add contact", "calling:k8q1n3jdg") })
         }
         if (pstn) its.push(isBlocked(c.peer_mri) ? { key: "unblock", label: qsTr("Unblock", "calling:k60kit4ha") } : { key: "block", label: qsTr("Block", "calling:kc2ylt7up") })
         its.push({ key: "report", label: qsTr("Report call", "calling:kjwuxd0j") })
@@ -277,7 +298,7 @@ Item {
         if (key === "callback") { if (isPstn(c)) callBack(c); else root.startCall(t.mri, t.name, t.thread, false) }
         else if (key === "chat") root.openChat(t.mri, t.name, t.thread, t.people)
         else if (key === "remove") { if (root.selectedId === c.message_id) root.selectedId = ""; callBackend.removeCall(c.message_id) }
-        else if (key === "speeddial") root.saveSpeedDial(root.speedDial.concat([{ id: oidOf(c.peer_mri), name: c.peer_name }]))
+        else if (key === "speeddial") root.addSpeedDial({ mri: c.peer_mri, name: c.peer_name })
         // (a phone number: a new contact with that number, as Teams' editor
         // opens for one)
         else if (key === "contact") root.addContact(isPstn(c) ? { phone: c.peer_number || String(c.peer_mri).slice(2) } : { mri: c.peer_mri, name: c.peer_name })
@@ -641,7 +662,7 @@ Item {
                 }
                 Column {
                     x: 64; anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - 64 - (row.hot ? (root.canCallBack(row.modelData) ? 130 : 60) : 100)
+                    width: parent.width - 64 - (row.hot ? (root.canCallBack(row.modelData) ? 130 : 60) : 100 + (row.modelData.voicemail ? 32 : 0))
                     Item {
                         width: parent.width; height: rowName.height
                         Text {
@@ -675,8 +696,20 @@ Item {
                         }
                     }
                 }
+                // A voicemail left on the call (Teams' extra info cell, 287061
+                // `ql`: the Voicemail glyph before the date, red on a missed
+                // call; TASK-0606).
+                FluentIcon {
+                    visible: !row.hot && !!row.modelData.voicemail
+                    anchors.right: timeCol.left; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
+                    name: "voicemail-20"; size: 20
+                    color: theme.onFill(row, row.missed ? theme.redForeground1 : theme.textSecondary)
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: qsTr("Voicemail", "calling:k936zg0bf")
+                }
                 // The time or date, the duration under it.
                 Column {
+                    id: timeCol
                     visible: !row.hot
                     anchors.right: parent.right; anchors.rightMargin: 30; anchors.verticalCenter: parent.verticalCenter
                     Text {
@@ -939,7 +972,8 @@ Item {
         // or answered it), when it ended, and its total time.
         Rectangle {
             id: timeline
-            x: 20; y: detDivider.y + 23; width: parent.width - 35
+            // (under the call's voicemail when it has one, 10 apart)
+            x: 20; y: vmCard.visible ? vmCard.y + vmCard.height + 10 : detDivider.y + 23; width: parent.width - 35
             height: tlCol.implicitHeight + 16
             radius: 4
             color: theme.surface
@@ -984,6 +1018,156 @@ Item {
                     width: parent.width; height: 40
                     Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Total call time", "calling:k8fmyxpa1"); font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
                     Text { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: timeline.c ? root.duration(timeline.c) : ""; font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
+                }
+            }
+        }
+        // The call's voicemail, above its timeline (TASK-0630; Teams' history
+        // item summary, 287061 VoicemailAudioRenderer, measured in Teams on
+        // the web 26304, 2026-12-09): a 325-wide card (1 px #F0F0F0, radius
+        // 4, padding 10), "Voicemail" (12/700), 16 under it the transcript
+        // (14/20 italic; Teams' unavailable sentence without one), 16 under
+        // that the player row: play / pause (32, the glyph 20 brand), the
+        // position slider (arrow keys step), the time played (12) and the
+        // playback speed (96 wide, "1x" 12/600 and a chevron; 2x, 1.5x, 1x,
+        // 0.5x).
+        Rectangle {
+            id: vmCard
+            readonly property var vm: details.c && details.c.voicemail ? details.c.voicemail : null
+            readonly property var vmData: {
+                const j = callBackend.voicemailJson ? JSON.parse(callBackend.voicemailJson) : null
+                return j && vm && j.key === vm.internet_message_id ? j : null
+            }
+            // (asked each time: the one shown is the latest, so a load
+            // still out for another doesn't replace it; it isn't fetched
+            // again when it's the one loaded)
+            onVmChanged: { vmPlayer.stop(); if (vm && vm.internet_message_id) callBackend.loadVoicemail(vm.internet_message_id) }
+            visible: !!vm
+            x: 20; y: detDivider.y + 23; width: parent.width - 35
+            height: vmCol.implicitHeight + 22
+            radius: 4
+            color: "transparent"
+            border.color: theme.dividerSoft
+            property real rate: 1
+            MediaPlayer {
+                id: vmPlayer
+                source: vmCard.vmData && vmCard.vmData.audio ? "file://" + vmCard.vmData.audio : ""
+                audioOutput: AudioOutput {}
+                playbackRate: vmCard.rate
+            }
+            Column {
+                id: vmCol
+                x: 11; y: 11; width: parent.width - 22
+                Text {
+                    height: 17.14; verticalAlignment: Text.AlignVCenter
+                    text: qsTr("Voicemail", "calling:k936zg0bf")
+                    font.family: theme.font; font.pixelSize: 12; font.weight: Font.Bold; color: theme.text
+                    Accessible.role: Accessible.Heading; Accessible.name: text
+                }
+                Item { width: 1; height: 16 }
+                // A long transcript scrolls in its own space (Play and the
+                // timeline below it stay in view).
+                Flickable {
+                    id: vmTranscriptFlick
+                    width: parent.width
+                    height: Math.min(vmTranscript.implicitHeight, 160)
+                    contentHeight: vmTranscript.implicitHeight
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    interactive: contentHeight > height
+                    ScrollBar.vertical: ScrollBar { policy: vmTranscriptFlick.interactive ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+                    Text {
+                        id: vmTranscript
+                        width: vmTranscriptFlick.width - (vmTranscriptFlick.interactive ? 10 : 0)
+                        wrapMode: Text.Wrap
+                        textFormat: Text.PlainText
+                        text: vmCard.vmData && vmCard.vmData.transcript ? vmCard.vmData.transcript
+                              : qsTr("Voicemail transcript is unavailable because the audio quality was not clear enough to transcribe.")
+                        font.family: theme.font; font.pixelSize: 14; font.italic: !(vmCard.vmData && vmCard.vmData.transcript)
+                        lineHeight: 20; lineHeightMode: Text.FixedHeight
+                        color: theme.text
+                    }
+                }
+                Item { width: 1; height: 16 }
+                Row {
+                    width: parent.width; height: 32
+                    Rectangle {
+                        id: vmPlay
+                        width: 32; height: 32; radius: 4
+                        color: vpH.hovered ? theme.rowHover : "transparent"
+                        readonly property bool playing: vmPlayer.playbackState === MediaPlayer.PlayingState
+                        FluentIcon { anchors.centerIn: parent; name: vmPlay.playing ? "pause" : "play-20"; size: 20; color: theme.onFill(vmPlay, theme.brandForeground1) }
+                        HoverHandler { id: vpH; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: vmPlay.playing ? vmPlayer.pause() : vmPlayer.play() }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: vmPlay.playing ? qsTr("Pause", "calling:kbu0gbyiv") : qsTr("Play Voicemail", "calling:k1iy8aaqr")
+                        Accessible.onPressAction: vmPlay.playing ? vmPlayer.pause() : vmPlayer.play()
+                        enabled: !!vmCard.vmData && !!vmCard.vmData.audio
+                    }
+                    Slider {
+                        id: vmSlider
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - vmPlay.width - vmTime.width - vmRate.width
+                        height: 20
+                        from: 0; to: Math.max(1, vmPlayer.duration)
+                        stepSize: 5000
+                        onMoved: vmPlayer.position = value
+                        // (a Binding, not value's own: a seek sets value,
+                        // which would end a plain binding and freeze the
+                        // thumb while playback goes on)
+                        Binding on value { value: vmPlayer.position; when: !vmSlider.pressed }
+                        Accessible.name: qsTr("Voicemail playback position slider")
+                        background: Rectangle {
+                            x: vmSlider.leftPadding; y: (vmSlider.height - height) / 2
+                            width: vmSlider.availableWidth; height: 4; radius: 2
+                            color: theme.pick("#C7C7C7", "#5C5C5C", "#FFFFFF")
+                            Rectangle { width: vmSlider.visualPosition * parent.width; height: parent.height; radius: 2; color: theme.brandFill }
+                        }
+                        handle: Rectangle {
+                            x: vmSlider.leftPadding + vmSlider.visualPosition * (vmSlider.availableWidth - width)
+                            y: (vmSlider.height - height) / 2
+                            width: 20; height: 20; radius: 10
+                            color: theme.brandFill
+                            border.width: 4; border.color: theme.surface
+                        }
+                    }
+                    Text {
+                        id: vmTime
+                        width: 24; height: 32; verticalAlignment: Text.AlignVCenter
+                        textFormat: Text.PlainText
+                        text: {
+                            const s = Math.ceil(vmPlayer.position / 1000)
+                            return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0")
+                        }
+                        font.family: theme.font; font.pixelSize: 12; color: theme.text
+                    }
+                    Rectangle {
+                        id: vmRate
+                        width: 96; height: 32; radius: 4
+                        color: vrH.hovered ? theme.rowHover : "transparent"
+                        Row {
+                            anchors.centerIn: parent; spacing: 4
+                            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: vmCard.rate + "x"; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.textStrong }
+                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.textStrong }
+                        }
+                        HoverHandler { id: vrH; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: rateMenu.open() }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("Playback speed %1x").arg(vmCard.rate)
+                        Menu {
+                            id: rateMenu
+                            y: parent.height
+                            Repeater {
+                                model: [2, 1.5, 1, 0.5]
+                                MenuItem {
+                                    required property var modelData
+                                    text: modelData + "x"
+                                    checkable: true
+                                    checked: vmCard.rate === modelData
+                                    onTriggered: vmCard.rate = modelData
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -1041,7 +1225,7 @@ Item {
                     TapHandler {
                         onTapped: {
                             const p = parent.modelData
-                            if (!root.speedDial.some(s => s.id === p.id)) root.saveSpeedDial(root.speedDial.concat([{ id: p.id, name: p.name }]))
+                            if (!root.speedDial.some(s => s.id === p.id)) root.addSpeedDial({ mri: "8:orgid:" + p.id, name: p.name, mail: p.mail || "" })
                             addField.text = ""; root.addingSpeedDial = false
                         }
                     }
@@ -1076,7 +1260,7 @@ Item {
                             HoverHandler { id: sbh; cursorShape: Qt.PointingHandCursor }
                             TapHandler {
                                 // (a phone number from the history is dialled)
-                                onTapped: parent.modelData.icon !== "call-20" ? root.saveSpeedDial(root.speedDial.filter(s => s.id !== sd.modelData.id))
+                                onTapped: parent.modelData.icon !== "call-20" ? root.removeSpeedDial(sd.modelData.contact)
                                     : String(sd.modelData.id).startsWith("4:") ? callBackend.callPhoneNumber(String(sd.modelData.id).slice(2))
                                     : root.callPerson(sd.modelData.id, sd.modelData.name)
                             }

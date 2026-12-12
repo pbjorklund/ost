@@ -3,6 +3,8 @@ use cxx_qt_build::{CxxQtBuilder, QmlFile, QmlModule};
 fn main() {
     let mut qml = vec![
         "qml/Main.qml",
+        "qml/WebProfile.qml",
+        "qml/RenewWeb.qml",
         "qml/Theme.qml",
         "qml/PlainToolTips.qml",
         "qml/FluentIcon.qml",
@@ -17,6 +19,7 @@ fn main() {
         "qml/Avatar.qml",
         "qml/AvailabilityBox.qml",
         "qml/SignIn.qml",
+        "qml/SignInWeb.qml",
         "qml/CallWindow.qml",
         "qml/CallsView.qml",
         "qml/CallsDialPane.qml",
@@ -53,6 +56,8 @@ fn main() {
         "qml/DeviceCartDialog.qml",
         "qml/ManageAppsView.qml",
         "qml/WebApp.qml",
+        "qml/WebAppWeb.qml",
+        "qml/WebAppPrinter.qml",
         "qml/AppDetailsDialog.qml",
         "qml/ContextlessDialog.qml",
         "qml/AgentStore.qml",
@@ -127,12 +132,16 @@ fn main() {
         "qml/CompactCallWindow.qml",
         "qml/CallMonitorSuggestion.qml",
         "qml/AdmitSuspectedDialog.qml",
+        "qml/AudioDropInRoster.qml",
+        "qml/RingOthersDialog.qml",
         "qml/PeoplePane.qml",
         "qml/ConfirmDialog.qml",
+        "qml/TransferDialog.qml",
         "qml/PersonalRefusedDialog.qml",
         "qml/MeetingFileShareDialog.qml",
         "qml/LiveMeetingsDialog.qml",
         "qml/AudioFlyout.qml",
+        "qml/MicLevelIcon.qml",
         "qml/NoiseSuppressionChoice.qml",
         "qml/InviteDialog.qml",
         "qml/AudioTestDialog.qml",
@@ -144,6 +153,7 @@ fn main() {
         "qml/EffectTile.qml",
         "qml/VideoEffectsState.qml",
         "qml/VideoFilterHost.qml",
+        "qml/VideoFilterWeb.qml",
         "qml/AvatarHost.qml",
         "qml/AvatarNotice.qml",
         "qml/AvatarPicker.qml",
@@ -169,6 +179,8 @@ fn main() {
         "qml/BreakoutRoomsPane.qml",
         "qml/BreakoutTextDialog.qml",
         "qml/RenameMyselfDialog.qml",
+        "qml/PreMeetingConsentDialog.qml",
+        "qml/CaptchaDialog.qml",
         "qml/GreetingDialog.qml",
         "qml/CameraSettingsDialog.qml",
         "qml/CallAlert.qml",
@@ -184,6 +196,7 @@ fn main() {
         "qml/TaskModuleDialog.qml",
         "qml/ShareToOutlookDialog.qml",
         "qml/ImmersiveReader.qml",
+        "qml/ImmersiveReaderWeb.qml",
         "qml/EventsView.qml",
         "qml/EventPeoplePicker.qml",
         "qml/EventStagePreview.qml",
@@ -282,6 +295,8 @@ fn main() {
         "qml/ScheduledMeetingCard.qml",
         "qml/FindPane.qml",
         "qml/ChannelCalendarTab.qml",
+        "qml/WorkPlanSetup.qml",
+        "qml/WorkPlanCard.qml",
         "qml/ChannelMeetingsPane.qml",
         "qml/ChannelAudiencePopover.qml",
         "qml/FeedbackWindow.qml",
@@ -293,6 +308,7 @@ fn main() {
         "qml/SharePeoplePicker.qml",
         "qml/SharePointPicture.qml",
         "qml/OdspCopilotPane.qml",
+        "qml/OdspCopilotWeb.qml",
         "qml/FileActions.qml",
         "qml/DetailsPane.qml",
         "qml/FilePreview.qml",
@@ -322,6 +338,7 @@ fn main() {
         "qml/PaPane.qml",
         "qml/ChatNotesTab.qml",
         "qml/LoopPage.qml",
+        "qml/LoopPageWeb.qml",
         "qml/LoopCard.qml",
         "qml/LoopAccessPopover.qml",
         "qml/LoopChromeBar.qml",
@@ -343,6 +360,7 @@ fn main() {
         "qml/LoopCommandingSurface.qml",
         "qml/RecapCard.qml",
         "qml/RecapWindow.qml",
+        "qml/PinnedPlayerWeb.qml",
         "qml/AudioRecapPlayer.qml",
         "qml/RecapShareDialog.qml",
         "qml/RecapTemplateEditor.qml",
@@ -357,11 +375,13 @@ fn main() {
         "qml/SharingControlBar.qml",
         "qml/ContentStage.qml",
         "qml/PptLiveStage.qml",
+        "qml/PptLiveWeb.qml",
         "qml/AnnotationOverlay.qml",
         "qml/ControlAlert.qml",
         "qml/ControlCapture.qml",
         "qml/ShareZoom.qml",
         "qml/ShareZoomButtons.qml",
+        "qml/MeetingAppsPane.qml",
         "qml/ContentCameraDialog.qml",
         "qml/MtmaHub.qml",
         "qml/CopilotUpsellView.qml",
@@ -544,10 +564,9 @@ fn main() {
     // qt6-shadertools) into OUT_DIR and served beside the QML as
     // shaders/<name>.frag.qsb.
     let shader_qrc = bake_shaders();
-    // Qt WebEngine comes with Qt's installation, or from a prefix of its own
-    // (see webengine_apart).
-    let webengine = webengine_apart();
-    let webengine_is_qts = webengine.is_none();
+    // Qt WebEngine isn't linked: QML loads it (its QtWebEngine import) the
+    // first time a web page is shown, so an idle OST doesn't hold its
+    // libraries (TASK-0492; src/webengine.cpp).
     // By default cxx-qt-build exports a crate's C++ headers and watches the
     // whole crate folder for them. This crate has no headers, so that watch
     // only made editing a test, a package file or anything else under
@@ -576,22 +595,12 @@ fn main() {
         .qt_module("Multimedia")
         .qrc_resources(resources)
         .qrc(&shader_qrc);
-    let builder = if webengine.is_none() {
-        builder.qt_module("WebEngineQuick")
-    } else {
-        builder
-    };
-    let webengine_includes: Vec<std::path::PathBuf> =
-        webengine.map(|l| l.include_paths).unwrap_or_default();
     // The C++ side's test-harness-only code (diagnostics and test hooks)
     // is compiled only into harness builds, as the Rust side's is.
     let harness = std::env::var_os("CARGO_FEATURE_TEST_HARNESS").is_some();
     // SAFETY: only adds source files and include paths to the C++ build.
     let builder = unsafe {
         builder.cc_builder(|cc| {
-            for p in &webengine_includes {
-                cc.include(p);
-            }
             if harness {
                 cc.define("OST_TEST_HARNESS", None);
             }
@@ -605,6 +614,7 @@ fn main() {
             cc.file("src/camerafeed.cpp");
             cc.file("src/clipedit.cpp");
             cc.file("src/vfxplayer.cpp");
+            cc.file("src/ffmpeg_lazy.cpp");
             cc.file("src/vfxpicture.cpp");
             cc.file("src/videonode.cpp");
             // videonode.h, for video_item.rs's bridge.
@@ -621,6 +631,8 @@ fn main() {
     println!("cargo::rerun-if-changed=src/camerafeed.cpp");
     println!("cargo::rerun-if-changed=src/clipedit.cpp");
     println!("cargo::rerun-if-changed=src/vfxplayer.cpp");
+    println!("cargo::rerun-if-changed=src/ffmpeg_lazy.cpp");
+    println!("cargo::rerun-if-changed=src/ffmpeg_lazy.h");
     println!("cargo::rerun-if-changed=src/vfxpicture.cpp");
     println!("cargo::rerun-if-changed=src/videonode.cpp");
     println!("cargo::rerun-if-changed=src/videonode.h");
@@ -723,10 +735,9 @@ fn main() {
         }
     }
     // The clip editor renders, and video backgrounds play, with FFmpeg's
-    // libraries (as Qt Multimedia does).
-    for lib in ["avfilter", "avformat", "avcodec", "avutil", "swscale"] {
-        println!("cargo::rustc-link-lib={lib}");
-    }
+    // libraries (as Qt Multimedia does), opened when first used
+    // (src/ffmpeg_lazy.cpp), so OST doesn't link them: loaded at start,
+    // they and their own ~140 libraries held 6.4 MB at idle (TASK-0492).
     // FFmpeg's headers where a distribution keeps them outside the default
     // include path (openSUSE: /usr/include/ffmpeg), as its pkg-config says.
     let ffmpeg_includes: Vec<String> = std::process::Command::new("pkg-config")
@@ -766,29 +777,17 @@ fn main() {
     // here, in a fixed order (the order the libraries depend on each
     // other), gives every build the same link line.
     if !cfg!(target_os = "macos") {
-        let web = webengine_is_qts;
         for m in [
             "QuickControls2",
             "Multimedia",
-            "WebEngineQuick",
-            "WebEngineCore",
             "Quick",
             "OpenGL",
-            "WebChannel",
             "Qml",
             "Network",
-            "Positioning",
-            "WebChannelQuick",
             "Gui",
             "Core",
         ] {
-            if web
-                || !(m.starts_with("WebEngine")
-                    || m.starts_with("WebChannel")
-                    || m == "Positioning")
-            {
-                println!("cargo::rustc-link-lib=Qt6{m}");
-            }
+            println!("cargo::rustc-link-lib=Qt6{m}");
         }
     }
 }
@@ -806,6 +805,7 @@ fn bake_shaders() -> std::path::PathBuf {
     println!("cargo::rerun-if-changed=shaders");
     let mut qsb = None;
     let mut files: Vec<String> = Vec::new();
+    let mut sources: Vec<std::path::PathBuf> = Vec::new();
     let mut entries: Vec<_> = std::fs::read_dir("shaders")
         .expect("shaders")
         .flatten()
@@ -820,6 +820,7 @@ fn bake_shaders() -> std::path::PathBuf {
             continue;
         }
         println!("cargo::rerun-if-changed={}", src.display());
+        sources.push(src.clone());
         let name = format!("{}.qsb", src.file_name().unwrap().to_string_lossy());
         let dst = out.join(&name);
         let entry = format!(
@@ -862,6 +863,7 @@ fn bake_shaders() -> std::path::PathBuf {
         assert!(ok, "qsb failed on {}", src.display());
         write_if_changed(&dst, &std::fs::read(&baked).expect("baked shader"));
         let _ = std::fs::remove_file(&baked);
+        backdate(&dst, &[&src, std::path::Path::new("build.rs")]);
         files.push(entry);
     }
     let qrc = out.join("shaders.qrc");
@@ -873,7 +875,31 @@ fn bake_shaders() -> std::path::PathBuf {
         )
         .as_bytes(),
     );
+    let mut inputs = vec![std::path::Path::new("build.rs")];
+    inputs.extend(sources.iter().map(|p| p.as_path()));
+    backdate(&qrc, &inputs);
     qrc
+}
+
+/// Give `out`, a file this script wrote into OUT_DIR that cargo watches,
+/// the time of the newest of `inputs` (what it was made from). cargo reruns
+/// this script when a watched file is newer than the script's last start,
+/// and a file written during the run always is: so the first build in a
+/// fresh target folder (every CI job) left the script stale, and the next
+/// cargo command (CI's `cargo test` after `cargo build`) ran it again,
+/// every QML file's C++ included (TASK-0668). Dated by its inputs it stays
+/// fresh, and still no older than they are (baked_after).
+fn backdate(out: &std::path::Path, inputs: &[&std::path::Path]) {
+    let newest = inputs
+        .iter()
+        .filter_map(|i| std::fs::metadata(i).and_then(|m| m.modified()).ok())
+        .max();
+    if let Some(time) = newest {
+        let _ = std::fs::OpenOptions::new()
+            .write(true)
+            .open(out)
+            .and_then(|f| f.set_modified(time));
+    }
 }
 
 /// Whether `out` exists and was written no earlier than every one of
@@ -917,23 +943,6 @@ fn qmake_query(key: &str) -> Vec<String> {
         }
     }
     out
-}
-
-/// Qt WebEngine installed in a prefix of its own, outside Qt's installation:
-/// Flathub's QtWebEngine BaseApp puts it in /app beside the KDE runtime's Qt
-/// in /usr. Qt's installation then has no .prl file for it (cxx-qt-build
-/// links Qt modules by those), so it is linked from its pkg-config file
-/// instead. None where Qt's installation has it, as on distributions.
-fn webengine_apart() -> Option<pkg_config::Library> {
-    let libs = qmake_query("QT_INSTALL_LIBS");
-    let first = libs.first()?;
-    if std::path::Path::new(first)
-        .join("libQt6WebEngineQuick.prl")
-        .exists()
-    {
-        return None;
-    }
-    pkg_config::Config::new().probe("Qt6WebEngineQuick").ok()
 }
 
 fn find_qsb() -> Option<std::path::PathBuf> {

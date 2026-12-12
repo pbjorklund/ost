@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 
 // Teams' post-call "How was the call quality?" (its CQF questionnaire in
@@ -46,7 +47,12 @@ Rectangle {
     Accessible.role: Accessible.Pane
     Accessible.name: survey.question || qsTr("How was the call quality?")
 
-    function reset() { page = "rate"; rating = 0; category = 0; ticked = ({}) }
+    /// Teams' short-call prompt (ShortDurationHangup, TASK-0628): no
+    /// thumbs or tabs; "Call ended: <n>" over the question, the reasons
+    /// and "Have other feedback?" as a 100-character box.
+    readonly property bool shortCall: !!survey["short"]
+    property string otherText: ""
+    function reset() { page = "rate"; rating = 0; category = 0; ticked = ({}); otherText = "" }
     onSurveyChanged: reset()
     readonly property var categories: survey.categories || []
     readonly property var current: categories.length > category ? categories[category] : null
@@ -69,17 +75,31 @@ Rectangle {
         width: 580; height: buttons.y + buttons.height
         anchors.centerIn: parent
         Text {
+            id: shortHeader
+            visible: root.shortCall
+            height: visible ? 20 : 0
+            textFormat: Text.PlainText
+            text: root.survey.header || ""
+            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+            color: theme.text
+        }
+        Text {
             id: title
             anchors.horizontalCenter: parent.horizontalCenter
-            height: 40; verticalAlignment: Text.AlignVCenter
+            y: shortHeader.height + (root.shortCall ? 16 : 0)
+            width: Math.min(implicitWidth, parent.width)
+            height: root.shortCall ? implicitHeight : 40; verticalAlignment: Text.AlignVCenter
+            wrapMode: Text.Wrap
+            horizontalAlignment: Text.AlignHCenter
             textFormat: Text.PlainText
             text: root.survey.question || qsTr("How was the call quality?")
-            font.family: theme.font; font.pixelSize: 28; font.weight: Font.Bold
+            font.family: theme.font; font.pixelSize: root.shortCall ? 20 : 28; font.weight: Font.Bold
             color: theme.pick("#424242", "#D6D6D6", "#FFFFFF")
             Accessible.role: Accessible.Heading; Accessible.name: text
         }
         Row {
             id: thumbs
+            visible: !root.shortCall
             anchors.horizontalCenter: parent.horizontalCenter
             y: title.height + 18.75
             spacing: 10.14
@@ -121,8 +141,9 @@ Rectangle {
         // What could've been better? and the category tabs.
         Item {
             id: issuesHead
-            y: thumbs.y + thumbs.height + 24
-            width: parent.width; height: 36.67
+            visible: !root.shortCall
+            y: root.shortCall ? title.y + title.height + 8 : thumbs.y + thumbs.height + 24
+            width: parent.width; height: root.shortCall ? 0 : 36.67
             Text {
                 id: heading
                 y: (parent.height - height) / 2; height: 20; verticalAlignment: Text.AlignVCenter
@@ -189,8 +210,37 @@ Rectangle {
                             id: reason
                             required property var modelData
                             readonly property bool checked: !!root.ticked[modelData.id]
-                            width: 282; height: Math.max(32, reasonText.implicitHeight + 12)
+                            readonly property bool box: !!modelData.editLength
+                            width: 282; height: box ? 40 : Math.max(32, reasonText.implicitHeight + 12)
+                            // "Have other feedback?": a text box (its
+                            // editLength) instead of a checkbox.
                             Rectangle {
+                                visible: reason.box
+                                x: 8; y: 4; width: 266; height: 32; radius: 4
+                                color: theme.surface
+                                border.width: otherInput.activeFocus ? 1 : 0.67
+                                border.color: otherInput.activeFocus ? theme.brand : theme.pick("#D1D1D1", "#666666", "#FFFFFF")
+                                TextInput {
+                                    id: otherInput
+                                    anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10
+                                    verticalAlignment: TextInput.AlignVCenter
+                                    maximumLength: reason.modelData.editLength || 100
+                                    clip: true
+                                    font.family: theme.font; font.pixelSize: 14; color: theme.text
+                                    onTextChanged: root.otherText = text
+                                    Accessible.role: Accessible.EditableText
+                                    Accessible.name: reason.modelData.label
+                                }
+                                Text {
+                                    visible: !otherInput.text
+                                    anchors.left: parent.left; anchors.leftMargin: 10; anchors.verticalCenter: parent.verticalCenter
+                                    textFormat: Text.PlainText
+                                    text: reason.modelData.label
+                                    font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
+                                }
+                            }
+                            Rectangle {
+                                visible: !reason.box
                                 x: 8; y: 8; width: 16; height: 16; radius: 2
                                 color: reason.checked ? theme.brandFill : "transparent"
                                 border.width: reason.checked ? 0 : 0.67
@@ -199,6 +249,7 @@ Rectangle {
                             }
                             Text {
                                 id: reasonText
+                                visible: !reason.box
                                 x: 32; y: 6; width: 250
                                 textFormat: Text.PlainText
                                 text: reason.modelData.label
@@ -206,9 +257,9 @@ Rectangle {
                                 font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
                                 color: rh.hovered ? theme.pick("#424242", "#D6D6D6", "#FFFFFF") : theme.pick("#616161", "#ADADAD", "#FFFFFF")
                             }
-                            HoverHandler { id: rh; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: { const t = Object.assign({}, root.ticked); t[reason.modelData.id] = !reason.checked; root.ticked = t } }
-                            Accessible.role: Accessible.CheckBox
+                            HoverHandler { id: rh; enabled: !reason.box; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { enabled: !reason.box; onTapped: { const t = Object.assign({}, root.ticked); t[reason.modelData.id] = !reason.checked; root.ticked = t } }
+                            Accessible.role: reason.box ? Accessible.Grouping : Accessible.CheckBox
                             Accessible.name: reason.modelData.label
                             Accessible.checked: reason.checked
                         }
@@ -238,7 +289,7 @@ Rectangle {
             SettingsParts.Button { label: qsTr("Dismiss"); onClicked: root.finished() }
             SettingsParts.Button {
                 label: qsTr("Send feedback"); primary: true
-                onClicked: { root.sendFeedback(root.reasons); root.thank() }
+                onClicked: { root.sendFeedback(root.otherText.trim() ? root.reasons.concat(["other: " + root.otherText.trim()]) : root.reasons); root.thank() }
             }
         }
     }

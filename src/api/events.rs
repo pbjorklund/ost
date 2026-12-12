@@ -2872,3 +2872,7 @@ mod tests {
 #[cfg(test)]
 #[path = "events_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "events_registration_tests.rs"]
+mod registration_tests;

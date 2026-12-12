@@ -57,3 +57,23 @@ override_dh_strip:
 	dh_strip --no-automatic-dbgsym
 
 override_dh_dwz:
+
+# OST opens FFmpeg's libraries when the clip editor or a video background
+# first needs them (desktop/src/ffmpeg_lazy.cpp), so the binary doesn't
+# name them and dh_shlibdeps can't see them: a stub linked to the same
+# libraries names their packages, with the versions their shlibs give.
+override_dh_shlibdeps:
+	dh_shlibdeps
+	printf '%s\n' 'unsigned avfilter_version(void), avformat_version(void), avcodec_version(void),' \
+	  ' avutil_version(void), swscale_version(void);' \
+	  'int main(void) { return !(avfilter_version() + avformat_version() + avcodec_version()' \
+	  ' + avutil_version() + swscale_version()); }' > debian/ffmpeg-stub.c
+	$(CC) debian/ffmpeg-stub.c -o debian/ffmpeg-stub \
+	  $$(pkg-config --libs libavfilter libavformat libavcodec libavutil libswscale)
+	# (Through a file, not a pipe: make's shell has no pipefail, and a
+	# package without FFmpeg's dependencies must fail the build.)
+	dpkg-shlibdeps -O -e debian/ffmpeg-stub > debian/ffmpeg-stub.substvars
+	sed -n 's/^shlibs:Depends=/ffmpeg:Depends=/p' debian/ffmpeg-stub.substvars > debian/ffmpeg-stub.depends
+	grep -q '^ffmpeg:Depends=.*libavcodec' debian/ffmpeg-stub.depends
+	cat debian/ffmpeg-stub.depends >> debian/ost-desktop.substvars
+	rm -f debian/ffmpeg-stub debian/ffmpeg-stub.c debian/ffmpeg-stub.substvars debian/ffmpeg-stub.depends

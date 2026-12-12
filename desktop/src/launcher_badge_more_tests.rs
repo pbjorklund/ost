@@ -56,7 +56,7 @@ fn exec_values_are_unescaped() {
     // Paths an entry can't hold.
     assert_eq!(exec_value(Path::new("/opt/100%/ost")), None);
     assert_eq!(exec_value(Path::new("/opt/a\nb")), None);
-    assert_eq!(entry_text(Path::new("/opt/a\tb")), None);
+    assert_eq!(entry_text(Path::new("/opt/a\tb"), &[]), None);
 }
 
 /// The data folders: $XDG_DATA_HOME (else ~/.local/share), then

@@ -9,12 +9,13 @@ use super::*;
 
 /// The content state of the meeting `call_id`, and whether it's shown:
 /// the window's while that meeting is shown (placed or answered), or the
-/// one saved with it while it's held for a waiting call. None once it's
+/// one saved with it while it's held for a waiting call (one each, up to
+/// three held: TASK-0631). None once it's
 /// neither (it ended).
 pub(super) fn content_in<'a>(
     ids: &CallIds,
     content: &'a mut ContentShare,
-    held: &'a mut Option<ContentShare>,
+    held: &'a mut [ContentShare],
     call_id: &str,
 ) -> Option<(&'a mut ContentShare, bool)> {
     if call_id.is_empty() {
@@ -25,8 +26,8 @@ pub(super) fn content_in<'a>(
     if shown {
         return Some((content, true));
     }
-    held.as_mut()
-        .filter(|c| c.held_for == call_id)
+    held.iter_mut()
+        .find(|c| c.held_for == call_id)
         .map(|c| (c, false))
 }
 

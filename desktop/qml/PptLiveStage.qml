@@ -1,5 +1,4 @@
 import QtQuick
-import QtWebEngine
 import QtWebChannel
 
 // PowerPoint Live on the stage (docs/spec/content-sharing.md §3): PowerPoint
@@ -125,36 +124,18 @@ Item {
         function log(t) { console.info("PPTLIVE " + t) }
     }
     WebChannel { id: channel; registeredObjects: [bridge] }
-    WebEngineView {
-        id: web
+    // The slide show's view (PptLiveWeb.qml), by its address: Qt WebEngine
+    // is loaded once a web page is first shown (TASK-0492).
+    readonly property var web: webLoader.item
+    Loader {
+        id: webLoader
         anchors.fill: parent
-        backgroundColor: "transparent"
-        settings.localContentCanAccessRemoteUrls: false
-        // Cameo: the slide show plays the camera's stream in a video element of its own
-        // (not muted, no click first), as Teams' WebView2 lets it; Chromium's default
-        // gesture rule fails that play() (ErrorVideoPlaybackFailed).
-        settings.playbackRequiresUserGesture: false
-        webChannel: channel
-        webChannelWorld: WebEngineScript.ApplicationWorld
-        property bool hostLoading: false
-        onLoadingChanged: req => {
-            if (hostLoading && req.status === WebEngineView.LoadSucceededStatus) {
-                hostLoading = false
-                web.runJavaScript(root.channelJs + "\n" + callBackend.pptHostScript(), WebEngineScript.ApplicationWorld)
-            }
-        }
-        onNavigationRequested: req => {
-            const u = req.url.toString()
-            if (hostLoading && req.isMainFrame) return
-            if (!req.isMainFrame && /^(about:|blob:|data:)/.test(u)) return
-            if (u.indexOf("https://") !== 0 && u !== "about:blank") req.reject()
-        }
-        onPermissionRequested: p => p.deny()
+        Component.onCompleted: setSource("PptLiveWeb.qml", { stage: root, channel: channel, webProfile: webAppsProfile, call: callBackend })
     }
     /// The next slide or step (Teams' Next).
     function next() { bridge.command(JSON.stringify({ m_type: 5 })) }
     function start() {
-        if (!session || !channelJs) return
+        if (!session || !channelJs || !web) return
         const cfg = callBackend.contentPptConfig(JSON.stringify(session), presenterName, attendees, theme.dark)
         try { bridge.participantId = JSON.parse(cfg).participantId || "" } catch (e) {}
         bridge.config = cfg
@@ -164,15 +145,6 @@ Item {
                      "https://teams.microsoft.com/")
     }
     Component.onCompleted: {
-        web.profile = webAppsProfile.shared()
-        // Cameo's camera in PowerPoint's frame (the host-provided stream).
-        const cs = WebEngine.script()
-        cs.name = "ost-cameo-stream"
-        cs.sourceCode = callBackend.pptCameoStreamScript()
-        cs.injectionPoint = WebEngineScript.DocumentCreation
-        cs.worldId = WebEngineScript.MainWorld
-        cs.runsOnSubFrames = true
-        web.userScripts.insert(cs)
         const x = new XMLHttpRequest()
         x.onreadystatechange = () => {
             if (x.readyState !== XMLHttpRequest.DONE) return

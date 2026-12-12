@@ -17,6 +17,7 @@ pub mod call_health;
 pub mod call_monitor;
 pub mod call_request;
 pub mod call_test;
+pub mod call_toast;
 #[cfg(feature = "video")]
 pub mod camera;
 #[cfg(feature = "video")]
@@ -50,6 +51,7 @@ pub mod hfp;
 pub mod hid_telephony;
 pub mod ice;
 pub mod incoming;
+pub mod join_checks;
 pub mod live_event;
 pub mod live_roster;
 pub mod live_stream;
@@ -196,6 +198,17 @@ pub struct CallInvitation {
     /// Room audio, how it was found and the proximity code.
     #[serde(rename = "invitationData", default)]
     pub invitation_data: Option<serde_json::Value>,
+    /// The service's spam verdict on a phone call (`riskLevel`,
+    /// `stirAttestation`), which Teams' toast shows ("Spam suspected").
+    #[serde(rename = "spamProperties", default)]
+    pub spam_properties: Option<serde_json::Value>,
+    /// The caller's own context (`callDetails.callTopic`: the toast's
+    /// second line).
+    #[serde(rename = "customContext", default)]
+    pub custom_context: Option<serde_json::Value>,
+    /// Who transferred or forwarded the call (`details`, `transferorType`).
+    #[serde(default)]
+    pub transferor: Option<serde_json::Value>,
 }
 
 /// Top-level envelope for a call notification pushed via Trouter.

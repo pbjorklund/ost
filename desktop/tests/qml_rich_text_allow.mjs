@@ -9,9 +9,9 @@
 // security review H-04) before it reaches a rich-text binding.
 export const RICH_TEXT_ALLOW = [
   // ActivityView.qml
-  { file: "ActivityView.qml", id: "9856607831", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // marks ? root.marked(it.modelData.title) : it.modelData.title
-  { file: "ActivityView.qml", id: "8e6ae83643", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // marks ? root.marked(plain) : plain
-  { file: "ActivityView.qml", id: "3d6a2689f5", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // marks ? root.marked(it.modelData.channel || "") : (it.modelData.channe
+  { file: "ActivityView.qml", id: "55523fee06", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // marks ? it.view.marked(it.modelData.title) : it.modelData.title
+  { file: "ActivityView.qml", id: "047bb446b2", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // marks ? it.view.marked(plain) : plain
+  { file: "ActivityView.qml", id: "771bcc5c20", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // marks ? it.view.marked(it.modelData.channel || "") : (it.modelData.channe
   // AdaptiveCard.qml
   { file: "AdaptiveCard.qml", id: "1bd6e4871c", why: "card.markdown()/theme.esc() escape the card's text; links only through backend.linkHref" }, // theme.linkCss(linkColor) + card.markdown(e.text)
   { file: "AdaptiveCard.qml", id: "bf3196f74d", why: "card.markdown()/theme.esc() escape the card's text; links only through backend.linkHref" }, // theme.linkCss(linkColor) + (e.inlines || []).map(r => { if (typeof r =
@@ -52,6 +52,7 @@ export const RICH_TEXT_ALLOW = [
   // CallQualitySurvey.qml
   { file: "CallQualitySurvey.qml", id: "3becf19899", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("By pressing \"Send feedback\", Report a problem opens with your 
   // CallWindow.qml
+  { file: "CallWindow.qml", id: "990d80e687", why: "the spoken-language alert: a translated string, the language name escaped with theme.esc" }, // qsTr("Change meeting spoken language to <strong>%1</strong> for everyone
   { file: "CallWindow.qml", id: "53688e7226", why: "every outside string in it is escaped in QML first" }, // (win.controlValue("IsRecapEnabled") !== false ? qsTr("Copilot uses you
   { file: "CallWindow.qml", id: "60e6c299ba", why: "every outside string in it is escaped in QML first" }, // qsTr("Last updated by <0>%1</0>").replace("<0>", "<b>").replace("</0>"
   { file: "CallWindow.qml", id: "058b6da145", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // (!win.e2ee ? (win.meeting ? qsTr("This meeting is secured by OST data 
@@ -142,7 +143,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "KeyboardShortcuts.qml", id: "f5d925c81f", why: "OST's own shortcut table" }, // srow.marked ? "<span style=\"background-color:" + srow.markFill + "\">
   { file: "KeyboardShortcuts.qml", id: "c6038ba0a8", why: "every outside string in it is escaped in QML first" }, // srow.marked ? root.keysOf(srow.modelData).split("+").map(k => "<span s
   // LobbyToast.qml
-  { file: "LobbyToast.qml", id: "a9c7ecf9e6", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("Lobby notifications are muted for the rest of the meeting.") + "
+  { file: "LobbyToast.qml", id: "ee201da12d", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("Lobby notifications are muted for the rest of the meeting.") + "
   // Main.qml
   { file: "Main.qml", id: "16b5214417", why: "rich only for the fixed threads, work-location and offline banners (escaped); meeting subjects show as plain text" }, // appBanner.kind === "live" ? (window.liveMeetings.length > 1 ? qsTr("Me
   // MeetingFileShareDialog.qml
@@ -185,6 +186,8 @@ export const RICH_TEXT_ALLOW = [
   { file: "PostThread.qml", id: "4738be4990", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // { if (!rep.callRow) return "" const m = rep.modelData, s = m.call_seco
   // PreJoin.qml
   { file: "PreJoin.qml", id: "05e9ebcf44", why: "only OST's own strings: escaped translations and a fixed Microsoft link" },
+  // PreMeetingConsentDialog.qml
+  { file: "PreMeetingConsentDialog.qml", id: "69117de53f", why: "the meeting's consent Markdown goes through theme.safeMarkdown; otherwise OST's own translations as plain text" },
   // PremiumDialog.qml
   { file: "PremiumDialog.qml", id: "30d2e7b298", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("You’ve got %1 left to enjoy your free trial of Teams Premium").a
   // ProfileCard.qml
@@ -211,7 +214,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "RecordingConsent.qml", id: "42885699c7", why: "the notice's HTML is built in Rust (recording_consent::notice), which escapes the starters' names and the privacy link" }, // root.failure ? root.failure.text : theme.linkCss(theme.brandLink) + (root.info ? root.info.
   { file: "RecordingConsent.qml", id: "9d871569b0", why: "translations plus the privacy link, escaped with theme.esc" }, // theme.linkCss(theme.brandLink, true) + dlg.text
   // RenameMyselfDialog.qml
-  { file: "RenameMyselfDialog.qml", id: "58e490dde1", why: "only OST's own strings: escaped translations and a fixed Microsoft link" },
+  { file: "RenameMyselfDialog.qml", id: "cb040d3057", why: "only OST's own strings: escaped translations and a fixed Microsoft link" },
   // ReportDialog.qml
   { file: "ReportDialog.qml", id: "9074292fcf", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("Information about this message will be shared with your IT admin
   // ReportUserDialog.qml

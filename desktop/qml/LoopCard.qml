@@ -17,6 +17,17 @@ import QtQuick.Controls.Basic
 // The component itself is Loop's own (LoopPage, docs/spec/loop-host.md).
 Rectangle {
     id: root
+
+    // Qt WebEngine loaded ahead of this file's first web page, as soon as
+    // the intent is known (TASK-0492): loading LoopPageWeb.qml by its address
+    // in the background imports QtWebEngine, which the open then finds
+    // loaded. Nothing is made: no profile, no web processes.
+    property var webWarm: null
+    function warmWeb() { if (!root.webWarm) root.webWarm = ["WebProfile.qml", "LoopPageWeb.qml"].map(f => Qt.createComponent(f, Component.Asynchronous)) }
+    // (The pointer on the card: its page may open next.)
+    HoverHandler { onHoveredChanged: if (hovered) root.warmWeb() }
+    // (A touch has no hover: the press, before the tap.)
+    PointHandler { onActiveChanged: if (active) root.warmWeb() }
     /// "compose" (made here; `conversation` is where), "message" (a Loop
     /// component sent with the message) or "embed" (a Loop link Teams
     /// unfurls in the text, as an agent's Loop page: measured on winpc

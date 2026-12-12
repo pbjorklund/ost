@@ -22,6 +22,7 @@ fn me() -> LocalParticipant {
         endpoint_id: "ep-1".into(),
         participant_id: "pid-1".into(),
         trouter_surl: SURL.into(),
+        call_tag: None,
     }
 }
 
@@ -134,6 +135,14 @@ async fn a_legacy_call_is_answered_accepted_and_hung_up_in_order() {
     server.json("POST", &cc("end"), 200, json!({}));
     let call = IncomingCall::parse(&legacy(Some(&sdes_offer())).to_string()).unwrap();
     let active = auth().answer(call, false, true).await.unwrap();
+    // A non-forked (v1) answer gives no callbacks of ours: the call has no
+    // callback tag and its events stay untagged, told apart as before
+    // (TASK-0661 tags forked answers only).
+    assert_eq!(active.call_tag(), None);
+    for path in ["answer", "accept"] {
+        let body = server.requests_to(&cc(path))[0].json().to_string();
+        assert!(!body.contains("callAgent"), "{path}: {body}");
+    }
 
     // No relay candidate: this media never goes through a TURN allocation
     // (one gathered was dropped at once, its candidate dead).
@@ -409,6 +418,7 @@ async fn an_invitation_with_nothing_to_answer_is_refused() {
         forked: None,
         attached: None,
         group_thread: None,
+        context: Default::default(),
     };
     let e = auth()
         .answer(call.clone(), false, true)
@@ -793,17 +803,30 @@ async fn park_and_transfer_go_to_the_transfer_link_as_teams_sends_them() {
     let a = auth();
     for e in [
         call.park(&a).await.unwrap_err(),
-        call.transfer(&a, TARGET, None).await.unwrap_err(),
+        call.transfer(&a, TARGET, &Default::default())
+            .await
+            .unwrap_err(),
     ] {
         assert!(e.to_string().contains("can't be"), "{e}");
     }
     call.transfer_link = Some(cc("transfer"));
     call.park(&a).await.unwrap();
-    call.transfer(&a, TARGET, Some(&cc("consult/replace")))
-        .await
-        .unwrap();
+    call.transfer(
+        &a,
+        TARGET,
+        &crate::calling::incoming::TransferHow {
+            replaces: Some(cc("consult/replace")),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
     // A phone number isn't a person to transfer to: nothing is sent.
-    assert!(call.transfer(&a, "4:+14255550100", None).await.is_err());
+    assert!(
+        call.transfer(&a, "4:+14255550100", &Default::default())
+            .await
+            .is_err()
+    );
     let sent = server.requests_to(&cc("transfer"));
     assert_eq!(sent.len(), 2);
     let park = sent[0].json();
@@ -825,7 +848,12 @@ async fn park_and_transfer_go_to_the_transfer_link_as_teams_sends_them() {
 
     let plain = active(notification(legacy(None)), None);
     assert!(plain.park(&a).await.is_err());
-    assert!(plain.transfer(&a, TARGET, None).await.is_err());
+    assert!(
+        plain
+            .transfer(&a, TARGET, &Default::default())
+            .await
+            .is_err()
+    );
 }
 
 #[tokio::test]
@@ -1455,6 +1483,7 @@ fn invitations_tell_group_calls_meetings_and_tenants() {
         forked: None,
         attached: None,
         group_thread: None,
+        context: Default::default(),
     };
     assert_eq!(empty.call_id(), None);
     assert_eq!(empty.caller_id(), None);

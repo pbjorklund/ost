@@ -522,17 +522,11 @@ pub async fn list_teams_csa(client: &TeamsClient) -> Result<Vec<ListTeam>> {
     let token =
         crate::auth::oauth::access_token_for("https://chatsvcagg.teams.microsoft.com/.default")
             .await?;
-    let region = client
-        .chat_service_url()
-        .split("//")
-        .nth(1)
-        .and_then(|h| h.split('.').next())
-        .unwrap_or("amer")
-        .to_string();
+    let csa = client.csa_base();
     let v: serde_json::Value = client
         .http()
         .get(format!(
-            "https://teams.microsoft.com/api/csa/{region}/api/v1/teams/users/me/teams?enableMembershipSummary=true"
+            "{csa}/api/v1/teams/users/me/teams?enableMembershipSummary=true"
         ))
         .bearer_auth(&token)
         .send()
@@ -544,9 +538,7 @@ pub async fn list_teams_csa(client: &TeamsClient) -> Result<Vec<ListTeam>> {
     let mut teams = list_teams_from(&v);
     // Teams' order: the order you set (the teamsOrder preference), the rest
     // as the service lists them (a stable sort, as Teams' sortBy).
-    let order = teams_order(client, &token, &region)
-        .await
-        .unwrap_or_default();
+    let order = teams_order(client, &token, &csa).await.unwrap_or_default();
     apply_teams_order(&mut teams, &order);
     Ok(teams)
 }
@@ -629,7 +621,7 @@ async fn saved_teams_order(client: &TeamsClient) -> Option<std::collections::Has
 async fn teams_order(
     client: &TeamsClient,
     token: &str,
-    region: &str,
+    csa: &str,
 ) -> Result<std::collections::HashMap<String, i64>> {
     // Teams keeps it among your user properties; discover preferences
     // are the older copy.
@@ -638,7 +630,7 @@ async fn teams_order(
     }
     let v: serde_json::Value = client
         .http()
-        .get(format!("https://teams.microsoft.com/api/csa/{region}/api/v1/teams/users/me/discover/preferences"))
+        .get(format!("{csa}/api/v1/teams/users/me/discover/preferences"))
         .bearer_auth(token)
         .send()
         .await?
@@ -712,17 +704,11 @@ pub async fn team_tags(client: &TeamsClient, team_thread_id: &str) -> Result<Vec
     let token =
         crate::auth::oauth::access_token_for("https://chatsvcagg.teams.microsoft.com/.default")
             .await?;
-    let region = client
-        .chat_service_url()
-        .split("//")
-        .nth(1)
-        .and_then(|h| h.split('.').next())
-        .unwrap_or("amer")
-        .to_string();
+    let csa = client.csa_base();
     let v: serde_json::Value = client
         .http()
         .get(format!(
-            "https://teams.microsoft.com/api/csa/{region}/api/v1/teams/{}/tagCards?tagType=any",
+            "{csa}/api/v1/teams/{}/tagCards?tagType=any",
             super::path_segment(team_thread_id)
         ))
         .bearer_auth(token)
@@ -807,17 +793,8 @@ pub(crate) async fn csa(client: &TeamsClient) -> Result<(String, String)> {
     let token =
         crate::auth::oauth::access_token_for("https://chatsvcagg.teams.microsoft.com/.default")
             .await?;
-    let region = client
-        .chat_service_url()
-        .split("//")
-        .nth(1)
-        .and_then(|h| h.split('.').next())
-        .unwrap_or("amer")
-        .to_string();
-    Ok((
-        format!("https://teams.microsoft.com/api/csa/{region}/api"),
-        token,
-    ))
+    let csa = client.csa_base();
+    Ok((format!("{csa}/api"), token))
 }
 
 /// One CSA tag request; the reply's JSON (null when empty).
@@ -1451,3 +1428,7 @@ mod list_tests {
 #[cfg(test)]
 #[path = "teams_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "teams_tag_cards_tests.rs"]
+mod tag_cards_tests;

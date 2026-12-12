@@ -85,6 +85,61 @@ pub fn cameras() -> Vec<CameraInfo> {
     cameras_probing(Probe::Nothing)
 }
 
+/// How many cameras there are, for the call bar's No camera reason,
+/// without asking for anything: None while the Camera portal hasn't been
+/// granted (counting would ask for camera access, which only choosing to
+/// use a camera should), and no node is opened to learn its name.
+pub fn camera_count_quietly() -> Option<usize> {
+    if camera_pw::use_portal() && !camera_pw::access_granted() {
+        return None;
+    }
+    let n = cameras().len();
+    // None listed while a node only opening it would tell about is left
+    // (a capture device PipeWire hasn't described, never probed): unknown,
+    // not "no camera" (the camera list, which may probe it, stays usable).
+    // Under the organization's list such a node can't be listed anyway.
+    if n == 0 && crate::policy::current().allowed_cameras.is_none() && unprobed_node_left() {
+        return None;
+    }
+    Some(n)
+}
+
+/// Whether a V4L2 node that only opening it would describe hasn't been
+/// opened yet (an earlier probe's answer counts).
+fn unprobed_node_left() -> bool {
+    if camera_pw::use_portal() {
+        return false;
+    }
+    let pw = camera_pw::cameras(PIPEWIRE_WAIT).unwrap_or_default();
+    let nodes = camera_node::sys_nodes(
+        std::path::Path::new(SYS_VIDEO4LINUX),
+        std::path::Path::new(UDEV_DATA),
+    );
+    let mut left = false;
+    v4l2_cameras(
+        &nodes,
+        &pw,
+        &camera_pw::v4l2_nodes(),
+        |_| false,
+        |n| {
+            left |= !probed_before(n);
+            None
+        },
+    );
+    left
+}
+
+/// Whether [`probe_node`] has already opened this node (as it is now).
+fn probed_before(n: &SysNode) -> bool {
+    let path = format!("/dev/{}", n.node);
+    let fingerprint = n.fingerprint();
+    PROBED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .any(|(p, f, _)| *p == path && *f == fingerprint)
+}
+
 /// The cameras for a camera list being shown (Settings > Devices, the
 /// pre-join screen, a call's camera menu).
 pub fn cameras_shown() -> Vec<CameraInfo> {
@@ -826,6 +881,20 @@ fn no_frame_yet(e: &std::io::Error) -> bool {
     )
 }
 
+/// A camera that couldn't start because another app has it (EBUSY on
+/// open or stream on): Teams' InUseByAnotherProcess.
+pub fn in_use_by_another_app(e: &anyhow::Error) -> bool {
+    e.chain().any(|c| {
+        c.downcast_ref::<std::io::Error>()
+            .is_some_and(|io| io.raw_os_error() == Some(16))
+            || c.to_string().contains("Device or resource busy")
+    })
+}
+
+/// Teams shows a busy camera as the Camera's disabled reason once its
+/// starts have failed this many times in a row (its F5).
+pub const IN_USE_FAILURES: u32 = 5;
+
 /// Main capture loop — runs on a dedicated thread.
 fn capture_loop(
     dev: Device,
@@ -1212,6 +1281,19 @@ mod tests {
         )));
         // EBUSY.
         assert!(!no_frame_yet(&std::io::Error::from_raw_os_error(16)));
+    }
+
+    #[test]
+    fn a_busy_camera_is_in_use_by_another_app() {
+        let busy = anyhow::Error::from(std::io::Error::from_raw_os_error(16))
+            .context("VIDIOC_STREAMON")
+            .context("Failed to start camera");
+        assert!(in_use_by_another_app(&busy));
+        assert!(in_use_by_another_app(&anyhow::anyhow!(
+            "open /dev/video2: Device or resource busy (os error 16)"
+        )));
+        let gone = anyhow::Error::from(std::io::Error::from_raw_os_error(2)).context("open");
+        assert!(!in_use_by_another_app(&gone));
     }
 
     #[test]

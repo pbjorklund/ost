@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
@@ -22,6 +23,7 @@ import QtCore
 // Done gives the framed part at the picture's own resolution, as a PNG.
 Popup {
     id: dlg
+    onAboutToShow: inside.active = true
     property url source: ""
     property real zoom: 1
     property real panX: 0
@@ -80,153 +82,160 @@ Popup {
         Accessible.name: label
     }
 
-    contentItem: Item {
-        Text {
-            x: 32; y: 27
-            text: qsTr("Add a background image")
-            font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold
-            lineHeight: 25.7; lineHeightMode: Text.FixedHeight
-            color: theme.text
-            Accessible.role: Accessible.Heading
-        }
-        Rectangle {
-            id: hcFill1
-            x: 862; y: 24; width: 32; height: 32; radius: 4
-            color: xHover.hovered ? theme.rowHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; size: 16; name: "dismiss-16"; color: theme.onFill(hcFill1, theme.text) }
-            HoverHandler { id: xHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: dlg.close() }
-            Accessible.role: Accessible.Button
-            Accessible.name: qsTr("Cancel")
-        }
+    // What it shows, made when it first opens (TASK-0492).
+    contentItem: Loader {
+        id: inside
+        active: false
+        sourceComponent: Component {
+            Item {
+                Text {
+                    x: 32; y: 27
+                    text: qsTr("Add a background image")
+                    font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold
+                    lineHeight: 25.7; lineHeightMode: Text.FixedHeight
+                    color: theme.text
+                    Accessible.role: Accessible.Heading
+                }
+                Rectangle {
+                    id: hcFill1
+                    x: 862; y: 24; width: 32; height: 32; radius: 4
+                    color: xHover.hovered ? theme.rowHover : "transparent"
+                    FluentIcon { anchors.centerIn: parent; size: 16; name: "dismiss-16"; color: theme.onFill(hcFill1, theme.text) }
+                    HoverHandler { id: xHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: dlg.close() }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Cancel")
+                }
 
-        // No picture yet: the drop area.
-        Item {
-            visible: !dlg.hasPicture
-            x: 32; y: 60.7; width: 854; height: 360
-            Shape {
-                anchors.fill: parent
-                ShapePath {
-                    strokeColor: theme.stroke; strokeWidth: 2.67
-                    strokeStyle: ShapePath.DashLine; dashPattern: [2, 2]
-                    fillColor: "transparent"
-                    startX: 3; startY: 1.3
-                    PathLine { x: 854 - 3; y: 1.3 }
-                    PathArc { x: 854 - 1.3; y: 3; radiusX: 3; radiusY: 3 }
-                    PathLine { x: 854 - 1.3; y: 360 - 3 }
-                    PathArc { x: 854 - 3; y: 360 - 1.3; radiusX: 3; radiusY: 3 }
-                    PathLine { x: 3; y: 360 - 1.3 }
-                    PathArc { x: 1.3; y: 360 - 3; radiusX: 3; radiusY: 3 }
-                    PathLine { x: 1.3; y: 3 }
-                    PathArc { x: 3; y: 1.3; radiusX: 3; radiusY: 3 }
+                // No picture yet: the drop area.
+                Item {
+                    visible: !dlg.hasPicture
+                    x: 32; y: 60.7; width: 854; height: 360
+                    Shape {
+                        anchors.fill: parent
+                        ShapePath {
+                            strokeColor: theme.stroke; strokeWidth: 2.67
+                            strokeStyle: ShapePath.DashLine; dashPattern: [2, 2]
+                            fillColor: "transparent"
+                            startX: 3; startY: 1.3
+                            PathLine { x: 854 - 3; y: 1.3 }
+                            PathArc { x: 854 - 1.3; y: 3; radiusX: 3; radiusY: 3 }
+                            PathLine { x: 854 - 1.3; y: 360 - 3 }
+                            PathArc { x: 854 - 3; y: 360 - 1.3; radiusX: 3; radiusY: 3 }
+                            PathLine { x: 3; y: 360 - 1.3 }
+                            PathArc { x: 1.3; y: 360 - 3; radiusX: 3; radiusY: 3 }
+                            PathLine { x: 1.3; y: 3 }
+                            PathArc { x: 3; y: 1.3; radiusX: 3; radiusY: 3 }
+                        }
+                    }
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter; y: 168
+                        textFormat: Text.PlainText
+                        text: qsTr("To get the best result, choose an image that's at least %1x%2 px.").arg(848).arg(244)
+                        font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+                        color: theme.pick("#0F0F0F", "#FFFFFF", "#FFFFFF")
+                    }
+                    OutlineButton {
+                        x: parent.width - 14.3 - width; y: 314
+                        icon: "arrow-upload-20"; label: qsTr("Upload an image")
+                        onClicked: dlg.pickFile()
+                    }
+                }
+
+                // A picture: the cropper.
+                Item {
+                    id: area
+                    visible: dlg.hasPicture
+                    x: 0; y: 68.6; width: dlg.areaW; height: dlg.areaH
+                    clip: true
+                    Image {
+                        id: shown
+                        source: dlg.source
+                        width: dlg.shownW; height: dlg.shownH
+                        x: (area.width - width) / 2 + dlg.panX
+                        y: (area.height - height) / 2 + dlg.panY
+                        smooth: true; mipmap: true
+                    }
+                    // The frame and the 50% white shade around it.
+                    readonly property real fx: (width - dlg.frameW) / 2
+                    readonly property real fy: (height - dlg.frameH) / 2
+                    Rectangle { x: 0; y: 0; width: area.width; height: area.fy; color: Qt.rgba(1, 1, 1, 0.5) }
+                    Rectangle { x: 0; y: area.fy + dlg.frameH; width: area.width; height: area.height - area.fy - dlg.frameH; color: Qt.rgba(1, 1, 1, 0.5) }
+                    Rectangle { x: 0; y: area.fy; width: area.fx; height: dlg.frameH; color: Qt.rgba(1, 1, 1, 0.5) }
+                    Rectangle { x: area.fx + dlg.frameW; y: area.fy; width: area.width - area.fx - dlg.frameW; height: dlg.frameH; color: Qt.rgba(1, 1, 1, 0.5) }
+                    Rectangle { x: area.fx; y: area.fy; width: dlg.frameW; height: dlg.frameH; color: "transparent"; border.color: "white"; border.width: 2 }
+                    DragHandler {
+                        target: null
+                        cursorShape: Qt.SizeAllCursor
+                        property real sx: 0
+                        property real sy: 0
+                        onActiveChanged: if (active) { sx = dlg.panX; sy = dlg.panY }
+                        onTranslationChanged: { dlg.panX = sx + translation.x; dlg.panY = sy + translation.y; dlg.clampPan() }
+                    }
+                    WheelHandler {
+                        onWheel: event => { dlg.zoom = Math.max(1, Math.min(4, dlg.zoom + event.angleDelta.y / 120 * 0.05 * 2)) }
+                    }
+                    OutlineButton {
+                        x: 712.4; y: 251.8
+                        icon: "arrow-upload-20"; label: qsTr("Upload an image")
+                        onClicked: dlg.pickFile()
+                    }
+                }
+                // Zoom.
+                Slider {
+                    id: zoomSlider
+                    visible: dlg.hasPicture
+                    x: 299 - 5; y: 460.7 - 3; width: 320 + 10; height: 22
+                    from: 1; to: 4; stepSize: 0.05
+                    value: dlg.zoom
+                    onMoved: dlg.zoom = value
+                    leftPadding: 5; rightPadding: 5
+                    background: Rectangle {
+                        x: zoomSlider.leftPadding; y: (zoomSlider.height - 2) / 2
+                        width: zoomSlider.availableWidth; height: 2; color: theme.stroke
+                    }
+                    handle: Rectangle {
+                        x: zoomSlider.leftPadding + zoomSlider.visualPosition * zoomSlider.availableWidth - 5
+                        y: (zoomSlider.height - 10) / 2
+                        width: 10; height: 10; radius: 5
+                        color: theme.textSecondary
+                    }
+                    Accessible.name: qsTr("Image Crop slider. The number value represents amplifying multiplier.")
+                }
+                // The hint and the buttons.
+                Row {
+                    x: 32; y: dlg.hasPicture ? 504.7 : 448.7; spacing: 8
+                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 12; name: "info-12"; color: theme.pick("#0F0F0F", "#FFFFFF", "#FFFFFF") }
+                    Text {
+                        textFormat: Text.PlainText
+                        text: qsTr("To get the best result, choose an image that's at least %1x%2 px.").arg(848).arg(244)
+                        font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+                        color: theme.pick("#0F0F0F", "#FFFFFF", "#FFFFFF")
+                    }
+                }
+                Rectangle {
+                    id: hcFill2
+                    x: dlg.hasPicture ? 686 : 790; y: dlg.hasPicture ? 496.7 : 440.7
+                    width: 96; height: 32; radius: 4
+                    color: cancelHover.hovered ? theme.rowHover : theme.surface
+                    border.color: theme.stroke; border.width: 0.67
+                    Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, theme.text) }
+                    HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: dlg.close() }
+                    Accessible.role: Accessible.Button; Accessible.name: qsTr("Cancel")
+                }
+                Rectangle {
+                    id: hcFill3
+                    visible: dlg.hasPicture
+                    x: 790; y: 496.7
+                    width: 96; height: 32; radius: 4
+                    color: doneHover.hovered ? theme.brandHover : theme.brandFill
+                    Text { anchors.centerIn: parent; text: qsTr("Done"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, "white") }
+                    HoverHandler { id: doneHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: dlg.finish() }
+                    Accessible.role: Accessible.Button; Accessible.name: qsTr("Done")
                 }
             }
-            Text {
-                anchors.horizontalCenter: parent.horizontalCenter; y: 168
-                textFormat: Text.PlainText
-                text: qsTr("To get the best result, choose an image that's at least %1x%2 px.").arg(848).arg(244)
-                font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
-                color: theme.pick("#0F0F0F", "#FFFFFF", "#FFFFFF")
-            }
-            OutlineButton {
-                x: parent.width - 14.3 - width; y: 314
-                icon: "arrow-upload-20"; label: qsTr("Upload an image")
-                onClicked: dlg.pickFile()
-            }
-        }
-
-        // A picture: the cropper.
-        Item {
-            id: area
-            visible: dlg.hasPicture
-            x: 0; y: 68.6; width: dlg.areaW; height: dlg.areaH
-            clip: true
-            Image {
-                id: shown
-                source: dlg.source
-                width: dlg.shownW; height: dlg.shownH
-                x: (area.width - width) / 2 + dlg.panX
-                y: (area.height - height) / 2 + dlg.panY
-                smooth: true; mipmap: true
-            }
-            // The frame and the 50% white shade around it.
-            readonly property real fx: (width - dlg.frameW) / 2
-            readonly property real fy: (height - dlg.frameH) / 2
-            Rectangle { x: 0; y: 0; width: area.width; height: area.fy; color: Qt.rgba(1, 1, 1, 0.5) }
-            Rectangle { x: 0; y: area.fy + dlg.frameH; width: area.width; height: area.height - area.fy - dlg.frameH; color: Qt.rgba(1, 1, 1, 0.5) }
-            Rectangle { x: 0; y: area.fy; width: area.fx; height: dlg.frameH; color: Qt.rgba(1, 1, 1, 0.5) }
-            Rectangle { x: area.fx + dlg.frameW; y: area.fy; width: area.width - area.fx - dlg.frameW; height: dlg.frameH; color: Qt.rgba(1, 1, 1, 0.5) }
-            Rectangle { x: area.fx; y: area.fy; width: dlg.frameW; height: dlg.frameH; color: "transparent"; border.color: "white"; border.width: 2 }
-            DragHandler {
-                target: null
-                cursorShape: Qt.SizeAllCursor
-                property real sx: 0
-                property real sy: 0
-                onActiveChanged: if (active) { sx = dlg.panX; sy = dlg.panY }
-                onTranslationChanged: { dlg.panX = sx + translation.x; dlg.panY = sy + translation.y; dlg.clampPan() }
-            }
-            WheelHandler {
-                onWheel: event => { dlg.zoom = Math.max(1, Math.min(4, dlg.zoom + event.angleDelta.y / 120 * 0.05 * 2)) }
-            }
-            OutlineButton {
-                x: 712.4; y: 251.8
-                icon: "arrow-upload-20"; label: qsTr("Upload an image")
-                onClicked: dlg.pickFile()
-            }
-        }
-        // Zoom.
-        Slider {
-            id: zoomSlider
-            visible: dlg.hasPicture
-            x: 299 - 5; y: 460.7 - 3; width: 320 + 10; height: 22
-            from: 1; to: 4; stepSize: 0.05
-            value: dlg.zoom
-            onMoved: dlg.zoom = value
-            leftPadding: 5; rightPadding: 5
-            background: Rectangle {
-                x: zoomSlider.leftPadding; y: (zoomSlider.height - 2) / 2
-                width: zoomSlider.availableWidth; height: 2; color: theme.stroke
-            }
-            handle: Rectangle {
-                x: zoomSlider.leftPadding + zoomSlider.visualPosition * zoomSlider.availableWidth - 5
-                y: (zoomSlider.height - 10) / 2
-                width: 10; height: 10; radius: 5
-                color: theme.textSecondary
-            }
-            Accessible.name: qsTr("Image Crop slider. The number value represents amplifying multiplier.")
-        }
-        // The hint and the buttons.
-        Row {
-            x: 32; y: dlg.hasPicture ? 504.7 : 448.7; spacing: 8
-            FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 12; name: "info-12"; color: theme.pick("#0F0F0F", "#FFFFFF", "#FFFFFF") }
-            Text {
-                textFormat: Text.PlainText
-                text: qsTr("To get the best result, choose an image that's at least %1x%2 px.").arg(848).arg(244)
-                font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
-                color: theme.pick("#0F0F0F", "#FFFFFF", "#FFFFFF")
-            }
-        }
-        Rectangle {
-            id: hcFill2
-            x: dlg.hasPicture ? 686 : 790; y: dlg.hasPicture ? 496.7 : 440.7
-            width: 96; height: 32; radius: 4
-            color: cancelHover.hovered ? theme.rowHover : theme.surface
-            border.color: theme.stroke; border.width: 0.67
-            Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, theme.text) }
-            HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: dlg.close() }
-            Accessible.role: Accessible.Button; Accessible.name: qsTr("Cancel")
-        }
-        Rectangle {
-            id: hcFill3
-            visible: dlg.hasPicture
-            x: 790; y: 496.7
-            width: 96; height: 32; radius: 4
-            color: doneHover.hovered ? theme.brandHover : theme.brandFill
-            Text { anchors.centerIn: parent; text: qsTr("Done"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, "white") }
-            HoverHandler { id: doneHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: dlg.finish() }
-            Accessible.role: Accessible.Button; Accessible.name: qsTr("Done")
         }
     }
 

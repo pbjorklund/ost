@@ -578,6 +578,7 @@ async fn start_rx() -> Rx {
     #[cfg(feature = "video")]
     let slot: KeyframeSlot = Arc::new(std::sync::Mutex::new(Some(keyframe.clone())));
     let task = tokio::spawn(recv_loop(RecvCtx {
+        health: Default::default(),
         socket,
         local_pwd: local_pwd.clone(),
         remote_pwd: remote_pwd.clone(),

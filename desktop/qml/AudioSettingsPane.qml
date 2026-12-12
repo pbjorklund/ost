@@ -37,7 +37,14 @@ Rectangle {
     property var devices: ({ inputs: [], outputs: [] })
     property string mic: ""
     property string speaker: ""
-    property int volume: 100
+    property int volume: 50
+    /// The speaker volume was set (kept as the speakerVolume setting by
+    /// the call window).
+    signal volumeKept(int volume)
+    /// The speaker's mute was pressed: the call window mutes it, or puts
+    /// back the volume it had (one volume to come back to for every
+    /// control), and sets volume to what the speaker has now.
+    signal speakerMuteToggled()
     property int level: 0
     property bool noiseSuppression: true
     /// Joined with Room audio (voice isolation is then unavailable).
@@ -169,7 +176,7 @@ Rectangle {
                         color: spkHover.hovered ? theme.menuHover : "transparent"
                         FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: "flyout-speaker-20"; size: 20; color: theme.onFill(hcFill2, theme.textStrong) }
                         HoverHandler { id: spkHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: { root.volume = root.volume > 0 ? 0 : 100; callBackend.setSpeakerVolume(root.volume) } }
+                        TapHandler { onTapped: root.speakerMuteToggled() }
                         Accessible.role: Accessible.Button
                         Accessible.name: root.volume > 0 ? qsTr("Mute speaker") : qsTr("Unmute speaker")
                     }
@@ -194,6 +201,8 @@ Rectangle {
                             }
                             onPressed: m => setFrom(m.x)
                             onPositionChanged: m => { if (pressed) setFrom(m.x) }
+                            // Kept once the drag ends (Teams remembers the volume).
+                            onReleased: root.volumeKept(root.volume)
                         }
                         Accessible.role: Accessible.Slider
                         Accessible.name: qsTr("Speaker Volume control")

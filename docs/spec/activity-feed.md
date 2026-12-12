@@ -153,3 +153,32 @@ A channel item's post view is Main.qml's `activityPostView` (PostThread in
 the pane, with `deeplinkId`) and, for a threads-layout channel,
 `activityChat`; the item's `reply_chain` and `threaded` come from
 activity.rs. Harness: `--activity-post-test`.
+
+## Banners for new Activity items (TASK-0634; Teams 26304 shared worker)
+
+Teams decides a banner for each new feed item in its toast resolvers
+(`X1t` maps a channel item's type and subtype, `JUt`/`vTe` filter it,
+`Ext`/`GJ` for chats, `r1t`/`HUt` for apps). OST's
+`api::activity::banner_wanted` follows them:
+
+- Read items, deleted ones, items older than five minutes and items while
+  notifications are paused (`temporarilyPauseUntil`) don't banner.
+- A channel item's `activityContext.displayBannerV2` ("true"/"false") and
+  then `displayBanner` decide first; "GNS" or none falls to the settings.
+- Settings (userPersonalSettings.toastSettings, Teams' defaults when
+  unsaved): reaction `Like`, reply `Reply`, replyToReply `ReplyToReply`,
+  @team `Mention_Team`, @channel `Visible_ChannelMention_v2`, tag
+  `Mention_Tag`, a followed channel's new post `Visible_ChannelNewMessage_v2`
+  (always in a threads-layout channel), its replies
+  `Visible_ChannelReplyMessage_v2`, shared-channel changes
+  `TeamMembershipChange_<Subtype>` (added to a team: no banner), DLP
+  `DLP_NotifySender` / `DLP_Warning`; a chat's reaction `LikeInChat_v2`.
+- An app's item (msGraph) banners unless userGraphSettings[app] turns its
+  subtype's toast off or the app's notifications off.
+- Personal @mentions and chat messages banner from the message itself (as
+  Teams' chat path), so their feed items don't banner twice.
+
+The banner reads the item's headline over its place ("Team > Channel")
+and the preview; clicking it opens the item in Activity. Mute all, calls,
+presence (Do not disturb) and the desktop's Do not disturb (when opted in)
+hold it as they hold chat banners.

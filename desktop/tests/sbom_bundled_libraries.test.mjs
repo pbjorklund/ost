@@ -2,7 +2,7 @@
 // BUNDLED-LIBRARIES.md, as bundled-libraries.sh writes it, to CycloneDX 1.6.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildSbom, debPurl, parseBundledLibraries } from "../packaging/sbom-bundled-libraries.mjs";
+import { buildSbom, debPurl, parseBundledLibraries, upstreamPurl } from "../packaging/sbom-bundled-libraries.mjs";
 
 // The shape bundled-libraries.sh writes (shortened).
 const MD = `# Libraries bundled in OST 0.4.3's AppImage
@@ -15,6 +15,14 @@ copyright and licence terms are in usr/share/doc/<package>/copyright
 | libqt6core6t64 | 6.10.1+dfsg-3ubuntu1 | qt6-base | 6.10.1+dfsg-3ubuntu1 | lib/libQt6Core.so.6 |
 | libssl3t64 | 3.5.3-1ubuntu2 | openssl | 3.5.3-1ubuntu2 | lib/libssl.so.3, lib/libcrypto.so.3 |
 | libzstd1 | 1.5.7+dfsg-2 | libzstd | 1.5.7+dfsg-2 | lib/libzstd.so.1 |
+
+## From upstream releases
+
+Not Ubuntu's.
+
+| Component | Version | Licence | Source | SHA-256 | Built by | Files |
+|---|---|---|---|---|---|---|
+| FFmpeg | 8.1.4 | GPL-2.0-or-later | https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz | 8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac | OST's release build (desktop/packaging/build-ffmpeg.sh) | lib/libavcodec.so.62, lib/libavutil.so.60 |
 
 ## The AppImage runtime
 
@@ -65,7 +73,7 @@ test("the SBOM is CycloneDX 1.6 with every component and the root's dependencies
   assert.match(bom.serialNumber, /^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   assert.equal(bom.metadata.timestamp, "2025-12-02T00:00:00Z");
   assert.equal(bom.metadata.component.version, "0.4.3");
-  assert.equal(bom.components.length, 5);
+  assert.equal(bom.components.length, 6);
   const refs = bom.components.map((c) => c["bom-ref"]);
   assert.equal(new Set(refs).size, refs.length, "bom-refs are unique");
   const root = bom.dependencies.find((d) => d.ref === bom.metadata.component["bom-ref"]);
@@ -95,5 +103,26 @@ test("a file that isn't BUNDLED-LIBRARIES.md, or lists nothing, is refused", () 
   assert.throws(
     () => parseBundledLibraries("# Libraries bundled in OST 1's AppImage\n\n| Package | Version |\n|---|---|\n| libx | |\n"),
     /malformed package row/,
+  );
+});
+
+test("a library built from an upstream release is a generic purl with its tarball and SHA-256", () => {
+  const { upstream } = parseBundledLibraries(MD);
+  assert.deepEqual(upstream.map((u) => [u.name, u.version, u.licence]), [["FFmpeg", "8.1.4", "GPL-2.0-or-later"]]);
+  assert.equal(
+    upstreamPurl("FFmpeg", "8.1.4", "https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz", "ab".repeat(32)),
+    `pkg:generic/ffmpeg@8.1.4?download_url=https%3A%2F%2Fffmpeg.org%2Freleases%2Fffmpeg-8.1.4.tar.xz&checksum=sha256:${"ab".repeat(32)}`,
+  );
+  const ff = buildSbom(MD, "0.4.3", { epochSeconds: 1 }).components.find((c) => c.name === "ffmpeg");
+  assert.equal(ff["bom-ref"], "upstream:ffmpeg@8.1.4");
+  assert.deepEqual(ff.licenses, [{ license: { id: "GPL-2.0-or-later" } }]);
+  assert.deepEqual(ff.hashes, [{ alg: "SHA-256", content: "8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac" }]);
+  assert.equal(ff.properties.find((p) => p.name === "ost:bundled-files").value, "lib/libavcodec.so.62, lib/libavutil.so.60");
+  assert.equal(ff.properties.find((p) => p.name === "ost:built-by").value, "OST's release build (desktop/packaging/build-ffmpeg.sh)");
+  // No Ubuntu source package: the VEX takes it apart from the Ubuntu ones.
+  assert.equal(ff.properties.find((p) => p.name === "ost:source-package"), undefined);
+  assert.throws(
+    () => parseBundledLibraries(MD.replace("| 8155bdaf", "| nothex")),
+    /malformed upstream row/,
   );
 });

@@ -3,11 +3,11 @@ id: TASK-0605
 title: >-
   Pre-join as Teams: Connecting state, speaker row, audio subtitles, cached
   mic/camera, auto-mute notice, Join now rules
-status: In Progress
+status: Done
 assignee:
   - '@claude-people-pane'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-09T13:06:00Z'
+updated_date: '2026-12-10T14:46:00Z'
 labels:
   - parity
   - desktop
@@ -35,7 +35,7 @@ Priority from the gap list: P1. Created by the 2026-12-08 parity audit of docs/p
 - [x] #5 Unit tests for the state rules; live comparison with Teams desktop on testpc1/testpc2
 - [x] #6 Computer audio's speaker row has Teams desktop's speaker on/off button (no volume slider on desktop: enablePrejoinComputerAudioVolumeSlider off), and joining with the speaker off joins with the speaker off
 - [x] #7 Audio options show Teams' wide and narrow subtitles under Teams' rules, and Don't use audio shows Teams desktop's "Join with your microphone and speakers off to avoid audio disruptions." when selected
-- [ ] #8 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: "More video settings" in the pre-join camera flyout; the Don't use audio text (Teams desktop 26304's own wording)
+- [x] #8 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: "More video settings" in the pre-join camera flyout; the Don't use audio text (Teams desktop 26304's own wording)
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -48,4 +48,6 @@ Priority from the gap list: P1. Created by the 2026-12-08 parity audit of docs/p
 - AC8: "More video settings" closes the pre-join camera flyout (measured on testpc2: 360 wide, divider then the 125 x 33 button), opening Settings > Devices.
 
 - Built so far: AC8 is built (More video settings measured on Teams desktop; the Don't use audio wording read live from Teams); OST's flyout not yet captured live.
+
+AC #8 live (2026-12-10, testpc1 WSL, --prejoin-review=camflyout on a test meeting): OST's camera flyout shows 'Camera' / 'No camera is connected', a divider, then 'More video settings' (about 360 wide, as Teams desktop's measured on testpc2), and Don't use audio shows Teams desktop 26304's 'Join with your microphone and speakers off to avoid audio disruptions.' under the selected card. Side by side with the Teams desktop measurements and wording recorded above. (The run also caught a binding loop in the Don't use audio card's height when it's selected, now fixed.)
 <!-- SECTION:NOTES:END -->

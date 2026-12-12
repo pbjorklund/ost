@@ -34,6 +34,13 @@ fn xdg_user_dir(name: &str) -> Option<std::path::PathBuf> {
 static QT_THREAD: std::sync::OnceLock<cxx_qt::CxxQtThread<qobject::Backend>> =
     std::sync::OnceLock::new();
 
+/// Ctrl went down while watched (main.rs, ost_ctrl_pressed).
+pub fn request_ctrl_pressed() {
+    if let Some(qt) = QT_THREAD.get() {
+        let _ = qt.queue(|this| this.ctrl_pressed());
+    }
+}
+
 /// Another launch of OST asked for this window (main.rs).
 pub fn request_activate() {
     if let Some(qt) = QT_THREAD.get() {
@@ -193,6 +200,8 @@ unsafe extern "C" {
     fn ost_banner_support() -> i32;
     /// Make the banner window a layer-shell surface (src/native.cpp).
     fn ost_banner_prepare(title: *const core::ffi::c_char) -> bool;
+    /// Let the banner window take the keyboard, or refuse it (src/native.cpp).
+    fn ost_banner_keys(title: *const core::ffi::c_char, on: bool);
     /// Put the banner window in a corner (src/native.cpp).
     fn ost_banner_place(
         title: *const core::ffi::c_char,
@@ -524,6 +533,16 @@ pub mod qobject {
         #[qinvokable]
         fn renew_sign_in_if_due(self: Pin<&mut Backend>);
 
+        /// Qt WebEngine's libraries opened off the UI thread now, as ahead
+        /// of a renewal (PerfTest's renew step; TASK-0492).
+        #[qinvokable]
+        fn preload_web_engine(self: Pin<&mut Backend>);
+
+        /// Report Ctrl's next press once (`ctrlPressed`), or stop: a web
+        /// app pinned at Ctrl+1 … 9 (TASK-0492).
+        #[qinvokable]
+        fn watch_ctrl(self: Pin<&mut Backend>, on: bool);
+
         /// Feedback (Report a problem / Give a compliment): the repo's new
         /// issue form filled in from `report_json` ({kind, text, area,
         /// context, share_logs, contact, files, dir, blank}) with only the
@@ -750,6 +769,16 @@ pub mod qobject {
         #[qsignal]
         fn shared_window_moved(self: Pin<&mut Backend>, json: QString);
 
+        /// Qt WebEngine's libraries are open (preloaded ahead of the
+        /// renewal): the renewal's page is compiled next, off the UI thread,
+        /// and a renewal already due (`due`) starts once it is (TASK-0492).
+        #[qsignal]
+        fn web_engine_preloaded(self: Pin<&mut Backend>, due: bool);
+
+        /// Ctrl went down while watched (`watch_ctrl`).
+        #[qsignal]
+        fn ctrl_pressed(self: Pin<&mut Backend>);
+
         /// Another account's hub asked this window to open a chat.
         #[qsignal]
         fn open_chat_requested(self: Pin<&mut Backend>, thread_id: QString, name: QString);
@@ -915,6 +944,21 @@ pub mod qobject {
         /// The suggestion showed: it never shows again.
         #[qinvokable]
         fn call_monitor_suggestion_handled(self: &Backend);
+        /// Sharing just started from the call window at (x, y, width,
+        /// height; width 0 when its place isn't known, as on Wayland):
+        /// whether Teams would minimize it now (its compact view shows);
+        /// `window` a window's share, else a screen's
+        /// (call_monitor::minimize_on_share, the shared screen's place from
+        /// the portal).
+        #[qinvokable]
+        fn share_minimizes(
+            self: &Backend,
+            x: f64,
+            y: f64,
+            width: f64,
+            height: f64,
+            window: bool,
+        ) -> bool;
         /// A picker category's icon (Teams' 20 x 40 single-colour sprite):
         /// a file URL, or "" until it has downloaded.
         #[qinvokable]
@@ -1162,6 +1206,9 @@ pub mod qobject {
         /// Make the (not yet shown) banner window a layer-shell surface.
         #[qinvokable]
         fn prepare_banner_window(self: &Backend) -> bool;
+        /// Let the banner window take the keyboard (`on`) or refuse it.
+        #[qinvokable]
+        fn banner_window_keys(self: &Backend, on: bool);
         /// Put the banner window in Teams' place for `corner` (BR, TR, BL,
         /// TL).
         #[qinvokable]
@@ -1631,6 +1678,14 @@ struct CallSlot {
     /// call or meeting, and the call or meeting put on hold to answer it.
     waiting: Option<IncomingCall>,
     waiting_held: Option<call_waiting::Held>,
+    /// Older calls held for waiting ones (up to three held in all), the
+    /// oldest first; `waiting_held` is the newest.
+    held_more: Vec<call_waiting::Held>,
+    /// The held call merged into the call shown, for a while after the
+    /// merge (its old leg's ends are its own: see call_waiting).
+    merged_away: Option<call_waiting::MergedAway>,
+    /// Merge Calls asked to add the held person, not answered yet.
+    merging: Option<call_waiting::PendingMerge>,
     /// The window went back to the held call: when, and that call (the
     /// second call's late ends are its own).
     waiting_restored: Option<call_waiting::Restored>,
@@ -1664,6 +1719,32 @@ impl CallSlot {
     /// tag) is that of a call that rang while we were busy. By its id; or
     /// an untagged end while no answered call is on and none rings: a
     /// placed call's or meeting's own events carry their tag.
+    /// An answered call replaced by another (a transfer to us, a consult
+    /// merge): its late events aren't the new call's. Its untagged ones
+    /// (a non-forked answer's) are told by `superseded_untagged`, its
+    /// tagged ones (TASK-0661) by its tag in `left_tags`.
+    fn supersede_answered(&mut self, tag: Option<&str>) {
+        self.superseded_untagged = true;
+        self.left_tags.extend(tag.map(str::to_string));
+    }
+
+    /// The call shown is over for us (parked, transferred away): gone, its
+    /// late events (its callback tag, placed or answered: TASK-0661) not
+    /// those of a held call that comes back.
+    fn drop_shown(&mut self) {
+        if let Some(c) = self.active.take() {
+            self.left_tags.extend(c.call_tag().map(str::to_string));
+        }
+        if let Some(c) = self.outgoing.take() {
+            self.left_tags.push(c.call_tag().to_string());
+        }
+    }
+
+    /// Whether an event (by its callback tag) is a call's we left.
+    fn is_left_call_event(&self, tag: Option<&str>) -> bool {
+        tag.is_some_and(|t| self.left_tags.iter().any(|l| l == t))
+    }
+
     fn ends_unanswered_call(&self, call_id: Option<&str>, tagged: bool) -> bool {
         if let Some(id) = call_id {
             if self.is_current_call(id) {
@@ -2511,6 +2592,8 @@ async fn reoffer_reply(
         }
     };
     // What the UI shows afterwards: (camera, sharing), when they change.
+    // A camera that didn't start counts as Teams counts a busy camera.
+    let mut camera_start = false;
     let result: anyhow::Result<(Option<bool>, Option<bool>)> = match (outcome, pending) {
         (Ok((Reoffer::Share(true), true)), Some((capture, frames))) => call
             .start_share(capture, frames)
@@ -2520,6 +2603,7 @@ async fn reoffer_reply(
         }
         (Ok((Reoffer::Share(false), _)), _) => Ok((None, Some(false))),
         (Ok((Reoffer::Camera(true), true)), _) => {
+            camera_start = true;
             call.set_camera(true).map(|()| (Some(true), None))
         }
         (Ok((Reoffer::Camera(true), false)), _) => {
@@ -2559,6 +2643,13 @@ async fn reoffer_reply(
                 spawn_share_watch(qt.clone());
             }
         }
+        Err(e) if camera_start => {
+            let _ = qt.queue(move |mut this| {
+                if call_generation() == generation {
+                    this.as_mut().camera_start_failed(&e);
+                }
+            });
+        }
         Err(e) => {
             tracing::warn!("re-offer: {}", short_error(&e));
             let _ = qt.queue(move |_| {
@@ -2595,6 +2686,28 @@ static SHARE_TURNS: AtomicU64 = AtomicU64::new(0);
 /// Camera turns (Camera on and off), as [`SHARE_TURNS`]: only the latest
 /// changes the window, or undoes what failed.
 static CAMERA_TURNS: AtomicU64 = AtomicU64::new(0);
+/// The call's camera starts that failed in a row because another app has
+/// the camera: (call generation, count). Teams' errorCount for
+/// InUseByAnotherProcess.
+static CAMERA_BUSY_FAILURES: std::sync::Mutex<(u64, u32)> = std::sync::Mutex::new((0, 0));
+
+/// Teams' toast for a camera another app has.
+fn camera_busy_text() -> String {
+    tr("Couldn't turn on camera because it's being used by another app.")
+}
+
+/// Count a camera start in this call (busy or not); whether the Camera now
+/// shows "in use by another app" (Teams: from its fifth busy failure).
+fn note_camera_start(generation: u64, busy: bool) -> bool {
+    let mut g = CAMERA_BUSY_FAILURES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if g.0 != generation {
+        *g = (generation, 0);
+    }
+    g.1 = if busy { g.1 + 1 } else { 0 };
+    g.1 >= teams_cli::calling::camera::IN_USE_FAILURES
+}
 
 /// A share start is out (its picker open, its offer or description
 /// pending): another isn't started over it, as its completion would hide
@@ -3157,6 +3270,11 @@ pub(crate) static PREJOIN_FRESH_JOIN: std::sync::atomic::AtomicU64 =
 pub(crate) static END_QUIETLY: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
+/// The pre-join's CAPTCHA requests so far: only the newest one's answer
+/// is shown.
+pub(crate) static CAPTCHA_REQUESTS: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
+
 /// Number a new pre-join join.
 pub(crate) fn new_prejoin_join() -> u64 {
     PREJOIN_JOINS.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1
@@ -3174,6 +3292,35 @@ pub(crate) fn stop_prejoin_joins() {
 /// join).
 pub(crate) fn prejoin_stopped(join: u64) -> bool {
     join != 0 && PREJOIN_STOPPED_UP_TO.load(std::sync::atomic::Ordering::SeqCst) >= join
+}
+
+/// The pre-join's answers to the meeting's checks (its CAPTCHA, the
+/// pre-meeting consent, TASK-0625), for the join Join now starts next.
+pub(crate) static PREJOIN_ANSWERS: std::sync::Mutex<
+    Option<teams_cli::calling::join_checks::JoinAnswers>,
+> = std::sync::Mutex::new(None);
+
+/// The pre-join's CAPTCHA as last fetched (what its answer names).
+pub(crate) static PREJOIN_CAPTCHA: std::sync::Mutex<
+    Option<teams_cli::calling::join_checks::CaptchaChallenge>,
+> = std::sync::Mutex::new(None);
+
+pub(crate) fn set_prejoin_answers(a: Option<teams_cli::calling::join_checks::JoinAnswers>) {
+    *PREJOIN_ANSWERS.lock().unwrap_or_else(|e| e.into_inner()) = a;
+}
+
+/// A pre-join's answers and CAPTCHA belong to it: dropped when it's
+/// abandoned or another one opens.
+pub(crate) fn clear_prejoin_answers() {
+    *PREJOIN_ANSWERS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *PREJOIN_CAPTCHA.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+pub(crate) fn take_prejoin_answers() -> Option<teams_cli::calling::join_checks::JoinAnswers> {
+    PREJOIN_ANSWERS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take()
 }
 
 /// The Edit display name waiting for its result (its operation id): Teams
@@ -3264,10 +3411,34 @@ fn event_json(e: &teams_cli::calling::live_event::LiveEvent, busy: &str, failed:
         // A meeting with Q&A on has Teams' Q&A on the bar too (measured in
         // Teams on the web, 2026-11-26: Chat, Q&A, People…); nothing else of
         // an event applies.
-        return if e.qna {
-            serde_json::json!({ "qna": true }).to_string()
-        } else {
+        // Nor does a policy that turns breakout rooms off (Teams'
+        // isBreakoutRoomsAllowed hides Rooms).
+        let mut v = serde_json::Map::new();
+        if e.qna {
+            v.insert("qna".into(), true.into());
+        }
+        if e.breakout_rooms_blocked {
+            v.insert("breakoutRoomsBlocked".into(), true.into());
+        }
+        if !e.conversation_start.is_empty() {
+            v.insert(
+                "conversationStartTime".into(),
+                e.conversation_start.clone().into(),
+            );
+        }
+        if e.ip_video_blocked {
+            v.insert("ipVideoBlocked".into(), true.into());
+        }
+        if !e.breakout_managers.is_empty() {
+            v.insert(
+                "breakoutManagers".into(),
+                e.breakout_managers.clone().into(),
+            );
+        }
+        return if v.is_empty() {
             String::new()
+        } else {
+            serde_json::Value::Object(v).to_string()
         };
     }
     let mut v = serde_json::to_value(e).unwrap_or_default();
@@ -3403,6 +3574,16 @@ async fn preheat_for_prejoin(
         }
     };
     let mut events = teams_cli::event_hub::subscribe();
+    // The meeting's checks as they come, from the call's answer and its
+    // updates (Teams merges them), whether or not the pre-join's info is
+    // out yet; `info_out` once it is.
+    let mut checks = teams_cli::calling::join_checks::JoinChecks::default();
+    let mut info_out = false;
+    // (Our MRI: the checks in a later update are ours.)
+    let me_mri = teams_cli::config::Config::load()
+        .ok()
+        .and_then(|c| c.self_mri())
+        .unwrap_or_default();
     tracing::info!("pre-join: preheating the meeting's call");
     let start = outgoing::preheat_meeting(&link, &tag, cancel_rx);
     tokio::pin!(start);
@@ -3434,6 +3615,8 @@ async fn preheat_for_prejoin(
                                     call.endpoint_id(),
                                 );
                                 tracing::info!(present = %people["present"], organizers = %people["organizers"], "pre-join: people in the meeting");
+                                checks.merge(&call.join_checks());
+                                info_out = true;
                                 let info = serde_json::json!({
                                     "title": i.title,
                                     "start": i.start.map(|t| t.to_string()).unwrap_or_default(),
@@ -3443,6 +3626,10 @@ async fn preheat_for_prejoin(
                                     "lobby": people["lobby"],
                                     "people": people["people"],
                                     "meetingType": teams_cli::calling::meeting_options::meeting_type(d),
+                                    // What the meeting asks before it lets
+                                    // us in (TASK-0625): Teams' pre-join
+                                    // stops Join now for each.
+                                    "checks": checks.to_json(),
                                     // Teams' pre-join alert (TASK-0625): OST
                                     // signs in, so never as a guest.
                                     "alert": teams_cli::calling::meeting_options::meeting_capability(d)
@@ -3452,6 +3639,14 @@ async fn preheat_for_prejoin(
                                 .to_string();
                                 let _ = qt.queue(move |_| calling::set_prejoin_info_json(QString::from(info.as_str())));
                             }
+                        }
+                        // No meeting details to go with them: the checks go
+                        // out on their own (later updates then add to them).
+                        if !info_out {
+                            checks.merge(&call.join_checks());
+                            info_out = true;
+                            let info = serde_json::json!({ "checks": checks.to_json() }).to_string();
+                            let _ = qt.queue(move |_| calling::set_prejoin_info_json(QString::from(info.as_str())));
                         }
                         // A town hall we present in: Teams' split Join now.
                         let e = call.event();
@@ -3519,6 +3714,20 @@ async fn preheat_for_prejoin(
                         return;
                     }
                     continue;
+                }
+                // Checks the meeting sets (or explains) in a later update:
+                // merged into what the pre-join shows, as Teams merges them.
+                // (Kept until the info goes out when it comes first.)
+                let update = teams_cli::calling::join_checks::join_checks(&v, &me_mri);
+                if checks.merge(&update) && info_out {
+                    tracing::info!(captcha = checks.captcha, consent = checks.consent, "pre-join: the meeting's checks changed");
+                    let now = checks.to_json();
+                    let _ = qt.queue(move |_| {
+                        let info = calling::prejoin_info_json().to_string();
+                        let Ok(mut i) = serde_json::from_str::<serde_json::Value>(&info) else { return };
+                        i["checks"] = now;
+                        calling::set_prejoin_info_json(QString::from(i.to_string().as_str()));
+                    });
                 }
                 if has_meeting_details(&v) {
                     latest = Some(v);
@@ -3906,13 +4115,10 @@ fn outgoing_by_queue<'a>(slot: &'a mut CallSlot, queue: &OpQueue) -> Option<&'a 
     if slot.outgoing.as_ref().is_some_and(is) {
         return slot.outgoing.as_mut();
     }
-    if slot
-        .waiting_held
-        .as_ref()
-        .and_then(|h| h.outgoing())
-        .is_some_and(is)
-    {
-        return slot.waiting_held.as_mut().and_then(|h| h.outgoing_mut());
+    if call_waiting::held_calls(slot).any(|h| h.outgoing().is_some_and(is)) {
+        return call_waiting::held_calls_mut(slot)
+            .find(|h| h.outgoing().is_some_and(|c| c.queue().same(queue)))
+            .and_then(|h| h.outgoing_mut());
     }
     if slot.held_main.as_ref().is_some_and(|(c, _, _)| is(c)) {
         return slot.held_main.as_mut().map(|(c, _, _)| c);
@@ -3933,10 +4139,9 @@ fn active_by_queue<'a>(slot: &'a mut CallSlot, queue: &OpQueue) -> Option<&'a mu
     if slot.active.as_ref().is_some_and(is) {
         return slot.active.as_mut();
     }
-    slot.waiting_held
-        .as_mut()
+    call_waiting::held_calls_mut(slot)
+        .find(|h| h.active().is_some_and(|c| c.queue().same(queue)))
         .and_then(|h| h.active_mut())
-        .filter(|c| c.queue().same(queue))
 }
 
 /// The id of a connected call (answered or placed).
@@ -3975,11 +4180,8 @@ fn shown_media<'a>(slot: &'a mut CallSlot, queue: &OpQueue) -> Option<MediaCall<
 /// `queue`, wherever it is now.
 fn media_by_queue<'a>(slot: &'a mut CallSlot, queue: &OpQueue) -> Option<MediaCall<'a>> {
     let answered = slot.active.as_ref().is_some_and(|c| c.queue().same(queue))
-        || slot
-            .waiting_held
-            .as_ref()
-            .and_then(|h| h.active())
-            .is_some_and(|c| c.queue().same(queue));
+        || call_waiting::held_calls(slot)
+            .any(|h| h.active().is_some_and(|c| c.queue().same(queue)));
     if answered {
         active_by_queue(slot, queue).map(MediaCall::Answered)
     } else {
@@ -4030,6 +4232,7 @@ fn meeting_queue(slot: &CallSlot, call_id: &str) -> Option<OpQueue> {
     slot.outgoing
         .iter()
         .chain(slot.waiting_held.as_ref().and_then(|h| h.outgoing()))
+        .chain(slot.held_more.iter().filter_map(|h| h.outgoing()))
         .find(|c| c.call_id() == call_id)
         .map(|c| c.queue().clone())
 }
@@ -4046,6 +4249,9 @@ struct CallIds {
     answered: Option<String>,
     /// The main meeting held while we're in one of its breakout rooms.
     held_main: Option<String>,
+    /// The calls held for waiting ones (call waiting), and one merged
+    /// from them a moment ago.
+    held_waiting: Vec<String>,
     /// The ringing call's group chat, when a group chat's call rings.
     ringing_group: Option<String>,
     /// Which call rings ([`call_waiting::waiting_key`]): the one an
@@ -4062,6 +4268,10 @@ impl CallIds {
                 .held_main
                 .as_ref()
                 .map(|(c, _, _)| c.call_id().to_string()),
+            held_waiting: call_waiting::held_ids(slot)
+                .into_iter()
+                .chain(slot.merged_away.as_ref().and_then(|m| m.call_id()))
+                .collect(),
             ringing_group: slot
                 .ringing
                 .as_ref()
@@ -4614,8 +4824,8 @@ async fn take_transfer(
             );
             let tell = call.take_over_mute(muted);
             // The call we leave ends on its own; its events aren't ours.
-            if slot.active.take().is_some() {
-                slot.superseded_untagged = true;
+            if let Some(c) = slot.active.take() {
+                slot.supersede_answered(c.call_tag());
             }
             // Nothing of a share in it carries over to the new call.
             shared_call_gone(&qt);
@@ -4724,12 +4934,34 @@ fn consult_ended(
     if resume {
         slot.consult_tag = None;
         slot.consult = None;
+        // The reconnect watch read the consult call's media path: it reads
+        // the first call's own session's again.
+        watch_shown_media(slot);
     }
     publish_consult(qt, slot);
     if !resume {
         return None;
     }
     MediaCall::of(slot).and_then(|c| media_call_id(&c))
+}
+
+/// The call shown's own media session's call health counts (an
+/// operation having its session out: none).
+fn shown_media_health(
+    slot: &CallSlot,
+) -> Option<std::sync::Arc<teams_cli::calling::call_health::Media>> {
+    slot.active
+        .as_ref()
+        .and_then(|c| c.media_health())
+        .or_else(|| slot.outgoing.as_ref().and_then(|c| c.media_health()))
+}
+
+/// The reconnect watch and call health read the call shown's own media
+/// session again (another session's counts, a consult's or a held call's,
+/// aren't its); with none (an operation has it out), nothing they could
+/// judge.
+fn watch_shown_media(slot: &CallSlot) {
+    teams_cli::calling::call_health::select(shown_media_health(slot).unwrap_or_default());
 }
 
 /// Take the first call (`first`, the one held for the consult) off hold
@@ -4749,6 +4981,7 @@ async fn resume_first(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, f
     let _ = qt.queue(move |this| {
         if shown_call_id(this.rust()).as_deref() == Some(first.as_str()) {
             calling::set_call_held(false);
+            calling::set_call_transfer("");
         }
     });
 }
@@ -4860,6 +5093,38 @@ pub(crate) enum FactsLookup {
     Known(teams_cli::api::app_host::AppFacts),
     Pending,
     Failed,
+}
+
+#[cfg(test)]
+mod superseded_call_tests {
+    use super::*;
+
+    /// A transfer to us or a consult merge replaces an answered call: its
+    /// late events (tagged, TASK-0661, or untagged from a non-forked
+    /// answer) aren't the new call's, whose own tagged events still are.
+    #[test]
+    fn a_superseded_answered_calls_late_events_are_its_own() {
+        let mut slot = CallSlot::default();
+        assert!(!slot.is_left_call_event(Some("aaaaaaaaaaaa")));
+        slot.supersede_answered(Some("aaaaaaaaaaaa"));
+        assert!(slot.superseded_untagged);
+        assert!(
+            slot.is_left_call_event(Some("aaaaaaaaaaaa")),
+            "the old call's"
+        );
+        assert!(
+            !slot.is_left_call_event(Some("bbbbbbbbbbbb")),
+            "the new call's"
+        );
+        assert!(
+            !slot.is_left_call_event(None),
+            "untagged: superseded_untagged"
+        );
+        // A non-forked answer has no tag: only the untagged flag.
+        let mut slot = CallSlot::default();
+        slot.supersede_answered(None);
+        assert!(slot.superseded_untagged && slot.left_tags.is_empty());
+    }
 }
 
 #[cfg(test)]
@@ -5169,6 +5434,8 @@ fn spawn_call_stats_logger(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend
         *health_sampler().lock().unwrap_or_else(|e| e.into_inner()) =
             teams_cli::calling::call_health::Sampler::new();
         let mut speaking_muted = false;
+        // Your network strength as told to the meeting (TASK-0646).
+        let mut nsi_report = teams_cli::calling::network_quality::Reporter::default();
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
             tick += 1;
@@ -5232,6 +5499,30 @@ fn spawn_call_stats_logger(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend
                     calling::set_call_network_strength(QString::from(name));
                 }
             });
+            // A meeting's others see your bars from what you tell it
+            // (Teams' reportToRemote: changes, at most every 10 s).
+            let people = {
+                let slot = call_slot().lock().await;
+                slot.outgoing
+                    .as_ref()
+                    .map(|_| calling::ROSTER_PEOPLE.load(std::sync::atomic::Ordering::Relaxed))
+            };
+            match people {
+                Some(people) => {
+                    if let Some(level) =
+                        nsi_report.due(strength, teams_cli::clock::now_ms(), people)
+                    {
+                        tokio::spawn(async move {
+                            if let Some(Err(e)) =
+                                outgoing_op(|call| call.network_state_op(level)).await
+                            {
+                                tracing::debug!("network strength not told: {}", short_error(&e));
+                            }
+                        });
+                    }
+                }
+                None => nsi_report = Default::default(),
+            }
             if !tick.is_multiple_of(5) {
                 continue;
             }
@@ -5419,10 +5710,11 @@ fn health_sampler() -> &'static std::sync::Mutex<teams_cli::calling::call_health
     S.get_or_init(Default::default)
 }
 
-/// How many calls the Calls history shows.
-/// How many call log messages the Calls history reads (Teams lists the
-/// whole history; the service keeps it for a limited time).
-const CALL_HISTORY_LIMIT: usize = 1000;
+/// The most calls the Calls history reads (Teams' upgraded history keeps
+/// 3,000 or six months, MC1485056).
+const CALL_HISTORY_LIMIT: usize = 3000;
+/// Teams' callHistoryItemLimits.personal when ECS doesn't set it.
+const CALL_HISTORY_DEFAULT_LIMIT: usize = 100;
 
 /// What the Calls history needs beyond the logs, as Teams resolves it:
 /// people's names (and given names, for group calls), each call's chat
@@ -6344,6 +6636,26 @@ pub(crate) fn installed_path(exe: &std::path::Path) -> std::path::PathBuf {
         Some(p) => std::path::PathBuf::from(p),
         None => exe.to_path_buf(),
     }
+}
+
+/// Settings ▸ Notifications and activity ▸ "When Do not disturb is on,
+/// don't show OST notifications" (Teams' Windows Do not disturb row, off
+/// by default; desktop.json `osDndBlock`).
+fn desktop_dnd_wanted() -> bool {
+    load_settings().get("osDndBlock").and_then(|v| v.as_str()) == Some("true")
+}
+
+/// Teams' toast rule, step 5 (enableOSDnDSupportForCustomToasts): with that
+/// setting on, a toast that isn't urgent is held while the desktop's Do not
+/// disturb is on (after the urgent and presenting steps, so urgent ones
+/// and priority contacts still show).
+fn desktop_dnd_holds(urgent: bool) -> bool {
+    if urgent || !desktop_dnd_wanted() {
+        return false;
+    }
+    // (Watching from now on, if the setting was turned on in this run.)
+    runtime().spawn(crate::desktop_dnd::watch());
+    crate::desktop_dnd::on()
 }
 
 /// Longest message text shown in a notification.
@@ -8560,7 +8872,8 @@ impl AppLoadBackoff {
 /// Teams on the web for personal use ("Open Teams on the web").
 const TEAMS_PERSONAL_WEB: &str = "https://teams.live.com/v2/";
 /// The desktop's own settings page for Teams' "Manage Windows settings"
-/// links: date and time ("timezone") or region and language ("region"),
+/// links: date and time ("timezone"), region and language ("region") or
+/// notifications ("notifications", its Do not disturb),
 /// in KDE Plasma or GNOME; None elsewhere (the link is then not shown).
 fn os_settings_command(kind: &str) -> Option<(&'static str, Vec<&'static str>)> {
     let desktop = std::env::var("XDG_CURRENT_DESKTOP")
@@ -8574,6 +8887,7 @@ fn os_settings_command(kind: &str) -> Option<(&'static str, Vec<&'static str>)> 
         let module = match kind {
             "timezone" => "kcm_clock",
             "region" => "kcm_regionandlang",
+            "notifications" => "kcm_notifications",
             _ => return None,
         };
         return Some(("systemsettings", vec![module]));
@@ -8582,6 +8896,7 @@ fn os_settings_command(kind: &str) -> Option<(&'static str, Vec<&'static str>)> 
         let panel = match kind {
             "timezone" => "datetime",
             "region" => "region",
+            "notifications" => "notifications",
             _ => return None,
         };
         return Some(("gnome-control-center", vec![panel]));
@@ -10216,8 +10531,10 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     }
     // An event for a call we moved out of (a meeting left for a breakout
     // room, or the room left for the meeting) is that call's, not ours.
-    if let Some(tag) = call_tag.clone()
-        && call_slot().lock().await.left_tags.contains(&tag)
+    if call_slot()
+        .lock()
+        .await
+        .is_left_call_event(call_tag.as_deref())
     {
         tracing::debug!(event = %json.chars().take(300).collect::<String>(), "event of a call we moved out of");
         return;
@@ -10437,6 +10754,49 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                     .map(teams_cli::calling::transcript::results_from_live)
             })
             .unwrap_or_default();
+        // The speech service's spoken-language check (TASK-0646).
+        let mismatch = serde_json::from_str::<serde_json::Value>(json)
+            .ok()
+            .and_then(|v| {
+                v.get("body")
+                    .and_then(teams_cli::calling::transcript::language_mismatch)
+            });
+        if let Some((detected, current, speaker)) = mismatch {
+            let differs = teams_cli::calling::transcript::language_differs(&detected, &current);
+            let at = teams_cli::clock::now_ms();
+            let _ = qt.queue(move |this| {
+                // Teams asks whoever started the transcript, or the
+                // meeting's organizer (the QML knows the role).
+                let me = core_user_mri();
+                let initiator = this
+                    .rust()
+                    .processing
+                    .transcript
+                    .as_deref()
+                    .is_some_and(|u| u.eq_ignore_ascii_case(&me));
+                // The locale Teams would offer, if it asks at all (a
+                // language you read; not English in a code-switching
+                // meeting).
+                let saved: Vec<String> = Some(settings::setting("spokenLanguage"))
+                    .filter(|l| !l.is_empty())
+                    .into_iter()
+                    .collect();
+                let locale = teams_cli::calling::transcript::mismatch_locale(
+                    &detected,
+                    // The language the service says the meeting is in.
+                    &current,
+                    &saved,
+                    &regional_in_effect().0,
+                );
+                let text = match locale {
+                    Some(locale) if differs => serde_json::json!({"detected": detected, "current": current, "locale": locale,
+                        "locales": teams_cli::calling::transcript::detected_locales(&detected),
+                        "speaker": speaker, "initiator": initiator, "at": at}).to_string(),
+                    _ => String::new(),
+                };
+                calling::set_call_language_mismatch(QString::from(text.as_str()));
+            });
+        }
         if !rows.is_empty() || !captions.is_empty() {
             let _ = qt.queue(move |mut this| {
                 if !captions.is_empty() && calling::call_captions_on() {
@@ -10847,6 +11207,11 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     {
         tracing::debug!(event = %json.chars().take(1500).collect::<String>(), "add participant outcome");
         let mut slot = call_slot().lock().await;
+        // Merge Calls' add of the held person (Teams leaves the held call
+        // only once it's in).
+        if call_waiting::merge_outcome(&mut slot, &v).is_some() {
+            return;
+        }
         // Someone invited from the People pane answered, or couldn't be
         // reached.
         let calls = &mut *slot;
@@ -11342,6 +11707,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         let peer_id = call.caller_id().unwrap_or_default();
         let video = call.has_video();
         let call_id = call.call_id();
+        let toast = incoming_toast_json(&call);
         slot.ringing = Some(call);
         drop(slot);
         tracing::info!(video, "incoming call");
@@ -11360,6 +11726,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             let _ = qt.queue(move |_| {
                 calling::set_call_peer(QString::from(peer.as_str()));
                 calling::set_call_peer_id(QString::from(peer_id.as_str()));
+                calling::set_call_toast_json(QString::from(toast.as_str()));
                 calling::set_call_video_offered(video);
                 calling::set_call_meeting(false);
                 calling::set_call_scheduled(false);
@@ -11400,8 +11767,13 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                     call.probed(probed);
                 }
                 let video = call.has_video();
+                // The full invitation may add to the toast (a phone call's
+                // spam verdict, the call's topic).
+                let toast = incoming_toast_json(call);
                 drop(slot);
                 tracing::info!(video, "incoming call probed");
+                let _ =
+                    qt.queue(move |_| calling::set_call_toast_json(QString::from(toast.as_str())));
                 if video {
                     let _ = qt.queue(move |_| calling::set_call_video_offered(true));
                 }
@@ -11483,8 +11855,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     if let Some(code) = teams_cli::calling::incoming::park_pickup_code(json) {
         tracing::info!("call parked");
         let mut slot = call_slot().lock().await;
-        slot.active = None;
-        slot.outgoing = None;
+        slot.drop_shown();
         shared_call_gone(qt);
         // A call answered over another: back to the held one, the code
         // said in the status line.
@@ -11520,8 +11891,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 // They took the call: ours is over.
                 tracing::info!("call transferred");
                 let mut slot = call_slot().lock().await;
-                slot.active = None;
-                slot.outgoing = None;
+                slot.drop_shown();
                 shared_call_gone(qt);
                 // A consult transfer replaced the consult call: it is over.
                 slot.consult_state = Default::default();
@@ -11538,6 +11908,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 }
                 if restored {
                     let _ = qt.queue(|_| {
+                        // The transfer was the second call's: the held one
+                        // taken back isn't transferring.
+                        calling::set_call_transfer("");
                         core_status(QString::from(tr("Call has been transferred")));
                     });
                     return;
@@ -11557,8 +11930,13 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                     slot.consult_state = next;
                     publish_consult(qt, &slot);
                 }
-                let _ =
-                    qt.queue(move |_| core_status(QString::from(tr("Transfer failed").as_str())));
+                // The call stays (held) with us; the window says so (not
+                // once it's gone: left while the transfer was out).
+                let _ = qt.queue(move |_| {
+                    if calling::call_transfer() == "transferring" {
+                        calling::set_call_transfer("failed");
+                    }
+                });
             }
         }
         return;
@@ -11665,14 +12043,42 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             tracing::info!(reason = r.key(), "call ended for a reason");
             let _ = qt.queue(move |_| calling::set_call_end_reason(QString::from(r.key())));
         }
-        let was_ringing = slot.ringing.take().is_some();
+        let ringing = slot.ringing.take();
+        let was_ringing = ringing.is_some();
+        // A call queue's call someone else took: Teams' toast says so for
+        // 4 s (createCallAnsweredElsewhereNotification; ECS
+        // enableCQUpdatableToast, TASK-0628). Other calls' toasts just go.
+        if let Some(call) = ringing
+            .as_ref()
+            .filter(|c| c.toast_context().is_call_queue())
+            && let Some((_, name)) = serde_json::from_str::<serde_json::Value>(json)
+                .ok()
+                .and_then(|v| teams_cli::calling::call_toast::accepted_elsewhere(&v))
+        {
+            let mut toast: serde_json::Value =
+                serde_json::from_str(&incoming_toast_json(call)).unwrap_or_default();
+            toast["answered"] =
+                serde_json::Value::from(teams_cli::calling::call_toast::answered_line(&name));
+            let text = toast.to_string();
+            let _ = qt.queue(move |_| calling::set_call_toast_json(QString::from(text.as_str())));
+        }
         // The other side ended it: drop media without signalling an end.
         // A waiting group call answered over another (call waiting): its
         // late callbacks aren't the held call's once it's back.
         let second_tag = slot
             .waiting_held
             .is_some()
-            .then(|| slot.outgoing.as_ref().map(|c| c.call_tag().to_string()))
+            .then(|| {
+                slot.outgoing
+                    .as_ref()
+                    .map(|c| c.call_tag().to_string())
+                    .or_else(|| {
+                        slot.active
+                            .as_ref()
+                            .and_then(|c| c.call_tag())
+                            .map(str::to_string)
+                    })
+            })
             .flatten();
         let was_active = slot.active.take().is_some() || slot.outgoing.take().is_some();
         // While consulting, the consult call carries on as the call.
@@ -11689,6 +12095,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             drop(slot);
             let _ = qt.queue(move |_| {
                 calling::set_call_held(false);
+                // (its transfer, if one was out, went with the held call)
+                calling::set_call_transfer("");
                 if let Some((n, m)) = name {
                     calling::set_call_peer(QString::from(n.as_str()));
                     calling::set_call_peer_id(QString::from(m.as_str()));
@@ -15608,3 +16016,28 @@ mod call_slot_tests {
 #[cfg(test)]
 #[path = "backend_helper_tests.rs"]
 mod helper_tests;
+
+/// The ringing call's toast for the UI (Teams' header and lines,
+/// TASK-0606): `calling::call_toast::toast_json` for its invitation.
+pub(crate) fn incoming_toast_json(call: &IncomingCall) -> String {
+    // Teams shows a spam verdict only with ECS enablePstnSpamDetection
+    // (off by default).
+    let mut context = call.toast_context().clone();
+    if api::ecs::setting("calling", "enablePstnSpamDetection").and_then(|v| v.as_bool())
+        != Some(true)
+    {
+        context.spam = false;
+    }
+    teams_cli::calling::call_toast::toast_json(
+        &context,
+        &call.caller_id().unwrap_or_default(),
+        &call.caller_name(),
+        call.group_thread().is_some(),
+        false,
+    )
+    .to_string()
+}
+
+#[cfg(test)]
+#[path = "backend_small_helpers_tests.rs"]
+mod small_helpers_tests;

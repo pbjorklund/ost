@@ -99,8 +99,9 @@ impl calling::qobject::CallBackend {
     }
 
     /// This device's calls: their ids (one we placed or joined, one we
-    /// answered: a 1:1 call has no thread to tell it by, and the main
-    /// meeting held while we're in one of its breakout rooms) and the chat
+    /// answered: a 1:1 call has no thread to tell it by, the main meeting
+    /// held while we're in one of its breakout rooms, and the call held
+    /// for a waiting one) and the chat
     /// of the call we're in.
     fn own_calls(self: Pin<&Self>) -> (Vec<String>, Vec<String>) {
         // Mirrored from the call slot: a request in flight under its lock

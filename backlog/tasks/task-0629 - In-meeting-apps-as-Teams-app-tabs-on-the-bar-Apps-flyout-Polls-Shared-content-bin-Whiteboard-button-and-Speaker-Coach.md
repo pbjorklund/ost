@@ -3,9 +3,11 @@ id: TASK-0629
 title: >-
   In-meeting apps as Teams: app tabs on the bar, Apps flyout, Polls, Shared
   content bin, Whiteboard button and Speaker Coach
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@meetx'
 created_date: '2026-12-09T01:04:00Z'
+updated_date: '2026-12-10T07:01:00Z'
 labels:
   - parity
   - desktop
@@ -30,9 +32,20 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 <!-- AC:BEGIN -->
 - [ ] #1 The Apps flyout lists the same apps, order and Get more apps entry as Teams desktop for the same meeting, checked side by side
 - [ ] #2 Picking a meeting app (e.g. Polls, Whiteboard) opens it as Teams does (in-meeting side pane or stage), not in the browser
-- [ ] #3 Shared content (MeetingContentBinButton) shows and lists the meeting's shared files as Teams when content was shared
-- [ ] #4 Whiteboard bar button opens the meeting whiteboard as Teams
-- [ ] #5 Speaker Coach appears under Language and speech ▸ exactly when Teams shows it and gives its private feedback as Teams
-- [ ] #6 A meeting with app tabs pinned shows one bar button per tab in PlatformTabSection (Teams' order, icon, name); clicking opens the app's meeting side panel; the buttons overflow into More in bar order (unit test in ubar.rs)
+- [x] #3 Shared content (MeetingContentBinButton) shows and lists the meeting's shared files as Teams when content was shared
+- [x] #4 Whiteboard bar button opens the meeting whiteboard as Teams
+- [x] #5 Speaker Coach appears under Language and speech ▸ exactly when Teams shows it and gives its private feedback as Teams
+- [x] #6 A meeting with app tabs pinned shows one bar button per tab in PlatformTabSection (Teams' order, icon, name); clicking opens the app's meeting side panel; the buttons overflow into More in bar order (unit test in ubar.rs)
 - [ ] #7 Live comparison with Teams desktop on testpc in a test meeting
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- PR #345: the bar's Apps opens Teams' in-meeting app picker right rail (ECS meetingAddTabPanelConfig): "Apps", "Search for apps", the "recent" grid (52 px app squircles, 9 then See all), or the empty state "Add some apps for this meeting." with Teams' picture; "Add a new app" (36 px squircles, name, short description, rating with "(1 rating)", "Privacy | Terms of use | Permissions", Add); the footer Manage apps and Get more apps. Picking an app opens its meeting side panel (or sets its tab up first).
+- The recent section, from Teams 26334's shared worker: He.recent (in-chat entitlement installed, incl. AdminPreInstalled) and the tab capability Se/ze, which for a picker in a call is the MeetingSidePanel context (a gallery tab with that context or the SidePanel meeting surface, or a static tab with that context): store_content::meeting_side_panel. Teams desktop showed Polls for ost-test1 in a new Meet now; Teams web the empty state for OST Test 2.
+- PlatformTabSection: one bar button per meeting app tab (enableTabsInMeetings), overflowing into More right after Apps (ubar.rs test).
+- Teams hides these in this tenant, and so does OST: Speaker Coach (enableCoach off; enableCoachByPolicy ← meetingPolicy.allowMeetingCoach), the Shared content bin (enableMeetingContentBinControlInUbar unset), the Whiteboard bar button (enableWhiteboardButtonInUbar false); Whiteboard stays in the Share tray. Polls is a meeting app picked from the pane.
+
+- Live 2026-12-10 (testpc1 WSL, a Meet now): OST Test 2: empty grid with Teams' picture, as Teams web; the list rows show "Privacy | Terms of use | Permissions" and "(1 rating)". ost-test1: Polls, as Teams desktop, plus Polly (an unconsented recently used app OST merges, enableUnconsentedMRUApps on) that Teams desktop didn't show: the one known difference, to match in a follow-up (which unconsented MRU apps Teams merges).
+<!-- SECTION:NOTES:END -->

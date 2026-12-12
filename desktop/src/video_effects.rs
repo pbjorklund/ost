@@ -6,7 +6,7 @@
 //! background (src/vfxplayer.cpp) when one is chosen.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -19,6 +19,9 @@ use teams_cli::calling::webrtc_video::{SEND_H, SEND_W};
 pub const CATALOG_URL: &str =
     "https://statics.teams.cdn.office.net/evergreen-assets/backgroundimages/animated.json?v=7";
 const CDN: &str = "https://statics.teams.cdn.office.net";
+/// Your organization's backgrounds' ids here: "tenant:" and the AMS object
+/// id (TASK-0641).
+pub const TENANT_PREFIX: &str = "tenant:";
 /// The most the catalog (about 22 KB) and one background (the animated
 /// ones are 0.3 to 1.4 MB) may be: a bigger answer is given up as it
 /// streams.
@@ -299,6 +302,366 @@ fn local_path(e: &Entry) -> Option<PathBuf> {
     Some(dir().join(name))
 }
 
+/// One of your organization's backgrounds as the views list it: its id
+/// ("tenant:" and the object id), name, whether it's required, and its
+/// thumbnail as a local file (the media store wants the Skype token, so
+/// pictures are fetched here, not by the views).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TenantEntry {
+    pub id: String,
+    pub name: String,
+    pub required: bool,
+    pub thumb: PathBuf,
+    pub src: String,
+    /// The thumbnail's AMS address.
+    pub thumb_src: String,
+}
+
+impl TenantEntry {
+    pub fn json(&self) -> serde_json::Value {
+        // (A thumbnail not fetched yet: none; it's fetched again later.)
+        let thumb = if self.thumb.exists() {
+            format!("file://{}", self.thumb.display())
+        } else {
+            String::new()
+        };
+        serde_json::json!({ "id": self.id, "name": self.name, "isRequired": self.required, "thumb": thumb })
+    }
+}
+
+/// Your organization's backgrounds: None until they've loaded.
+static TENANT: Mutex<Option<Vec<TenantEntry>>> = Mutex::new(None);
+
+/// Your organization's backgrounds as last loaded (none before).
+pub fn tenant() -> Vec<TenantEntry> {
+    TENANT.lock().unwrap().clone().unwrap_or_default()
+}
+
+/// Whether your organization's backgrounds have loaded (an answer, empty
+/// or not).
+pub fn tenant_loaded() -> bool {
+    TENANT.lock().unwrap().is_some()
+}
+
+/// Forget them (signing out: they're the account's).
+pub fn forget_tenant() {
+    *TENANT.lock().unwrap() = None;
+}
+
+/// An ECS Calling flag as ECS sends it (a boolean or its text), else
+/// Teams' default.
+pub fn ecs_flag(key: &str, default: bool) -> bool {
+    teams_cli::api::ecs::setting("calling", key).map_or(default, |v| {
+        v.as_bool()
+            .unwrap_or_else(|| v.as_str().is_some_and(|t| t.eq_ignore_ascii_case("true")))
+    })
+}
+
+/// What your organization enforces on the background, as Teams'
+/// useGetBackgroundEffect (26304) applies it: a required organization
+/// image (ECS enableRequiredTenantBackground) whatever was chosen; Blur for
+/// None while blur is mandatory (ECS enableMandatoryBackground and
+/// enableMandatoryBackgroundPolicy); Blur for an organization image the
+/// organization no longer offers.
+#[derive(Debug, Default, PartialEq)]
+pub struct Enforcement {
+    pub required: Option<String>,
+    pub mandatory_blur: bool,
+    /// The organization's backgrounds' ids, once loaded.
+    pub offered: Option<Vec<String>>,
+}
+
+impl Enforcement {
+    fn current() -> Self {
+        let list = TENANT.lock().unwrap().clone();
+        let required = if ecs_flag("enableRequiredTenantBackground", true) {
+            list.as_ref()
+                .and_then(|l| l.iter().find(|e| e.required).map(|e| e.id.clone()))
+        } else {
+            None
+        };
+        Enforcement {
+            required,
+            mandatory_blur: ecs_flag("enableMandatoryBackground", true)
+                && ecs_flag("enableMandatoryBackgroundPolicy", false),
+            offered: list.map(|l| l.into_iter().map(|e| e.id).collect()),
+        }
+    }
+}
+
+/// The background to apply for `c` under `e` (Teams' blur here is its
+/// standard blur).
+pub fn enforce(c: Choice, e: &Enforcement) -> Choice {
+    if let Some(id) = &e.required {
+        return Choice::Catalog(id.clone());
+    }
+    match c {
+        Choice::None if e.mandatory_blur => Choice::Blur(Blur::Standard),
+        Choice::Catalog(id)
+            if id.starts_with(TENANT_PREFIX)
+                && e.offered.as_ref().is_some_and(|o| !o.contains(&id)) =>
+        {
+            Choice::Blur(Blur::Standard)
+        }
+        c => c,
+    }
+}
+
+fn tenant_dir() -> PathBuf {
+    crate::backend::cache_base().join("tenant-backgrounds")
+}
+
+/// A safe file name for an object id.
+fn tenant_file(id: &str, kind: &str) -> Option<PathBuf> {
+    let ok = !id.is_empty()
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    ok.then(|| tenant_dir().join(format!("{id}.{kind}")))
+}
+
+/// Load your organization's backgrounds as Teams does (ECS Calling
+/// enableTenantMeetingBackgroundImages, on by default; the meeting
+/// branding policy), with their thumbnails.
+pub async fn load_tenant() -> Vec<TenantEntry> {
+    // (Its gates are ECS settings: wait a while for them.)
+    teams_cli::api::ecs::wait_loaded(Duration::from_secs(30)).await;
+    let with_ecs = teams_cli::api::ecs::loaded();
+    let list = if ecs_flag("enableTenantMeetingBackgroundImages", true) {
+        match fetch_tenant().await {
+            Ok(l) => Some(l),
+            Err(e) => {
+                // (Not loaded: tried again later, see tenant_may_retry.)
+                tracing::info!("organization backgrounds: {e:#}");
+                None
+            }
+        }
+    } else {
+        Some(Vec::new())
+    };
+    tracing::info!(
+        count = list.as_ref().map(Vec::len),
+        "organization backgrounds"
+    );
+    if list.is_some() {
+        *TENANT.lock().unwrap() = list.clone();
+        TENANT_WITH_ECS.store(with_ecs, Ordering::SeqCst);
+    }
+    reapply_if_enforcement_changed();
+    let thumbs = list.is_none() || fetch_tenant_thumbs().await;
+    note_tenant(list.is_some() && thumbs);
+    list.unwrap_or_default()
+}
+
+async fn fetch_tenant() -> anyhow::Result<Vec<TenantEntry>> {
+    let client = teams_cli::api::client::TeamsClient::new().await?;
+    let images = teams_cli::api::meeting_branding::tenant_backgrounds(&client).await?;
+    Ok(images
+        .into_iter()
+        .filter_map(|i| {
+            let thumb = tenant_file(&i.id, "thumb")?;
+            Some(TenantEntry {
+                id: format!("{TENANT_PREFIX}{}", i.id),
+                name: i.name,
+                required: i.required,
+                thumb,
+                src: i.src,
+                thumb_src: i.thumb,
+            })
+        })
+        .collect())
+}
+
+/// Whether some of your organization's backgrounds have no thumbnail yet.
+pub fn tenant_thumbs_missing() -> bool {
+    tenant().iter().any(|e| !e.thumb.exists())
+}
+
+/// Fetch the thumbnails not fetched yet; whether they all came.
+pub async fn fetch_tenant_thumbs() -> bool {
+    let missing: Vec<TenantEntry> = tenant().into_iter().filter(|e| !e.thumb.exists()).collect();
+    if missing.is_empty() {
+        return true;
+    }
+    let client = match teams_cli::api::client::TeamsClient::new().await {
+        Ok(c) => c,
+        Err(e) => {
+            tracing::info!("organization background thumbnails: {e:#}");
+            return false;
+        }
+    };
+    let mut all = true;
+    for e in missing {
+        let got = async {
+            let bytes = client
+                .ams_get_capped(&e.thumb_src, BACKGROUND_MAX_BYTES)
+                .await?;
+            std::fs::create_dir_all(tenant_dir())?;
+            write_atomic(&e.thumb, &bytes)
+        }
+        .await;
+        if let Err(err) = got {
+            tracing::info!("organization background thumbnail: {err:#}");
+            all = false;
+        }
+    }
+    all
+}
+
+/// [`fetch_tenant_thumbs`], a failure noted for [`tenant_may_retry`].
+pub async fn fetch_tenant_thumbs_noting() {
+    let ok = fetch_tenant_thumbs().await;
+    note_tenant(ok);
+}
+
+/// Loads of your organization's backgrounds or their thumbnails wait a
+/// while after one fails (no request loop on a lasting error).
+static TENANT_FAILED: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+
+/// Whether a load may start now.
+pub fn tenant_may_retry() -> bool {
+    TENANT_FAILED
+        .lock()
+        .unwrap()
+        .is_none_or(|t| t.elapsed() >= Duration::from_secs(120))
+}
+
+fn note_tenant(ok: bool) {
+    *TENANT_FAILED.lock().unwrap() = (!ok).then(std::time::Instant::now);
+}
+
+/// A required organization image didn't load: try again a while later
+/// (three times at most), unless the effects changed meanwhile.
+fn retry_required(generation: u64) {
+    static TRIES: AtomicU64 = AtomicU64::new(0);
+    let n = TRIES.fetch_add(1, Ordering::Relaxed);
+    if n >= 3 {
+        return;
+    }
+    crate::backend::runtime().spawn(async move {
+        tokio::time::sleep(Duration::from_secs(60 * (n + 1))).await;
+        if GENERATION.load(Ordering::SeqCst) == generation {
+            apply(&crate::backend::load_settings());
+        }
+    });
+}
+
+/// A load of your organization's backgrounds (or their missing
+/// thumbnails) is running.
+static TENANT_LOADING: AtomicBool = AtomicBool::new(false);
+
+/// Load your organization's backgrounds, or the thumbnails still missing,
+/// unless a load is running or a failed one is waiting
+/// ([`tenant_may_retry`]); `done` runs after. Whether it started.
+pub fn start_tenant_load(done: impl FnOnce() + Send + 'static) -> bool {
+    start_load(false, done)
+}
+
+/// [`start_tenant_load`]; `full` reads the list again even when loaded.
+fn start_load(full: bool, done: impl FnOnce() + Send + 'static) -> bool {
+    if !tenant_may_retry() || TENANT_LOADING.swap(true, Ordering::SeqCst) {
+        return false;
+    }
+    crate::backend::runtime().spawn(async move {
+        if tenant_loaded() && !full {
+            fetch_tenant_thumbs_noting().await;
+        } else {
+            load_tenant().await;
+        }
+        // ECS loaded while that read used the defaults (ecs_loaded found
+        // this load running): read it again with ECS' settings.
+        if tenant_loaded()
+            && !TENANT_WITH_ECS.load(Ordering::SeqCst)
+            && teams_cli::api::ecs::loaded()
+        {
+            load_tenant().await;
+        }
+        TENANT_LOADING.store(false, Ordering::SeqCst);
+        done();
+    });
+    true
+}
+
+/// Tell an open picker to read the organization's backgrounds and the
+/// policy again.
+fn notify_picker() {
+    if let Some(qt) = PICKER_QT.get() {
+        let _ = qt.queue(|this| this.video_tenant_backgrounds_ready());
+    }
+}
+
+/// ECS loaded (after the start or a sign-in): load the organization's
+/// backgrounds if they haven't loaded (what it enforces needs them), apply
+/// what it now enforces, and have an open picker read the policy again.
+pub fn ecs_loaded() {
+    reapply_if_enforcement_changed();
+    // (A list read before ECS loaded used Teams' defaults for its gates,
+    // enableTenantMeetingBackgroundImages and the licence check: read it
+    // again with ECS' settings.)
+    let stale = tenant_loaded() && !TENANT_WITH_ECS.load(Ordering::SeqCst);
+    let read = !tenant_loaded() || stale;
+    if !read || !start_load(true, notify_picker) {
+        notify_picker();
+    }
+}
+
+/// The organization's backgrounds were read with ECS' settings loaded.
+static TENANT_WITH_ECS: AtomicBool = AtomicBool::new(false);
+
+/// The call backend's thread, once a picker has read the organization's
+/// backgrounds (to tell it the policy changed).
+pub static PICKER_QT: std::sync::OnceLock<
+    cxx_qt::CxxQtThread<crate::backend::calling::qobject::CallBackend>,
+> = std::sync::OnceLock::new();
+
+/// The background last applied, after what the organization enforces.
+static APPLIED: Mutex<Option<Choice>> = Mutex::new(None);
+
+/// What the organization enforces changed what applies (its backgrounds or
+/// ECS loaded): apply the settings again.
+fn reapply_if_enforcement_changed() {
+    let map = crate::backend::load_settings();
+    let now = enforce(choice(&map), &Enforcement::current());
+    if APPLIED.lock().unwrap().as_ref() != Some(&now) {
+        apply(&map);
+    }
+}
+
+/// Write `bytes` to `path` through a temporary file of its own (writers of
+/// other files, or of this one at once, never share one).
+fn write_atomic(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
+    static N: AtomicU64 = AtomicU64::new(0);
+    let name = path
+        .file_name()
+        .context("No file name")?
+        .to_string_lossy()
+        .into_owned();
+    let tmp = path.with_file_name(format!(
+        "{name}.{}.{}.part",
+        std::process::id(),
+        N.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(&tmp, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })?;
+    Ok(())
+}
+
+/// Fetch one of your organization's backgrounds (once; kept after).
+async fn download_tenant(e: &TenantEntry) -> anyhow::Result<PathBuf> {
+    let id = e.id.trim_start_matches(TENANT_PREFIX);
+    let path = tenant_file(id, "img").context("Not an organization background")?;
+    if path.exists() {
+        return Ok(path);
+    }
+    let client = teams_cli::api::client::TeamsClient::new().await?;
+    let bytes = client.ams_get_capped(&e.src, BACKGROUND_MAX_BYTES).await?;
+    std::fs::create_dir_all(tenant_dir())?;
+    write_atomic(&path, &bytes)?;
+    Ok(path)
+}
+
 async fn download(e: &Entry) -> anyhow::Result<PathBuf> {
     let path = local_path(e).context("Not a background's address")?;
     if path.exists() {
@@ -571,7 +934,7 @@ pub fn preview_colour_at(fx: f64, fy: f64) -> Option<[u8; 3]> {
 }
 
 /// What background a setting value names.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Choice {
     None,
     Blur(Blur),
@@ -607,15 +970,49 @@ pub fn apply(map: &serde_json::Map<String, serde_json::Value>) {
         }),
         background: ost_vfx::current().background,
     };
-    match choice(map) {
+    // What the organization enforces needs its backgrounds: load them once,
+    // a while after the start (Teams reads its policies as it starts).
+    static LOAD: std::sync::Once = std::sync::Once::new();
+    if !LOAD.is_completed() && !cfg!(test) && !tenant_loaded() && teams_cli::auth::has_credentials()
+    {
+        LOAD.call_once(|| {
+            crate::backend::runtime().spawn(async {
+                tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+                // (Mandatory blur is ECS': applied once it has loaded.)
+                teams_cli::api::ecs::wait_loaded(std::time::Duration::from_secs(60)).await;
+                if tenant_loaded() || !start_tenant_load(notify_picker) {
+                    reapply_if_enforcement_changed();
+                }
+            });
+        });
+    }
+    let enforced = enforce(choice(map), &Enforcement::current());
+    *APPLIED.lock().unwrap() = Some(enforced.clone());
+    match enforced {
         Choice::None => s.background = Background::None,
         Choice::Blur(kind) => s.background = Background::Blur(kind),
         Choice::Catalog(id) => {
-            // The current background stays until the new one is ready.
+            // The current background stays until the new one is ready; a
+            // required organization image has Blur meanwhile (never the
+            // camera as it is), and Blur stays if it can't load.
+            let required = Enforcement::current().required.as_deref() == Some(id.as_str());
+            if required {
+                s.background = Background::Blur(Blur::Standard);
+            }
             ost_vfx::set(s.clone());
             crate::backend::runtime().spawn(async move {
                 if let Err(e) = load_background(&id, generation).await {
                     tracing::warn!("background {id}: {e:#}");
+                    // Not applied: the next refresh of what the
+                    // organization enforces tries it again.
+                    let mut applied = APPLIED.lock().unwrap();
+                    if applied.as_ref() == Some(&Choice::Catalog(id.clone())) {
+                        *applied = None;
+                    }
+                    drop(applied);
+                    if required {
+                        retry_required(generation);
+                    }
                 }
             });
             return;
@@ -628,6 +1025,19 @@ async fn load_background(id: &str, generation: u64) -> anyhow::Result<()> {
     if is_upload_id(id) {
         let path = uploads_dir().join(format!("{id}.jpeg"));
         anyhow::ensure!(path.exists(), "removed");
+        return tokio::task::spawn_blocking(move || play(&path, generation)).await?;
+    }
+    if id.starts_with(TENANT_PREFIX) {
+        let list = if tenant_loaded() {
+            tenant()
+        } else {
+            load_tenant().await
+        };
+        let entry = list
+            .into_iter()
+            .find(|e| e.id == id)
+            .ok_or_else(|| anyhow::anyhow!("not among your organization's backgrounds"))?;
+        let path = download_tenant(&entry).await?;
         return tokio::task::spawn_blocking(move || play(&path, generation)).await?;
     }
     let mut list = catalog();
@@ -1001,6 +1411,39 @@ mod tests {
             choice(&m(&[("videoBackground", "Microsoft_x")])),
             Choice::Catalog("Microsoft_x".into())
         );
+    }
+
+    #[test]
+    fn the_organization_enforces_as_teams_does() {
+        let cat = |id: &str| Choice::Catalog(id.into());
+        let blur = Choice::Blur(Blur::Standard);
+        // A required image, whatever was chosen.
+        let req = Enforcement {
+            required: Some("tenant:b".into()),
+            ..Default::default()
+        };
+        assert_eq!(enforce(Choice::None, &req), cat("tenant:b"));
+        assert_eq!(enforce(cat("Microsoft_x"), &req), cat("tenant:b"));
+        // Mandatory blur turns None into Blur, nothing else.
+        let mb = Enforcement {
+            mandatory_blur: true,
+            ..Default::default()
+        };
+        assert_eq!(enforce(Choice::None, &mb), blur);
+        assert_eq!(enforce(cat("Microsoft_x"), &mb), cat("Microsoft_x"));
+        // An organization image it no longer offers: Blur; before they
+        // load, the choice stands.
+        let offered = Enforcement {
+            offered: Some(vec!["tenant:a".into()]),
+            ..Default::default()
+        };
+        assert_eq!(enforce(cat("tenant:gone"), &offered), blur);
+        assert_eq!(enforce(cat("tenant:a"), &offered), cat("tenant:a"));
+        assert_eq!(
+            enforce(cat("tenant:gone"), &Enforcement::default()),
+            cat("tenant:gone")
+        );
+        assert_eq!(enforce(Choice::None, &Enforcement::default()), Choice::None);
     }
 }
 

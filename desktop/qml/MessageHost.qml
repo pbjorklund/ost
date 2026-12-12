@@ -11,6 +11,13 @@ import "message_date.mjs" as MessageDate
 // backend by message id (it acts where that message is shown).
 Item {
     id: root
+
+    // Qt WebEngine loaded ahead of this file's first web page, as soon as
+    // the intent is known (TASK-0492): loading ImmersiveReaderWeb.qml by its address
+    // in the background imports QtWebEngine, which the open then finds
+    // loaded. Nothing is made: no profile, no web processes.
+    property var webWarm: null
+    function warmWeb() { if (!root.webWarm) root.webWarm = ["WebProfile.qml", "ImmersiveReaderWeb.qml"].map(f => Qt.createComponent(f, Component.Asynchronous)) }
     /// The messages shown (for a message's reactions by id).
     property var messages: []
     /// Where the messages are (Copy link and the menus' rules).
@@ -454,6 +461,11 @@ Item {
         id: messageMenuC
         MenuPopup {
             id: messageMenu
+            // (Immersive Reader highlighted, or More actions, which holds it:
+            // Qt WebEngine loads ahead of the click; TASK-0492.)
+            // qmllint disable unqualified
+            onCurrentChanged: if (messageMenu.current >= 0 && messageMenu.items[messageMenu.current] && ["immersive-reader", "more"].indexOf(messageMenu.items[messageMenu.current].key) >= 0) root.warmWeb()
+            // qmllint enable unqualified
             property var message: null
             property bool rightClick: false
             property string context: "chat"
@@ -595,6 +607,11 @@ Item {
         id: moreActionsMenuC
         MenuPopup {
             id: moreActionsMenu
+            // (Immersive Reader highlighted, or More actions, which holds it:
+            // Qt WebEngine loads ahead of the click; TASK-0492.)
+            // qmllint disable unqualified
+            onCurrentChanged: if (moreActionsMenu.current >= 0 && moreActionsMenu.items[moreActionsMenu.current] && ["immersive-reader", "more"].indexOf(moreActionsMenu.items[moreActionsMenu.current].key) >= 0) root.warmWeb()
+            // qmllint enable unqualified
             property var message: null
             margins: 8
             // (Whatever usage moved here is done as on the menu.)
@@ -616,6 +633,10 @@ Item {
     // then the message's HTML; a message with cards gives its raw HTML with
     // each card as text (reader_html, app-host.md "Immersive Reader").
     function openImmersiveReader(m) {
+        // (Its page is compiled while the reader's token comes over the
+        // network, for an open with no highlight first: a tap on a touch
+        // screen; TASK-0492.)
+        root.warmWeb()
         const d = new Date(m.time || m.timestamp || Date.now())
         const chunks = [{ content: (m.sender || "") + " " + d.toLocaleDateString(Qt.locale("en_US"), "M/d/yyyy") + " " + d.toLocaleTimeString(Qt.locale("en_US"), "h:mm:ss AP") + " <br/>", mimeType: "text/html" }]
         if (m.subject) chunks.push({ content: "<br/>" + m.subject + "<br/>", mimeType: "text/html" })

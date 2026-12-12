@@ -1270,6 +1270,8 @@ async fn the_tab_picker_lists_the_conversations_tab_apps_most_recent_first() {
     let ids: Vec<&str> = got.installed.iter().map(|a| a.id.as_str()).collect();
     assert_eq!(ids, [b, a]);
     assert_eq!(got.installed[1].name, "Alpha");
+    // Both are installed here (not merged in for consent).
+    assert!(got.installed.iter().all(|x| x.installed));
     // The configuration page stays a template.
     assert_eq!(
         got.installed[0].config_url,

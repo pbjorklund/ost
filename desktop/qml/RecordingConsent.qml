@@ -54,6 +54,8 @@ Item {
         starterDialog.open()
     }
 
+    /// The notice's height while it shows, else 0 (alerts go under it).
+    readonly property real noticeHeight: card.visible ? card.height : 0
     Item {
         id: card
         visible: !!root.failure || (!!root.info && root.info.key !== root.closedKey)

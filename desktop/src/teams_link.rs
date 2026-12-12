@@ -67,6 +67,16 @@ pub enum TeamsLink {
         topic: String,
         message: String,
     },
+    /// Teams' new meeting link (`/l/meeting/new?subject=…&attendees=…&
+    /// startTime=…&endTime=…&content=…`; its jump list's Schedule Meeting):
+    /// the new meeting form, filled in.
+    NewMeeting {
+        subject: String,
+        attendees: Vec<String>,
+        start: String,
+        end: String,
+        content: String,
+    },
     /// A channel (a team's link is its General channel's, `name` empty).
     Channel { thread: String, name: String },
     /// A message in a chat or channel; `parent` is the post a channel reply
@@ -284,6 +294,24 @@ fn route(host: &str, path_and_query: &str) -> TeamsLink {
                 None => unsupported("meetup-join"),
             }
         }
+        ("l", "meeting") if decoded(2) == "new" => {
+            let attendees: Vec<String> = query_param(query, "attendees")
+                .unwrap_or_default()
+                .split(',')
+                .map(|u| u.trim().to_string())
+                .filter(|u| !u.is_empty())
+                .collect();
+            if attendees.len() > MAX_NEW_CHAT_USERS || !attendees.iter().all(|u| valid_user(u)) {
+                return unsupported("meeting");
+            }
+            TeamsLink::NewMeeting {
+                subject: query_param(query, "subject").unwrap_or_default(),
+                attendees,
+                start: query_param(query, "startTime").unwrap_or_default(),
+                end: query_param(query, "endTime").unwrap_or_default(),
+                content: query_param(query, "content").unwrap_or_default(),
+            }
+        }
         ("l", "chat") => {
             let thread = decoded(2);
             if thread == "0" {
@@ -293,10 +321,9 @@ fn route(host: &str, path_and_query: &str) -> TeamsLink {
                     .map(|u| u.trim().to_string())
                     .filter(|u| !u.is_empty())
                     .collect();
-                if users.is_empty()
-                    || users.len() > MAX_NEW_CHAT_USERS
-                    || !users.iter().all(|u| valid_user(u))
-                {
+                // (No one named: the new chat form as it is, as the jump
+                // list's New Message opens it.)
+                if users.len() > MAX_NEW_CHAT_USERS || !users.iter().all(|u| valid_user(u)) {
                     return unsupported("chat");
                 }
                 return TeamsLink::NewChat {
@@ -415,6 +442,15 @@ impl TeamsLink {
                 topic,
                 message,
             } => json!({ "kind": "newChat", "users": users, "topic": topic, "message": message }),
+            TeamsLink::NewMeeting {
+                subject,
+                attendees,
+                start,
+                end,
+                content,
+            } => {
+                json!({ "kind": "newMeeting", "subject": subject, "attendees": attendees, "start": start, "end": end, "content": content })
+            }
             TeamsLink::Channel { thread, name } => {
                 json!({ "kind": "channel", "thread": thread, "name": name })
             }
@@ -555,6 +591,44 @@ mod tests {
                 message: "Hi there".into(),
             })
         );
+        // The jump list's New Message and Schedule Meeting (TASK-0634).
+        assert_eq!(
+            parse("msteams:/l/chat/0/0"),
+            Some(TeamsLink::NewChat {
+                users: vec![],
+                topic: String::new(),
+                message: String::new(),
+            })
+        );
+        assert_eq!(
+            parse("msteams:/l/meeting/new"),
+            Some(TeamsLink::NewMeeting {
+                subject: String::new(),
+                attendees: vec![],
+                start: String::new(),
+                end: String::new(),
+                content: String::new(),
+            })
+        );
+        assert_eq!(
+            parse(
+                "https://teams.microsoft.com/l/meeting/new?subject=Plan%20it&attendees=ost-test2@example.com,ost-test3@example.com&startTime=2026-12-10T15:00:00Z&endTime=2026-12-10T15:30:00Z&content=Agenda"
+            ),
+            Some(TeamsLink::NewMeeting {
+                subject: "Plan it".into(),
+                attendees: vec![
+                    "ost-test2@example.com".into(),
+                    "ost-test3@example.com".into()
+                ],
+                start: "2026-12-10T15:00:00Z".into(),
+                end: "2026-12-10T15:30:00Z".into(),
+                content: "Agenda".into(),
+            })
+        );
+        assert!(matches!(
+            parse("https://teams.microsoft.com/l/meeting/new?attendees=javascript:alert(1)"),
+            Some(TeamsLink::Unsupported { .. })
+        ));
         assert_eq!(
             parse(
                 "https://teams.microsoft.com/l/channel/19%3aQWxpY2U%40thread.tacv2/General?groupId=2f0c&tenantId=72f9"

@@ -209,6 +209,10 @@ pub struct OutgoingCall {
     /// The join response's `meetingDetails` (with its PSTN state), for the
     /// pre-join's Phone audio.
     joined_details: Option<serde_json::Value>,
+    /// What the meeting asks before it lets us in, read from the whole join
+    /// response (our participant's flags, the roster), which
+    /// `joined_details` doesn't keep.
+    join_checks: super::join_checks::JoinChecks,
     /// This call's turn for operations that change it (hold and resume,
     /// re-offers, published states): see [`super::call_request`].
     ops: OpQueue,
@@ -296,6 +300,12 @@ impl OutgoingCall {
     /// The call's media session (what a re-answer's operation changes).
     fn media_mut(&mut self) -> &mut Option<WebRtcAudioSession> {
         &mut self.media
+    }
+
+    /// Its media session's call health counts, while it has one (not
+    /// while an operation has it out).
+    pub fn media_health(&self) -> Option<std::sync::Arc<super::call_health::Media>> {
+        self.media.as_ref().map(WebRtcAudioSession::health)
     }
 
     fn net(&self) -> Net {
@@ -397,6 +407,12 @@ impl OutgoingCall {
         self.joined_details.as_ref()
     }
 
+    /// What the meeting asks of us before it lets us in (its CAPTCHA, the
+    /// pre-meeting consent), from the join's answer.
+    pub fn join_checks(&self) -> super::join_checks::JoinChecks {
+        self.join_checks.clone()
+    }
+
     /// Join now on a preheated call, as Teams' joinPreheatedCall: our
     /// endpoint state with `preheatProperties: 0` (and `isMuted` when
     /// joining with the mic off) makes us visible (held in the lobby, the
@@ -405,6 +421,17 @@ impl OutgoingCall {
     /// Don't use audio, Phone audio). Nothing is renegotiated: the media is
     /// up already.
     pub async fn join_preheated(&mut self, muted: bool, with_audio: bool) -> Result<()> {
+        self.join_preheated_with(muted, with_audio, None).await
+    }
+
+    /// [`Self::join_preheated`] with the pre-join's answers to the
+    /// meeting's checks (its CAPTCHA, the pre-meeting consent).
+    pub async fn join_preheated_with(
+        &mut self,
+        muted: bool,
+        with_audio: bool,
+        answers: Option<&super::join_checks::JoinAnswers>,
+    ) -> Result<()> {
         if !self.preheated {
             return Ok(());
         }
@@ -413,11 +440,15 @@ impl OutgoingCall {
             .as_ref()
             .context("The preheated call has no endpoint state link")?;
         let n = seq.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+        let mut body = preheat_join_body(&self.me.0, muted, n);
+        if let Some(a) = answers {
+            super::join_checks::apply_endpoint_state_answers(&mut body, a, 1);
+        }
         cc_post(
             &self.http,
             &self.skype_token(),
             link,
-            &preheat_join_body(&self.me.0, muted, n),
+            &body,
             "Join (preheated)",
         )
         .await?;
@@ -916,6 +947,30 @@ impl OutgoingCall {
     /// on Content only or when sharing stops.
     pub async fn weather_person(&mut self, layout: Option<serde_json::Value>) -> Result<()> {
         self.weather_person_op(layout).run(self).await
+    }
+
+    /// Tell the meeting your network strength (Teams' reportToRemote,
+    /// TASK-0646): an endpoint-level `clientMediaUfd` state whose content is
+    /// the quality event (an object, as others' clients read it); they draw
+    /// your bars from it while it's poor or bad.
+    pub fn network_state_op(&mut self, level: u8) -> Op<Self, ()> {
+        self.state_seq += 1;
+        let content = super::network_quality::report_content(self.participant_id(), level);
+        let body = serde_json::json!({
+            "from": self.me.0.clone(),
+            "publishedState": {
+                "content": content,
+                "level": "endpoint",
+                "stateType": super::roster::NETWORK_STATE,
+                "sequenceNumber": self.state_seq,
+            },
+        });
+        self.state_request(
+            self.state_links.0.clone(),
+            "This call doesn't take published states",
+            body,
+            "Network strength",
+        )
     }
 
     /// [`Self::weather_person`] as an operation.
@@ -2527,11 +2582,26 @@ impl OutgoingCall {
             if layout.is_none() {
                 e.layout = self.event.layout.clone();
             }
+            if !super::live_event::names_breakout_managers(json) {
+                e.breakout_managers = self.event.breakout_managers.clone();
+            }
+            if e.conversation_start.is_empty() {
+                e.conversation_start = self.event.conversation_start.clone();
+            }
             e
         });
+        // An update without the meeting's capability still carries a new
+        // layout, start time or breakout managers on its own.
         let parsed = parsed.or_else(|| {
-            layout.map(|l| super::live_event::LiveEvent {
-                layout: l,
+            let start = super::live_event::conversation_start(json);
+            let managers = super::live_event::breakout_managers(json);
+            if layout.is_none() && start.is_none() && managers.is_none() {
+                return None;
+            }
+            Some(super::live_event::LiveEvent {
+                layout: layout.unwrap_or_else(|| self.event.layout.clone()),
+                conversation_start: start.unwrap_or_else(|| self.event.conversation_start.clone()),
+                breakout_managers: managers.unwrap_or_else(|| self.event.breakout_managers.clone()),
                 ..self.event.clone()
             })
         });
@@ -2660,6 +2730,18 @@ impl OutgoingCall {
 
     /// [`Self::update_live_state`] as an operation.
     pub fn update_live_state_op(&mut self, live: bool) -> Op<Self, ()> {
+        self.live_phase_op(if live { "live" } else { "ended" })
+    }
+
+    /// Teams' Restart event (an event's organizer, from Leave ▾): the
+    /// live state to "restarting"; attendees rejoin as if for the first
+    /// time.
+    pub fn restart_event_op(&mut self) -> Op<Self, ()> {
+        self.live_phase_op(super::live_event::RESTARTING)
+    }
+
+    /// updateMeetingLiveState to `phase`.
+    fn live_phase_op(&mut self, phase: &str) -> Op<Self, ()> {
         let status = signaling::trouter_callback(
             &self.callbacks.0,
             &self.callbacks.1,
@@ -2667,10 +2749,10 @@ impl OutgoingCall {
         );
         let op = uuid::Uuid::new_v4().to_string();
         let from = super::meeting_options::state_from(&self.me.0);
-        let body = super::live_event::live_state_body(&from, live, self.event.seq, &status, &op);
+        let body = super::live_event::live_state_body(&from, phase, self.event.seq, &status, &op);
         let link = self.live_state_link.clone();
         if link.is_some() {
-            tracing::info!(live, seq = self.event.seq, "event live state: updating");
+            tracing::info!(phase, seq = self.event.seq, "event live state: updating");
         }
         self.state_request(
             link,
@@ -2954,10 +3036,12 @@ impl OutgoingCall {
         }
     }
 
-    /// Transfer the call to `target` (an `8:orgid:` MRI); `replaces`: our
-    /// consult call with them (its `links.replace`), for consult then
-    /// transfer.
-    pub fn transfer_request(&self, target: &str, replaces: Option<&str>) -> Request<()> {
+    /// Transfer the call to `target` (an `8:orgid:` MRI), as `how` says.
+    pub fn transfer_request(
+        &self,
+        target: &str,
+        how: &super::incoming::TransferHow,
+    ) -> Request<()> {
         let link = self
             .transfer_link
             .clone()
@@ -2967,16 +3051,10 @@ impl OutgoingCall {
             o.remove("displayName");
         }
         let (net, cb) = (self.net(), self.callback_fn());
-        let (target, replaces) = (target.to_string(), replaces.map(str::to_string));
+        let (target, how) = (target.to_string(), how.clone());
         Box::pin(async move {
             super::incoming::request_transfer(
-                &net.http,
-                &net.token,
-                &link?,
-                &target,
-                details,
-                cb,
-                replaces.as_deref(),
+                &net.http, &net.token, &link?, &target, details, cb, &how,
             )
             .await
         })
@@ -3607,8 +3685,8 @@ impl OutgoingCall {
         self.admit_all_request().await
     }
 
-    pub async fn transfer(&self, target: &str, replaces: Option<&str>) -> Result<()> {
-        self.transfer_request(target, replaces).await
+    pub async fn transfer(&self, target: &str, how: &super::incoming::TransferHow) -> Result<()> {
+        self.transfer_request(target, how).await
     }
 
     pub async fn park(&self) -> Result<()> {
@@ -5284,6 +5362,9 @@ pub struct JoinHow<'a> {
     /// audio): the media is held from its start, so nothing is sent or
     /// played before the call shows as connected.
     pub without_audio: bool,
+    /// The pre-join's answers to the meeting's checks (its CAPTCHA, the
+    /// pre-meeting consent).
+    pub answers: Option<&'a super::join_checks::JoinAnswers>,
 }
 
 /// [`join_meeting`], the way `how` says.
@@ -5897,6 +5978,7 @@ async fn start_tagged(
                     .or_else(|| link.meeting_data.clone()),
                 conversation_url: how.kept.map(|k| k.controller.as_str()),
                 as_attendee: how.as_attendee,
+                answers: how.answers.cloned(),
             };
             signaling::join_meeting(
                 &http,
@@ -6478,6 +6560,9 @@ async fn start_tagged(
                     .find_map(|p| v.pointer(p).cloned())
             })
             .map(|d| serde_json::json!({ "meetingDetails": d })),
+        join_checks: serde_json::from_str::<serde_json::Value>(&created.response_body)
+            .map(|v| super::join_checks::join_checks(&v, params.caller_mri))
+            .unwrap_or_default(),
         ops: OpQueue::default(),
     };
     // Media that didn't connect (ICE, DTLS or SRTP setup failed): the call

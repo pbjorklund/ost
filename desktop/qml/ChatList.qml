@@ -314,7 +314,7 @@ Rectangle {
         else if (it.kind === "team") root.setTeamOpen(it.team, !root.teamOpen(it.team))
     }
     /// The rows with a ··· (Right reaches it, Shift+F10 opens its menu).
-    function hasMore(it) { return !!it && (it.kind === "chat" || it.kind === "channel" || it.kind === "team" || (it.kind === "section" && root.sectionHasMenu(it.folder)) || (it.kind === "slice" && root.sliceMenuItems(it.slice).length > 0)) }
+    function hasMore(it) { return !!it && (it.kind === "chat" || it.kind === "channel" || it.kind === "team" || it.kind === "community" || (it.kind === "section" && root.sectionHasMenu(it.folder)) || (it.kind === "slice" && root.sliceMenuItems(it.slice).length > 0)) }
     function openNavMenu(it) {
         if (!root.hasMore(it)) return
         const row = root.rowsForTest[it.kind === "channel" ? "ch:" + it.id : it.id]
@@ -1017,6 +1017,14 @@ Rectangle {
         for (const f of folders) if (f.kind === "Favorites" || root.isUsers(f)) for (const i of f.items) m[i] = f.id || f.kind
         return m
     }
+    /// The conversations a section shown in this pane holds (Separate
+    /// view's Teams pane has no Favorites or your sections: a community
+    /// held there stays in its Communities).
+    readonly property var sectionedHere: {
+        const m = {}
+        for (const f of folders) if ((f.kind === "Favorites" || root.isUsers(f)) && root.folderInPane(f)) for (const i of f.items) m[i] = true
+        return m
+    }
     readonly property var userSections: folders.filter(f => root.isUsers(f))
     function isUsers(f) { return f.kind === "UserCreated" || f.kind === "UserDefined" }
     /// A section's name: Teams' own sections (whose names come from the
@@ -1075,9 +1083,10 @@ Rectangle {
         if (!f) return 0
         const n = c => c && c.unread && !c.muted && !c.hidden ? 1 : 0
         if (f.kind === "RecentChats") return root.others.reduce((a, c) => a + n(c), 0)
-        if (f.kind === "Favorites" || root.isUsers(f)) return (f.id ? f.items.map(i => root.chatById(i)) : root.favorites).reduce((a, c) => a + n(c), 0)
+        // (A community a section holds counts there.)
+        if (f.kind === "Favorites" || root.isUsers(f)) return (f.id ? f.items.map(i => root.chatById(i) || root.communities.find(x => x.id === i)) : root.favorites).reduce((a, c) => a + n(c), 0)
         if (f.kind === "QuickViews") return root.quickViewsUnread
-        if (f.kind === "EngageCommunities") return root.communities.filter(c => c.unread).length
+        if (f.kind === "EngageCommunities") return root.communities.filter(c => c.unread && !(c.id in root.sectionedHere)).length
         return 0
     }
     /// Sections with a ··· menu (Right and Shift+F10 reach it).
@@ -1086,11 +1095,23 @@ Rectangle {
     /// the chosen conversation stays while chosen (see keptId), the rest
     /// behind its "See read" button.
     function unreadOnly(f) { return !!f && f.view === "UnreadOnly" }
-    function itemUnread(id) { const c = root.chatById(id); if (c) return !!c.unread; const ch = root.channelById(id); return !!ch && !!ch.channel.unread }
-    function viewKeeps(f, id) { return !root.unreadOnly(f) || root.itemUnread(id) || id === root.keptId || id === root.currentId }
+    function itemUnread(id) {
+        const c = root.chatById(id); if (c) return !!c.unread
+        const ch = root.channelById(id); if (ch) return !!ch.channel.unread
+        // (A community a section holds.)
+        const cm = root.communities.find(x => x.id === id)
+        return !!cm && !!cm.unread
+    }
+    function viewKeeps(f, id) { return !root.unreadOnly(f) || root.itemUnread(id) || id === root.keptId || id === root.currentId || id === root.communityOpen }
     /// Teams' Sort ▸ Most recent in Favorites or your sections: by the
     /// last activity, newest first (Custom: your order).
-    function activityOf(id) { const c = root.chatById(id); if (c) return Date.parse(c.time || "") || 0; const ch = root.channelById(id); return ch ? Date.parse(ch.channel.last_active || "") || 0 : 0 }
+    function activityOf(id) {
+        const c = root.chatById(id); if (c) return Date.parse(c.time || "") || 0
+        const ch = root.channelById(id); if (ch) return Date.parse(ch.channel.last_active || "") || 0
+        // (A community a section holds: its last activity.)
+        const cm = root.communities.find(x => x.id === id)
+        return cm ? cm.last_ms || 0 : 0
+    }
     function chatById(id) { return chats.find(c => c.id === id) }
     function channelById(id) {
         for (const t of teams) { const ch = (t.channels || []).find(c => c.id === id); if (ch) return { team: t, channel: ch } }
@@ -1105,7 +1126,11 @@ Rectangle {
             const c = chatById(id)
             if (c) { if (chatShown(c)) out.push({ type: "chat", chat: c }); continue }
             const ch = channelById(id)
-            if (ch && channelShown(ch.team, ch.channel)) out.push({ type: "channel", channel: ch.channel, team: ch.team })
+            if (ch) { if (channelShown(ch.team, ch.channel)) out.push({ type: "channel", channel: ch.channel, team: ch.team }); continue }
+            // A community moved here (Teams desktop 26304: it leaves the
+            // Communities section while a section holds it).
+            const cm = root.communities.find(x => x.id === id)
+            if (cm && root.communityShown(cm)) out.push({ type: "community", community: cm, holder: f.id || f.kind })
         }
         return out
     }
@@ -1122,11 +1147,13 @@ Rectangle {
         const out = []
         for (const id of f.items) {
             if (root.viewKeeps(f, id) && root.unreadOnly(f) === false) continue
-            if (root.itemUnread(id) || id === root.keptId || id === root.currentId) continue
+            if (root.itemUnread(id) || id === root.keptId || id === root.currentId || id === root.communityOpen) continue
             const c = chatById(id)
             if (c) { if (chatShown(c)) out.push({ type: "chat", chat: c }); continue }
             const ch = channelById(id)
-            if (ch && channelShown(ch.team, ch.channel)) out.push({ type: "channel", channel: ch.channel, team: ch.team })
+            if (ch) { if (channelShown(ch.team, ch.channel)) out.push({ type: "channel", channel: ch.channel, team: ch.team }); continue }
+            const cm = root.communities.find(x => x.id === id)
+            if (cm && root.communityShown(cm)) out.push({ type: "community", community: cm })
         }
         return out
     }
@@ -1298,7 +1325,7 @@ Rectangle {
                 .filter(r => r.team.channels.length > 0)
             if (rows.length && !filtered) rows.push({ type: "seeAllTeams" })
         } else if (f.kind === "EngageCommunities") {
-            var shown = root.communities.filter(c => root.communityShown(c))
+            var shown = root.communities.filter(c => root.communityShown(c) && !(c.id in root.sectionedHere))
             // Sort ▸ A-Z (Most recent: Teams' order).
             if (f.sort === "NameAlphabetical") shown.sort((a, b) => (a.name || "").localeCompare(b.name || ""))
             var pg = root.page(f.kind, shown)
@@ -1852,6 +1879,7 @@ Rectangle {
                         seeRead: root.unreadOnly(sec.folder)
                         badge: sec.folder.expanded ? 0 : root.sectionBadge(sec.folder)
                         strong: sec.folder.kind === "QuickViews" && root.quickViewsUnread > 0
+                        emoji: sec.folder.emoji || ""
                         onSeeReadRequested: anchor => root.openSeeRead(sec.folder, anchor)
                         onToggled: root.backendRef.folderAction(sec.folder.expanded ? "collapse" : "expand", JSON.stringify({ id: sec.folder.id }))
                         onMenuRequested: (px, py) => root.openSectionMenu(sec.folder, this, px, py)
@@ -2151,6 +2179,8 @@ Rectangle {
         Item {
             id: cr
             readonly property var community: parent && parent.row && parent.row.community ? parent.row.community : ({ id: "", name: "" })
+            /// The section holding it ("" in Communities).
+            readonly property string holder: root.sectioned[cr.community.id] || ""
             readonly property bool selected: root.communityOpen === cr.community.id && !!cr.community.id
             readonly property bool unread: cr.community.unread === true && !selected
             width: list.width; height: 32
@@ -2179,11 +2209,151 @@ Rectangle {
             function tipArgs() { return [cr.community.name || "", "", cr.width - 58, 6] }
             Component.onCompleted: if (cr.community.id) root.rowsForTest[cr.community.id] = cr
             Component.onDestruction: if (cr.community.id && root.rowsForTest[cr.community.id] === cr) delete root.rowsForTest[cr.community.id]
+            // Teams' "More community options" (as a chat row's ···).
+            property var menu: null
+            readonly property bool menuOpen: !!cr.menu && cr.menu.opened
+            readonly property bool showMore: crHover.hovered || cr.menuOpen || root.kbOn(cr.community.id)
+            Rectangle {
+                id: crMore
+                visible: cr.showMore
+                x: parent.width - 16 - 32; y: 4.3; width: 24; height: 23.3; radius: 4
+                color: crMoreHover.hovered ? theme.hover : "transparent"
+                FluentIcon { anchors.centerIn: parent; name: crMoreHover.hovered ? "more-horizontal-20-filled" : "more-horizontal-20"; size: 20; color: theme.onFill(crMore, theme.textStrong) }
+                FocusRing { visible: root.moreRingOn(cr.community.id) }
+                HoverHandler { id: crMoreHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: cr.openMenu(0, 0, crMore) }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("More community options")
+            }
+            // Teams desktop 26304's community menu (OST Test Community,
+            // 2026-12-11; 163 wide): Move to section ▸ (Favorites and your
+            // sections, a divider, New section; Favorites even when it's
+            // there), Remove from section when a section holds it, Hide |
+            // Copy link | Leave.
+            function openMenu(px, py, anchor) {
+                const sub = []
+                const fav = root.favoritesFolder
+                if (fav && fav.id) sub.push({ label: qsTr("Favorites"), to: fav.id })
+                for (const s of root.userSections) sub.push({ label: s.title, to: s.id })
+                if (sub.length) sub.push({ separator: true })
+                sub.push({ label: qsTr("New section"), icon: "folder-add-20", newSection: true })
+                if (!cr.menu) cr.menu = communityMenuComp.createObject(cr)
+                cr.menu.items = [
+                    { key: "move", label: qsTr("Move to section"), icon: "star-20", submenu: sub },
+                    cr.holder ? { key: "removeFrom", label: qsTr("Remove from section"), icon: "star-off-20" } : null,
+                    { key: "hide", label: qsTr("Hide"), icon: "eye-off-20" },
+                    { separator: true },
+                    { key: "link", label: qsTr("Copy link"), icon: "link-20" },
+                    { separator: true },
+                    { key: "leave", label: qsTr("Leave"), icon: "door-arrow-left-20" }
+                ].filter(i => i !== null)
+                if (anchor) cr.menu.openFor(anchor)
+                else cr.menu.openAt(cr, px, py)
+            }
+            function openKeyMenu() { cr.openMenu(0, 0, crMore) }
+            Component {
+                id: communityMenuComp
+                MenuPopup {
+                    separatorHeight: 8.6
+                    onPicked: i => {
+                        const k = items[i].key
+                        if (k === "link") root.backendRef.communityAction("link", cr.community.id)
+                        else if (k === "hide") root.backendRef.communityAction("hide", cr.community.id)
+                        else if (k === "leave") root.askLeaveCommunity(cr.community)
+                        else if (k === "removeFrom") root.backendRef.folderAction("remove", JSON.stringify({ item: cr.community.id, from: cr.holder }))
+                    }
+                    onSubPicked: (i, j) => {
+                        const s = items[i].submenu[j]
+                        if (s.newSection) sectionDialog.create(cr.community.id, cr.holder)
+                        else if (s.to && s.to !== cr.holder) root.backendRef.folderAction("add", JSON.stringify({ item: cr.community.id, to: s.to, from: cr.holder }))
+                    }
+                }
+            }
             HoverHandler { id: crHover; onHoveredChanged: root.rowHover(cr, hovered, ...cr.tipArgs()) }
-            TapHandler { onTapped: { root.keyboardNav = false; root.focusId = cr.community.id; root.openCommunity(cr.community) } }
+            TapHandler { onTapped: point => { if (!root.onButton(crMore, cr, point)) { root.keyboardNav = false; root.focusId = cr.community.id; root.openCommunity(cr.community) } } }
+            TapHandler { acceptedButtons: Qt.RightButton; onTapped: ev => cr.openMenu(ev.position.x, ev.position.y) }
             Accessible.role: Accessible.TreeItem
             Accessible.name: cr.community.name || ""
+            Accessible.description: qsTr("Has context menu")
             Accessible.onPressAction: root.openCommunity(cr.community)
+        }
+    }
+    // A community's Leave (Teams desktop 26304: a 600 x 126 dialog, "Are
+    // you sure you want to leave {community}?", No / Yes).
+    property var communityLeaveAsk: null
+    function askLeaveCommunity(c) {
+        if (!root.communityLeaveAsk) root.communityLeaveAsk = communityLeaveAskComp.createObject(root)
+        root.communityLeaveAsk.community = c
+        root.communityLeaveAsk.open()
+        // (The keyboard starts on No, the first button, where Fluent's
+        // dialog puts it, as on Teams' Remove section's Cancel; Tab reaches
+        // Yes, Enter or Space presses.)
+        root.communityLeaveAsk.focusNo()
+    }
+    function communityLeaveAskForTest() { return root.communityLeaveAsk }
+    Component {
+        id: communityLeaveAskComp
+        Popup {
+            id: leaveAsk
+            property var community: ({ id: "", name: "" })
+            function focusNo() { leaveNo.forceActiveFocus() }
+            function leave() { leaveAsk.close(); root.backendRef.communityAction("leave", leaveAsk.community.id) }
+            parent: Overlay.overlay
+            modal: true; focus: true
+            anchors.centerIn: Overlay.overlay
+            width: Math.min(600, (Overlay.overlay ? Overlay.overlay.width : 600) - 32)
+            padding: 24
+            closePolicy: Popup.CloseOnEscape
+            background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+            Overlay.modal: Rectangle { color: theme.hc("#66000000", "#000000") }
+            contentItem: Column {
+                spacing: 16
+                Text {
+                    width: parent.width; wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                    text: qsTr("Are you sure you want to leave %1?").arg(leaveAsk.community.name || "")
+                    font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text
+                    lineHeight: 28; lineHeightMode: Text.FixedHeight
+                    Accessible.role: Accessible.Heading; Accessible.name: text
+                }
+                Row {
+                    anchors.right: parent.right
+                    spacing: 8
+                    Rectangle {
+                        id: leaveNo
+                        width: 96; height: 32; radius: 4
+                        color: leaveNoHover.hovered ? theme.menuHover : theme.surface
+                        border.width: activeFocus ? 2 : 0.67; border.color: activeFocus ? theme.text : theme.stroke
+                        activeFocusOnTab: true
+                        Keys.onReturnPressed: leaveAsk.close()
+                        Keys.onEnterPressed: leaveAsk.close()
+                        Keys.onSpacePressed: leaveAsk.close()
+                        Accessible.onPressAction: leaveAsk.close()
+                        Text { anchors.centerIn: parent; text: qsTr("No"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(leaveNo, theme.text) }
+                        HoverHandler { id: leaveNoHover; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: leaveAsk.close() }
+                        Accessible.role: Accessible.Button; Accessible.name: qsTr("No")
+                    }
+                    Rectangle {
+                        id: leaveYes
+                        width: 96; height: 32; radius: 4
+                        color: leaveYesHover.hovered ? theme.brandHover : theme.brandFill
+                        Text { anchors.centerIn: parent; text: qsTr("Yes"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(leaveYes, theme.textOnBrand) }
+                        HoverHandler { id: leaveYesHover; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: leaveAsk.leave() }
+                        activeFocusOnTab: true
+                        Keys.onReturnPressed: leaveAsk.leave()
+                        Keys.onEnterPressed: leaveAsk.leave()
+                        Keys.onSpacePressed: leaveAsk.leave()
+                        Accessible.onPressAction: leaveAsk.leave()
+                        Rectangle {
+                            anchors.fill: parent; anchors.margins: -2; radius: 6; color: "transparent"
+                            visible: leaveYes.activeFocus; border.width: 2; border.color: theme.text
+                        }
+                        Accessible.role: Accessible.Button; Accessible.name: qsTr("Yes")
+                    }
+                }
+            }
         }
     }
 
@@ -2394,20 +2564,21 @@ Rectangle {
                 required property var modelData
                 width: seeReadList.width; height: 32; radius: 4
                 color: srHover.hovered ? theme.rowHover : "transparent"
-                readonly property string itemId: modelData.type === "chat" ? modelData.chat.id : modelData.channel.id
-                readonly property string itemName: modelData.type === "chat" ? modelData.chat.name || "" : root.channelTitle(modelData.channel, modelData.team, true, false)
+                readonly property string itemId: modelData.type === "chat" ? modelData.chat.id : modelData.type === "community" ? modelData.community.id : modelData.channel.id
+                readonly property string itemName: modelData.type === "chat" ? modelData.chat.name || "" : modelData.type === "community" ? modelData.community.name || "" : root.channelTitle(modelData.channel, modelData.team, true, false)
                 Avatar {
                     x: 16; y: 6; size: 20
                     name: sr.itemName
                     square: sr.modelData.type !== "chat"
-                    photoId: sr.modelData.type === "chat" ? (sr.modelData.chat.peerMri || "") : "team:" + sr.modelData.team.id
+                    colorful: sr.modelData.type === "community"
+                    photoId: sr.modelData.type === "chat" ? (sr.modelData.chat.peerMri || "") : sr.modelData.type === "community" ? "" : "team:" + sr.modelData.team.id
                     group: sr.modelData.type === "chat" && sr.modelData.chat.isGroup === true && !sr.modelData.chat.peerMri
                 }
                 Text { x: 48; anchors.verticalCenter: parent.verticalCenter; width: parent.width - x - 12; elide: Text.ElideRight; textFormat: Text.PlainText; text: sr.itemName; font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
                 HoverHandler { id: srHover; cursorShape: Qt.PointingHandCursor }
                 // (Opened by its own name: a channel's shown title can be its
                 // team's, or carry the team.)
-                TapHandler { onTapped: { seeReadPopup.close(); root.rowClicked(sr.itemId, sr.modelData.type === "chat" ? sr.itemName : sr.modelData.channel.name || "") } }
+                TapHandler { onTapped: { seeReadPopup.close(); if (sr.modelData.type === "community") root.openCommunity(sr.modelData.community); else root.rowClicked(sr.itemId, sr.modelData.type === "chat" ? sr.itemName : sr.modelData.channel.name || "") } }
                 Accessible.role: Accessible.TreeItem
                 Accessible.name: sr.itemName
             }
@@ -2947,11 +3118,13 @@ Rectangle {
     // The channel menu, shared by every channel row.
     signal openChannelWindow(string channelId)
     signal manageChannel(string channelId, string channelName)
+    signal manageChannelTags(string channelId)
     signal channelWorkflows(string channelId)
     ChannelMenu {
         id: channelMenu
         onOpenInNewWindow: root.openChannelWindow(channel.id)
         onManageChannel: root.manageChannel(channel.id, channel.name)
+        onManageChannelTags: root.manageChannelTags(channel.id)
         onWorkflows: root.channelWorkflows(channel.id)
         onStartReordering: (group, id) => root.startReorder(group, id)
         onGoToTeam: root.manageTeam(teamId)
@@ -3407,6 +3580,10 @@ Rectangle {
         property int badge: 0
         /// Teams: the Quick views header is bold while a view is unread.
         property bool strong: false
+        /// Your section's icon (a Teams emoticon key): Teams 26304 draws it
+        /// 20 px at 16 in the row (y 4), the name moving from 16 to 40, with
+        /// the emoticon's name as its tooltip.
+        property string emoji: ""
         property string navId: ""
         /// Its section's id: a section moves by dragging its header (Teams
         /// desktop 26304: every section's header is draggable, Copilot's row
@@ -3442,9 +3619,19 @@ Rectangle {
             name: sh.open ? "chevron-down-12" : "chevron-right-12"; size: 12
             color: theme.textSecondary
         }
+        Emoticon {
+            id: shEmoji
+            visible: !!sh.emoji
+            x: 32; y: 4
+            key: sh.emoji; size: 20
+            HoverHandler { id: shEmojiHover }
+            ToolTip.visible: shEmojiHover.hovered && !!sh.emoji
+            ToolTip.delay: 600
+            ToolTip.text: sh.emoji ? root.appBackend.emoticonName(sh.emoji) : ""
+        }
         Text {
             id: shLabel
-            x: 32; y: 4
+            x: sh.emoji ? 56 : 32; y: 4
             width: Math.min(implicitWidth, parent.width - x - 24 - (shBadge.visible ? shBadge.width + 12 : 0) - (hcFill4.visible ? 32 : 0) - (seeReadButton.visible ? 24 : 0))
             elide: Text.ElideRight
             textFormat: Text.PlainText

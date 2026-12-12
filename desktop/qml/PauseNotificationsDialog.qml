@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 
@@ -28,6 +29,7 @@ Popup {
 
     function nextSlot(d) { const ms = 30 * 60000; return new Date(Math.floor(d.getTime() / ms) * ms + ms) }
     function start() { until = nextSlot(new Date()); open() }
+    onAboutToShow: inside.active = true
     readonly property date today: { const d = new Date(); d.setHours(0, 0, 0, 0); return d }
     readonly property date yearAhead: { const d = new Date(); d.setFullYear(d.getFullYear() + 1); return d }
     readonly property bool past: until.getTime() <= Date.now()
@@ -43,60 +45,73 @@ Popup {
         }
         return out
     }
-
-    Text { x: 16.67; y: 16.67; height: 31.33; verticalAlignment: Text.AlignVCenter; text: qsTr("Pause notifications until"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text }
-    Rectangle {
-        id: hcFill1
-        x: 551.33; y: 16.67; width: 32; height: 31.33; radius: 4
-        color: closeHover.hovered ? theme.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(hcFill1, theme.textStrong) }
-        HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: root.close() }
-        Accessible.role: Accessible.Button
-        Accessible.name: qsTr("Close")
-    }
-    Text { x: 16.67; y: 56; height: 24; verticalAlignment: Text.AlignVCenter; text: qsTr("Date"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
-    DatePickerField {
-        id: datePick
-        x: 16.67; y: 82; width: 277.33
-        date: root.until
-        minDate: root.today; maxDate: root.yearAhead
-        onPicked: d => {
-            const t = new Date(d.getFullYear(), d.getMonth(), d.getDate(), root.until.getHours(), root.until.getMinutes())
-            root.until = t.getTime() <= Date.now() ? root.nextSlot(new Date()) : t
+    // What the dialog shows, made when it first opens (TASK-0492).
+    Loader {
+        id: inside
+        active: false
+        width: root.availableWidth; height: root.availableHeight
+        sourceComponent: Component {
+            Item {
+                width: root.availableWidth; height: root.availableHeight
+                Component.onCompleted: root.datePickRef = datePick
+                Text { x: 16.67; y: 16.67; height: 31.33; verticalAlignment: Text.AlignVCenter; text: qsTr("Pause notifications until"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text }
+                Rectangle {
+                    id: hcFill1
+                    x: 551.33; y: 16.67; width: 32; height: 31.33; radius: 4
+                    color: closeHover.hovered ? theme.menuHover : "transparent"
+                    FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(hcFill1, theme.textStrong) }
+                    HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: root.close() }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Close")
+                }
+                Text { x: 16.67; y: 56; height: 24; verticalAlignment: Text.AlignVCenter; text: qsTr("Date"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                DatePickerField {
+                    id: datePick
+                    x: 16.67; y: 82; width: 277.33
+                    date: root.until
+                    minDate: root.today; maxDate: root.yearAhead
+                    onPicked: d => {
+                        const t = new Date(d.getFullYear(), d.getMonth(), d.getDate(), root.until.getHours(), root.until.getMinutes())
+                        root.until = t.getTime() <= Date.now() ? root.nextSlot(new Date()) : t
+                    }
+                }
+                Text { x: 306; y: 56; height: 24; verticalAlignment: Text.AlignVCenter; text: qsTr("Time"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                OutlineDropdown {
+                    x: 306; y: 82.33; width: 277.33; height: 31.67
+                    accessibleName: qsTr("Time")
+                    options: root.slots
+                    current: root.until.getHours() * 2 + Math.floor(root.until.getMinutes() / 30)
+                    onPicked: i => root.until = root.slots[i].time
+                }
+                Row {
+                    x: 383.33; y: 122; spacing: 8
+                    Rectangle {
+                        id: hcFill2
+                        width: 96; height: 31.33; radius: 4
+                        color: cancelHover.hovered ? theme.menuHover : theme.surface
+                        border.color: theme.stroke; border.width: 0.67
+                        Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, theme.text) }
+                        HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: root.close() }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("Cancel")
+                    }
+                    Rectangle {
+                        id: hcFill3
+                        width: 96; height: 31.33; radius: 4
+                        color: root.past ? theme.bgDisabled : saveHover.hovered ? theme.brandHover : theme.brandFill
+                        Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, root.past ? theme.disabled : "white") }
+                        HoverHandler { id: saveHover; cursorShape: root.past ? Qt.ArrowCursor : Qt.PointingHandCursor }
+                        TapHandler { enabled: !root.past; onTapped: { root.close(); root.saved(root.until) } }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("Save")
+                    }
+                }
+            }
         }
     }
-    Text { x: 306; y: 56; height: 24; verticalAlignment: Text.AlignVCenter; text: qsTr("Time"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
-    OutlineDropdown {
-        x: 306; y: 82.33; width: 277.33; height: 31.67
-        accessibleName: qsTr("Time")
-        options: root.slots
-        current: root.until.getHours() * 2 + Math.floor(root.until.getMinutes() / 30)
-        onPicked: i => root.until = root.slots[i].time
-    }
-    Row {
-        x: 383.33; y: 122; spacing: 8
-        Rectangle {
-            id: hcFill2
-            width: 96; height: 31.33; radius: 4
-            color: cancelHover.hovered ? theme.menuHover : theme.surface
-            border.color: theme.stroke; border.width: 0.67
-            Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, theme.text) }
-            HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.close() }
-            Accessible.role: Accessible.Button
-            Accessible.name: qsTr("Cancel")
-        }
-        Rectangle {
-            id: hcFill3
-            width: 96; height: 31.33; radius: 4
-            color: root.past ? theme.bgDisabled : saveHover.hovered ? theme.brandHover : theme.brandFill
-            Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, root.past ? theme.disabled : "white") }
-            HoverHandler { id: saveHover; cursorShape: root.past ? Qt.ArrowCursor : Qt.PointingHandCursor }
-            TapHandler { enabled: !root.past; onTapped: { root.close(); root.saved(root.until) } }
-            Accessible.role: Accessible.Button
-            Accessible.name: qsTr("Save")
-        }
-    }
-    function datePickerForTest() { return datePick }
+    // (Set once the dialog's inside is made.)
+    property var datePickRef: null
+    function datePickerForTest() { return datePickRef }
 }

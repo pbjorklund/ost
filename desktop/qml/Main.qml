@@ -1,13 +1,12 @@
 import QtQuick
 import QtMultimedia
 import QtQuick.Window
-import QtWebEngine
 import QtQuick.Dialogs
 import com.ost.desktop
 import "calendar_place.mjs" as CalPlace
-import "sign_in_nav.mjs" as SignInNav
 import "collab_pane.mjs" as CollabPane
 import "title_nav.mjs" as TitleNav
+import "activity_menu.mjs" as ActivityMenu
 
 Window {
     id: window
@@ -69,46 +68,51 @@ Window {
     // The profile, and with it Qt WebEngine and its zygote processes, is
     // made only when the first view takes it (shared()): making the
     // WebEngineProfilePrototype alone starts them (TASK-0492).
-    Component {
-        id: webAppsProfileMaker
-        WebEngineProfilePrototype {
-            storageName: backend.webStorageName()
-            // As a browser keeps them: persistent cookies on disk
-            // (Microsoft's "Stay signed in" session, which the silent
-            // renewal uses), session cookies only for this run.
-            persistentCookiesPolicy: WebEngineProfile.AllowPersistentCookies
-            httpCacheType: WebEngineProfile.DiskHttpCache
-            // Every permission request reaches OST's own check (the app,
-            // its pages, its App permissions), so turning a permission off
-            // takes effect: Qt would otherwise remember a site's location
-            // and notification grants on disk and stop asking.
-            persistentPermissionsPolicy: WebEngineProfile.PersistentPermissionsPolicy.AskEveryTime
-        }
-    }
     QtObject {
         id: webAppsProfile
-        // (A child of the window, so the quit closes it in order:
-        // src/webengine.cpp.)
-        property QtObject prototype: null
-        // Every page and frame: no camera device is touched until the page
-        // holds the camera or microphone (src/media_gate.js). Added when the
-        // first view takes the profile, before any of them has a document.
-        property bool gated: false
+        // (WebProfile.qml, made by its address on first use: Qt WebEngine
+        // is loaded only once a web page is first shown; TASK-0492. A child
+        // of the window, so the quit closes it in order: src/webengine.cpp.)
+        property var impl: null
+        // Qt WebEngine loaded ahead of a web app's first open, while the
+        // pointer is on the app (in the background; the open waits for
+        // what isn't done), so that open is no slower than when OST loaded
+        // it at start. Nothing is made: no profile, no web processes.
+        property var warming: []
+        function warm() {
+            if (impl || warming.length) return
+            warming = ["WebProfile.qml", "WebAppWeb.qml"].map(f => Qt.createComponent(f, Component.Asynchronous))
+        }
+        // The renewal's page and the profile compiled in the background
+        // (Qt WebEngine's import with them), then `then` (TASK-0492).
+        property var renewWarm: []
+        function warmRenewal(then) {
+            if (!renewWarm.length) renewWarm = (impl ? ["RenewWeb.qml"] : ["WebProfile.qml", "RenewWeb.qml"]).map(f => Qt.createComponent(f, Component.Asynchronous))
+            var settled = () => renewWarm.every(c => c.status !== Component.Loading)
+            if (settled()) { then(); return }
+            for (var c of renewWarm) c.statusChanged.connect(() => { if (settled()) { var t = then; then = () => {}; t() } })
+        }
         function shared() {
-            if (!prototype) prototype = webAppsProfileMaker.createObject(window)
-            const p = prototype.instance()
-            if (gated) return p
-            gated = true
-            const gate = WebEngine.script()
-            gate.name = "ost-media-gate"
-            gate.sourceCode = (Qt.application.arguments.indexOf("--media-gate-log") >= 0 ? "const __OST_MEDIA_LOG = true;\n" : "") + appHostBackend.mediaGateScript()
-            gate.injectionPoint = WebEngineScript.DocumentCreation
-            gate.worldId = WebEngineScript.MainWorld
-            gate.runsOnSubFrames = true
-            p.userScripts.insert(gate)
-            return p
+            if (!impl) impl = Qt.createComponent("WebProfile.qml").createObject(window, { backend: backend, appHost: appHostBackend })
+            return impl.shared()
         }
     }
+    Connections {
+        // qmllint disable incompatible-type
+        target: backend
+        // qmllint enable incompatible-type
+        // (Then the freed memory goes back: the renewal's first web profile
+        // forks Qt WebEngine's processes from OST, and a fork copies the
+        // page tables of every page OST holds; TASK-0492.)
+        function onWebEnginePreloaded(due) { webAppsProfile.warmRenewal(() => { gc(); backend.trimMemory("renewal"); if (due) Qt.callLater(() => backend.renewSignIn()) }) }
+        // Ctrl down with a web app at Ctrl+1 … 9: it may be about to open.
+        function onCtrlPressed() { webAppsProfile.warm() }
+    }
+    // A web app pinned where Ctrl+1 … 9 opens it: Ctrl's press warms Qt
+    // WebEngine (once), as the pointer on its tile does (TASK-0492).
+    readonly property bool webAppOnCtrl: { hostedModel.count; return !webAppsProfile.impl && !webAppsProfile.warming.length && rail.barEntries.slice(0, 9).some(e => window.hostedAppKey(e.key)) }
+    onWebAppOnCtrlChanged: backend.watchCtrl(webAppOnCtrl)
+    QtObject { Component.onCompleted: backend.watchCtrl(window.webAppOnCtrl) }
     Theme {
         id: theme
         readonly property string forced: (Qt.application.arguments.find(a => a.startsWith("--theme=")) || "").slice(8)
@@ -269,6 +273,8 @@ Window {
     Shortcut { sequence: "Ctrl+Alt+Shift+1"; onActivated: window.be.collectSupportFiles() }
     // Teams' Toggle app bar.
     Shortcut { sequence: "Ctrl+\\"; onActivated: rail.collapsed = !rail.collapsed }
+    // Teams' Move focus to toast.
+    Shortcut { sequence: "Ctrl+Alt+T"; context: Qt.ApplicationShortcut; onActivated: banners.focusNewest() }
     Shortcut { sequence: "Alt+Left"; onActivated: window.goBack() }
     Shortcut { sequence: "Alt+Right"; onActivated: window.goForward() }
     // Teams' "Open history menu" (Ctrl+H): Back's places.
@@ -414,11 +420,11 @@ Window {
     Shortcut { enabled: window.zoomShortcuts; sequence: "Ctrl+U"; onActivated: { rail.current = "chat"; conversation.focusCompose() } }
     Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+H"; onActivated: rail.current = "chat" }
     Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+A"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected") needCallWindow().pressMic(false) }
-    Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+V"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected" && callBackend.callCanVideo) callBackend.toggleCamera() }
+    Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+V"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected" && callBackend.callCanVideo) window.needCallWindow().pressCamera() }
     Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+Y"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected") needCallWindow().runControl("RaiseHandsButton") }
     Shortcut { enabled: window.zoomShortcuts; sequence: "Alt+S"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected") needCallWindow().runControl("ShareButton") }
-    Shortcut { enabled: window.zoomShortcuts; sequences: ["Alt+Q", "Ctrl+Shift+E"]; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected") needCallWindow().leave() }
-    Shortcut { enabled: window.zoomShortcuts; sequence: "Ctrl+Shift+V"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "ringing") callBackend.acceptCall(callBackend.callVideoOffered) }
+    Shortcut { enabled: window.zoomShortcuts; sequences: ["Alt+Q", "Ctrl+Shift+E"]; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected") needCallWindow().leaveAsked() }
+    Shortcut { enabled: window.zoomShortcuts; sequence: "Ctrl+Shift+V"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "ringing") callBackend.acceptCall(callBackend.callVideoOffered && (!window.ringingToast || window.ringingToast.videoAllowed !== false)) }
     // Teams' "Open 1st app on app bar" …: Ctrl+1 … the bar's apps in their
     // order (Separate view's Teams included).
     Repeater {
@@ -582,7 +588,17 @@ Window {
     }
     Shortcut { sequence: "Ctrl+Alt+C"; onActivated: { rail.current = "chat"; chatList.setChip("chats") } }
     Shortcut { sequence: "Ctrl+Alt+A"; onActivated: { rail.current = "chat"; chatList.setChip(window.slackShortcuts ? "unread" : "channels") } }
-    Shortcut { sequence: "Ctrl+Alt+U"; onActivated: { rail.current = "chat"; chatList.setChip(window.slackShortcuts ? "channels" : "unread") } }
+    // In Activity, Teams' "See all unread activities" (Ctrl+Alt+U) and
+    // "Filter Activity by @mentions only" (Ctrl+Alt+M) toggle its pills
+    // (Teams 26304, measured on testpc2 2026-12-09).
+    Shortcut {
+        sequence: "Ctrl+Alt+U"
+        onActivated: {
+            if (rail.current === "activity") { activityView.chip = activityView.chip === "unread" ? "" : "unread"; return }
+            rail.current = "chat"; chatList.setChip(window.slackShortcuts ? "channels" : "unread")
+        }
+    }
+    Shortcut { sequence: "Ctrl+Alt+M"; enabled: rail.current === "activity"; onActivated: activityView.chip = activityView.chip === "mentions" ? "" : "mentions" }
     Shortcut { sequence: "Ctrl+Alt+B"; onActivated: { rail.current = "chat"; chatList.setChip("meetings") } }
     // Teams' SimpleCollabToggleMutedFilter: the Unmuted pill, where the
     // list has it.
@@ -597,12 +613,13 @@ Window {
         }
     }
     Shortcut { sequence: "Alt+N"; onActivated: { rail.current = "calendar"; needCalendar().newMeeting() } }
-    Shortcut { sequence: "Alt+Shift+A"; onActivated: if (conversation.visible && !callBackend.callState && !conversation.callsDisabled) callBackend.startCall() }
-    Shortcut { sequence: "Alt+Shift+V"; onActivated: if (conversation.visible && !callBackend.callState && !conversation.callsDisabled) callBackend.startVideoCall() }
+    // (a group chat's call asks first, as the header's: Conversation.groupCall)
+    Shortcut { sequence: "Alt+Shift+A"; onActivated: if (conversation.visible && !window.callBe.callState && !conversation.callsDisabled) conversation.groupCall(false) }
+    Shortcut { sequence: "Alt+Shift+V"; onActivated: if (conversation.visible && !window.callBe.callState && !conversation.callsDisabled) conversation.groupCall(true) }
     // Call keys work from the call window and the toast too.
     // (Without audio, Teams' Mic shortcut asks "Turn audio on?" as its button.)
     Shortcut { sequence: "Ctrl+Shift+M"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected") needCallWindow().pressMic(false) }
-    Shortcut { sequence: "Ctrl+Shift+H"; context: Qt.ApplicationShortcut; onActivated: if (["calling", "connecting", "connected", "lobby"].indexOf(callBackend.callState) >= 0) { if (callBackend.callState === "connected") needCallWindow().leave(); else callBackend.hangUp() } }
+    Shortcut { sequence: "Ctrl+Shift+H"; context: Qt.ApplicationShortcut; onActivated: if (["calling", "connecting", "connected", "lobby"].indexOf(callBackend.callState) >= 0) { if (callBackend.callState === "connected") needCallWindow().leaveAsked(); else callBackend.hangUp() } }
     Shortcut { sequence: "Ctrl+Shift+S"; context: Qt.ApplicationShortcut; onActivated: window.callKey("accept-audio") }
     Shortcut { sequence: "Ctrl+Shift+A"; context: Qt.ApplicationShortcut; onActivated: window.callKey("accept-video") }
     Shortcut { sequence: "Ctrl+Shift+D"; context: Qt.ApplicationShortcut; onActivated: window.callKey("decline") }
@@ -621,7 +638,8 @@ Window {
         callKeyAt[id] = now
         const ringing = callBackend.callState === "ringing"
         if (id === "accept-audio") { if (ringing) callBackend.acceptCall(false) }
-        else if (id === "accept-video") { if (ringing) callBackend.acceptCall(callBackend.callVideoOffered) }
+        // (with video only where the call's toast allows it)
+        else if (id === "accept-video") { if (ringing) window.callBe.acceptCall(window.callBe.callVideoOffered && (!window.ringingToast || window.ringingToast.videoAllowed !== false)) }
         else if (id === "decline") { if (ringing) callBackend.declineCall() }
         else if (id === "sharing-toolbar") { if (callBackend.callSharing) needCallWindow().goToSharingToolbar() }
         // The in-app card, else one the system shows (GNOME, or without
@@ -654,7 +672,7 @@ Window {
     // so harness runs don't ask the desktop: start_global_shortcuts).
     readonly property bool globalKeysWanted: backend.signedIn
     onGlobalKeysWantedChanged: if (globalKeysWanted) callBackend.startGlobalShortcuts()
-    Shortcut { sequence: "Ctrl+Shift+O"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected" && callBackend.callCanVideo) callBackend.toggleCamera() }
+    Shortcut { sequence: "Ctrl+Shift+O"; context: Qt.ApplicationShortcut; onActivated: if (callBackend.callState === "connected" && callBackend.callCanVideo) window.needCallWindow().pressCamera() }
     LazyObject {
         id: shortcutsDialogHolder
         parentItem: window.contentItem
@@ -863,9 +881,11 @@ Window {
     Component.onCompleted: {
         refreshTaskbarBadge(); backend.installLinkHandler(); Qt.callLater(applyZoom)
         if (globalKeysWanted) callBackend.startGlobalShortcuts()
-        // Your read receipts setting (Settings ▸ Privacy, which is made on
-        // first use), as Teams reads it at start.
-        settingsBackend.loadReadReceipts()
+        // (Your read receipts setting loads with the signed-in start:
+        // Backend's overview, TASK-0685.)
+        // The speaker volume as last set in a call (Teams' starts at 50).
+        const speaker = parseInt(settingsBackend.setting("speakerVolume"))
+        if (speaker > 0) callBackend.setSpeakerVolume(Math.min(100, speaker))
     }
     PlainToolTips {}
 
@@ -905,6 +925,12 @@ Window {
     onTraySelfLabelChanged: refreshTray()
     Connections {
         target: backend
+        // A header's name looked up while it rings.
+        function onPeopleNamesJsonChanged() {
+            if (window.ringing && window.ringingToast && window.ringingToast.headerMri && !window.ringingToast.headerName) window.showRingingCall()
+            const w = window.waitingCall
+            if (w && w.toast && w.toast.headerMri && !w.toast.headerName) window.showWaitingCall()
+        }
         function onUserNameChanged() { window.refreshTray() }
         function onOrgNameChanged() { window.refreshTray() }
         function onTrayShow() { window.showRaised() }
@@ -1128,6 +1154,7 @@ Window {
     ChatBackend {
         id: chatBackend
         onRemindersRequested: { rail.current = "chat"; chatList.openQuick("reminders") }
+        onActivityItemRequested: id => { rail.current = "activity"; activityView.openById(id) }
     }
     CallBackend { id: callBackend }
 
@@ -1222,6 +1249,10 @@ Window {
             window.linkJump = { thread: l.thread, message: l.message, parent: l.parent || "" }
             toChat(l.thread)
             return true
+        case "newMeeting":
+            rail.current = "calendar"
+            needCalendar().newMeetingFromLink(l)
+            return true
         case "newChat":
             rail.current = "chat"
             chatList.copilotOpen = false; chatList.draftsOpen = false; chatList.mentionsOpen = false; chatList.yourTeamsOpen = false
@@ -1258,6 +1289,14 @@ Window {
     }
     Connections {
         target: chatBackend
+        // A contact asked for (a speed dial added from the Calls app) arrived.
+        function onContactsJsonChanged() {
+            if (!window.speedDialPending) return
+            const c = window.contactFor(window.speedDialPending)
+            if (!c) return
+            window.speedDialPending = ""
+            if (!c.speed_dial) window.contactOp("speedDial", c, { on: true })
+        }
         function onTeamsJsonChanged() { window.fixLinkName() }
         function onChatsJsonChanged() { window.fixLinkName() }
     }
@@ -1315,6 +1354,9 @@ Window {
         /// The link's people no one was found for.
         property var missed: []
         function begin(l) {
+            // (A lookup still running for an earlier link ends here, even
+            // when this one names no one: Teams' New Message.)
+            newChatLink.stop()
             // A form already open starts over: only the link's people.
             needNewChat().reset()
             link = l; want = l.users.slice(); waited = 0; missed = []
@@ -1323,6 +1365,7 @@ Window {
             if (want.length) { needNewChat().search(want[0]); restart() }
         }
         onTriggered: {
+            if (!want.length) { newChatLink.stop(); return }
             const u = want[0]
             const s = needNewChat().suggested || {}
             const hit = s.query === u ? (s.items || []).find(p => [p.upn, p.sub, p.mail].some(m => m && String(m).toLowerCase() === u.toLowerCase())) : null
@@ -1362,13 +1405,23 @@ Window {
     }
     // Teams' notification banners: messages, meetings that started, the
     // test banner, and the incoming call, in the corner Settings picks.
+    // (The banners read the audio devices just after this window's first
+    // frame, which loads Qt Multimedia's backend then rather than before it;
+    // TASK-0492.)
+    Connections {
+        target: window
+        enabled: !banners.outputs
+        function onFrameSwapped() { banners.readDevices() }
+    }
     NotificationBanners {
         id: banners
         screen: window.screen
         onOpenChat: (chatId, chatName) => window.openNotifiedChat(chatId, chatName)
         onOpenView: view => {
-            if (view !== "reminders") return
+            if (view !== "reminders" && view.indexOf("activity:") !== 0) return
             window.show(); window.raise(); window.requestActivate()
+            // An Activity banner opens its item in Activity, as Teams does.
+            if (view !== "reminders") { rail.current = "activity"; activityView.openById(view.slice(9)); return }
             rail.current = "chat"; chatList.openQuick("reminders")
         }
         onJoinMeeting: (chatId, chatName) => backend.joinFromNotification(chatId, chatName)
@@ -1387,10 +1440,17 @@ Window {
     // ringtone for you; Ring by default), on the speaker and on the
     // secondary ringer when one is chosen, again and again.
     readonly property string ringtoneName: {
+        // A call waiting over the call you're in beeps instead (Teams'
+        // getRingtoneAssetUrl: ECS enableCallWaitingRingtone, on by default,
+        // and any call active: beep.mp3, its 5 s looped; TASK-0606).
+        if (window.waitingCall && window.be.ecsSetting("calling", "enableCallWaitingRingtone") !== "false") return "Beep"
         let s = {}
         try { s = JSON.parse(settingsBackend.settingsJson || "{}") } catch (e) {}
         const list = (((s.mt || {}).voice || {}).ringtoneSettings || {}).assignments
-        const own = list && list.ringToneAssignments ? list.ringToneAssignments.find(a => a.type === "Regular") : null
+        // A forwarded or delegated call rings with its own choice (Teams'
+        // getRingtoneCallType: CallGroup, Delegate; "Ring" unless chosen).
+        const kind = window.ringingToast && window.ringingToast.ringtone ? window.ringingToast.ringtone : "Regular"
+        const own = list && list.ringToneAssignments ? list.ringToneAssignments.find(a => a.type === kind) : null
         return own && own.value ? own.value : "Ring"
     }
     MediaDevices { id: ringDevices }
@@ -1435,11 +1495,45 @@ Window {
     }
     // The incoming call is a banner while it rings.
     readonly property bool ringing: callBackend.callState === "ringing"
-    onRingingChanged: {
-        // (A Teams Rooms device rings on its home screen instead.)
-        if (ringing && !backend.roomMode) banners.add({ id: "call", kind: "call", title: callBackend.callPeer, senderMri: callBackend.callPeerId, video: callBackend.callVideoOffered, silent: true })
-        else banners.dismiss("call")
+    // Teams' toast for a ringing call (TASK-0606): its lines under the
+    // picture, and the header naming who forwarded or transferred it, the
+    // delegator or the queue (the push may give only their id: the name is
+    // looked up, and the toast grows by the header once it's known).
+    function callToast(base, ctx) {
+        const c = ctx || {}
+        let name = c.headerName || ""
+        if (!name && c.headerMri) {
+            let names = {}
+            try { names = JSON.parse(window.be.peopleNamesJson || "{}") } catch (e) {}
+            const key = Object.keys(names).find(k => k.toLowerCase() === c.headerMri.toLowerCase())
+            name = key ? names[key] : ""
+            if (!name) window.be.resolveNames(JSON.stringify([c.headerMri]))
+        }
+        base.header = c.headerTitle && name ? { title: c.headerTitle, name: name, mri: c.headerMri || "" } : null
+        base.subtitle = c.subtitle || ""
+        if (c.title) base.title = c.title
+        if (c.callerMri) base.senderMri = c.callerMri
+        base.videoAllowed = c.videoAllowed !== false
+        return base
     }
+    readonly property var ringingToast: window.callBe.callToastJson ? JSON.parse(window.callBe.callToastJson) : null
+    function showRingingCall() {
+        // (A Teams Rooms device rings on its home screen instead.)
+        if (ringing && !window.be.roomMode) banners.add(callToast({ id: "call", kind: "call", title: window.callBe.callPeer, senderMri: window.callBe.callPeerId, video: window.callBe.callVideoOffered, silent: true }, ringingToast))
+    }
+    onRingingChanged: {
+        if (ringing) { showRingingCall(); return }
+        // A queue's call someone else took: its toast says who for 4 s
+        // (TASK-0628), with no buttons.
+        if (ringingToast && ringingToast.answered && !window.be.roomMode) {
+            const t = callToast({ id: "call", kind: "call", title: window.callBe.callPeer, senderMri: window.callBe.callPeerId, silent: true }, ringingToast)
+            t.answered = ringingToast.answered
+            banners.add(t)
+            answeredToast.restart()
+        } else banners.dismiss("call")
+    }
+    Timer { id: answeredToast; interval: 4000; onTriggered: if (!window.ringing) banners.dismiss("call") }
+    onRingingToastChanged: if (ringing) showRingingCall()
     // Call waiting (TASK-0502): a second call rings over the call with the
     // same toast; Accept holds the call, Decline ends only the second.
     readonly property var waitingCall: callBackend.callWaitingJson ? JSON.parse(callBackend.callWaitingJson) : null
@@ -1450,8 +1544,11 @@ Window {
         callWindow.closeAllPrivateTabs()
         callBackend.acceptWaitingCall(video)
     }
+    function showWaitingCall() {
+        if (waitingCall) banners.add(callToast({ id: "waiting", kind: "call", waiting: true, title: waitingCall.name, senderMri: waitingCall.id, video: waitingCall.video, silent: true }, waitingCall.toast))
+    }
     onWaitingCallChanged: {
-        if (waitingCall) banners.add({ id: "waiting", kind: "call", waiting: true, title: waitingCall.name, senderMri: waitingCall.id, video: waitingCall.video, silent: true })
+        if (waitingCall) showWaitingCall()
         else banners.dismiss("waiting")
         // It rings as Teams' second call does (the ringtone), until it's
         // answered, declined, ignored or gone.
@@ -1461,7 +1558,7 @@ Window {
     Connections {
         target: callBackend
         function onCallVideoOfferedChanged() {
-            if (window.ringing && !backend.roomMode) banners.add({ id: "call", kind: "call", title: callBackend.callPeer, senderMri: callBackend.callPeerId, video: callBackend.callVideoOffered, silent: true })
+            if (window.ringing) window.showRingingCall()
         }
     }
     // Teams' Rejoin: back into the meeting last joined.
@@ -1478,6 +1575,18 @@ Window {
             // Our other device took the meeting over: Teams' handoff
             // screen in the meeting window, which then closes.
             if (r === "transferred") { needCallWindow().retryReason = ""; needCallWindow().handoff = true; return }
+            // The meeting wants its checks answered (again): Teams' pre-join
+            // comes back with the CAPTCHA or the consent (TASK-0625).
+            if (r === "captchaRequired" || r === "consentRequired") {
+                // A join made without the pre-join (a chat's Join): its
+                // pre-join opens for that meeting to ask.
+                // (Or a pre-join still open for another meeting: it turns
+                // to the refused one.)
+                const j = JSON.parse(window.calls.lastJoinJson() || "{}")
+                if (j.url && (!window.preJoin || window.preJoin.joinUrl !== j.url))
+                    window.needPreJoin().openFor(j.url, j.title || "", "", "")
+                if (window.preJoin) { window.preJoin.retryChecks(r); return }
+            }
             if (preJoin && (preJoin.lobby || (preJoin.visible && r !== "removed"))) preJoin.retryReason = r
             else needCallWindow().retryReason = r
         }
@@ -1703,6 +1812,32 @@ Window {
             if (mode === "minimized") { needCallWindow().smallView = true; needCallWindow().showMinimized() }
         }
     }
+    // Transfer the call (TASK-0622), wired from here: the dialog's state,
+    // who's who, Teams' callTransferSuggestions (OST offers the people you
+    // called with lately) and safe transfer (ECS enableSafeTransfer and
+    // safeTransferPolicy, or ignoreSafeTransferPolicy).
+    Binding { target: callWindowHolder.item; when: callWindowHolder.item !== null; property: "transferState"; value: window.callBe.callTransfer }
+    Binding { target: callWindowHolder.item; when: callWindowHolder.item !== null; property: "myOid"; value: window.be.userMri }
+    Binding { target: callWindowHolder.item; when: callWindowHolder.item !== null; property: "peerOid"; value: window.callBe.callPeerId }
+    Binding { target: callWindowHolder.item; when: callWindowHolder.item !== null; property: "transferSuggestions"; value: window.recentCallPeople() }
+    Binding {
+        target: callWindowHolder.item; when: callWindowHolder.item !== null; property: "safeTransferAllowed"
+        value: window.be.ecsSetting("calling", "enableSafeTransfer") === "true"
+            && (window.be.ecsSetting("calling", "safeTransferPolicy") === "true" || window.be.ecsSetting("calling", "ignoreSafeTransferPolicy") === "true")
+    }
+    Connections {
+        target: callWindowHolder.item
+        ignoreUnknownSignals: true
+        function onTransfer(oid, name, to, topic, ringBack) { window.callBe.transferCall(oid, to, topic, ringBack) }
+    }
+    // A dropped call's Rejoin (a group chat's call, by its thread) and Call
+    // back (TASK-0628), from the call window once it's made.
+    Connections {
+        target: callWindowHolder.item
+        ignoreUnknownSignals: true
+        function onRejoinCall(thread, title) { window.callBe.rejoinCall(thread, title) }
+        function onCallBack(mri, name) { window.callBackDropped(mri, name) }
+    }
     LazyView {
         id: callWindowHolder
         shown: ["calling", "connecting", "connected", "ended", "parked"].indexOf(window.calls.callState) >= 0 && !window.prejoinConnecting
@@ -1776,7 +1911,6 @@ Window {
                 onDtmf: key => callBackend.sendDtmf(key)
                 directory: chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson) : []
                 onSearchPeople: q => chatBackend.searchPeople(q)
-                onTransfer: (oid, name) => callBackend.transferCall(oid)
                 consultCall: callBackend.callConsultJson ? JSON.parse(callBackend.callConsultJson) : null
                 onConsultByCall: (oid, name) => callBackend.consultCall(oid, name)
                 onConsultTransfer: callBackend.consultTransfer()
@@ -1887,6 +2021,39 @@ Window {
         }
     }
     readonly property var callWindow: callWindowHolder.item
+    property bool callDetailsWatched: false
+    // The call window's Apps pane: app details, Get more apps (the Store)
+    // and Manage apps, in the main window. (Connected here, in Main's own
+    // scope, not in the call window's component.)
+    Connections {
+        target: window.callWindow
+        ignoreUnknownSignals: true
+        function onMeetingAppDetails(id, view, thread) {
+            window.raise(); window.requestActivate()
+            var d = window.needAppDetails()
+            d.show(id, !thread ? undefined : thread.indexOf(";messageid=") > 0 ? { id: thread.split(";")[0], channel: true } : { id: thread, channel: false })
+            d.storeBack = false
+            if (view) d.view = view
+            // (The call window drops an app it waits to add when its
+            // details close.)
+            if (!window.callDetailsWatched) {
+                window.callDetailsWatched = true
+                d.closed.connect(() => { if (window.callWindow) window.callWindow.appDetailsClosed() })
+            }
+        }
+        function onMeetingGetMoreApps() { rail.current = "add"; window.raise(); window.requestActivate() }
+        // Manage apps: a channel meeting's team's (Manage team ▸ Apps), else
+        // the chat's Manage apps over whatever the chat pane showed (the
+        // chat list's own Manage apps, its overlays too).
+        function onMeetingManageApps(thread, teamId, name) {
+            if (teamId) { window.openManageTeam(teamId, "apps"); return }
+            if (!thread) return
+            rail.current = "chat"; window.teamPage = ""
+            chatList.quickOpen = ""; chatList.requestsOpen = false; chatList.copilotOpen = false
+            chatList.manageChatApps(thread, name)
+            window.raise(); window.requestActivate()
+        }
+    }
     function needCallWindow() { return callWindowHolder.get() }
     // Ring while a call is incoming.
     Connections {
@@ -1894,12 +2061,16 @@ Window {
         function onCallStateChanged() { callBackend.setRinger(callBackend.callState === "ringing") }
     }
 
-    // "Call ended" shows briefly, then the call window closes.
+    // A call that ends as calls do closes its window at once (Teams
+    // desktop: docs/spec/call-and-meeting-window.md §12, TASK-0628); the
+    // window stays only for what it then shows: the retry screen (a call
+    // ended for a reason), the handoff, the survey, the test call's
+    // results. (Next turn of the event loop, once those have been set.)
     Timer {
         // The test call's results stay until Close (Teams' Post EchoBot
         // Calling Screen).
         running: callBackend.callState === "ended" && !callBackend.callTest && !(callWindow && callWindow.qualitySurvey)
-        interval: 2000
+        interval: 1
         onTriggered: callBackend.callState = ""
     }
 
@@ -2593,6 +2764,19 @@ Window {
     //   checks you in on this network, and toast "Automatically setting your
     //   location has been enabled." with Settings (Teams' enableWifiInfo).
     property var wlBanner: null
+    /// The people of your latest 1:1 calls, newest first ({id, name, sub}).
+    function recentCallPeople() {
+        const calls = window.callBe.callsJson ? JSON.parse(window.callBe.callsJson) : []
+        const seen = {}, out = []
+        for (const c of calls) {
+            const m = c.peer_mri || ""
+            if (c.is_group || m.indexOf("8:orgid:") !== 0 || seen[m]) continue
+            seen[m] = true
+            out.push({ id: m.slice(8), name: c.peer_name || "", sub: "" })
+            if (out.length >= 10) break
+        }
+        return out
+    }
     function ecsNumber(ns, key, dflt) { const v = backend.ecsSetting(ns, key); const n = parseFloat(v); return v === "" || isNaN(n) ? dflt : n }
     function wlDeviceHomeState() { try { return JSON.parse(settingsBackend.setting("placesDeviceHomeBannerState") || "{}") } catch (e) { return {} } }
     function setWlDeviceHomeState(patch) { settingsBackend.setSetting("placesDeviceHomeBannerState", JSON.stringify(Object.assign(wlDeviceHomeState(), patch))) }
@@ -2804,21 +2988,11 @@ Window {
             function onRenewPageChanged() { if (backend.renewPage) { renewDone.stop(); renewView.active = true } else if (renewView.active) renewDone.restart() }
         }
         Timer { id: renewDone; interval: 5000; onTriggered: if (!backend.renewPage) renewView.active = false }
-        sourceComponent: WebEngineView {
-            // The shared profile exists once everything is complete (WebApp).
-            property bool ready: false
-            Component.onCompleted: { profile = webAppsProfile.shared(); ready = true }
-            url: ready && backend.renewPage ? backend.renewPage : "about:blank"
-            // As SignIn.qml: only the page itself answers the renewal; a
-            // frame going to the return address is refused (sign_in_nav.mjs).
-            onNavigationRequested: req => {
-                if (SignInNav.navigation(req.url.toString(), req.isMainFrame,
-                                         u => backend.signInReturnAddress(u),
-                                         u => backend.signInNavigated(u, true)) === "reject")
-                    req.reject()
-            }
-            onPermissionRequested: p => p.deny()
-        }
+        // (RenewWeb.qml, by its address: Qt WebEngine is loaded once a web
+        // page is first shown; TASK-0492.)
+        // (Its file again each time it's made: a Loader's initial properties
+        // serve one load only, so the file is unset when it goes.)
+        onActiveChanged: if (active && !item) setSource("RenewWeb.qml", { webProfile: webAppsProfile, backend: backend }); else if (!active) source = ""
     }
     // The browser sign-in's web view renewal, once its refresh token is
     // within an hour of its end (until then the HTTPS refresh renews the
@@ -2843,6 +3017,7 @@ Window {
         z: 5
         sourceComponent: Component {
             SignIn {
+                theme: window.appTheme
                 page: backend.signInPage
                 webProfile: webAppsProfile
                 busy: backend.busy
@@ -2870,6 +3045,8 @@ Window {
         bottomReserve: mtmaHub.visible ? mtmaHub.height : 0
         hubPinned: mtmaHub.pinned.length
         onUpgradeRequested: window.openPlans(true)
+        // The pointer on a web app's tile or row: Qt WebEngine loads.
+        onAppHovered: key => { if (window.hostedAppKey(key)) webAppsProfile.warm() }
         // View more apps' Search in Store: the Store's search for the text.
         onStoreSearchRequested: query => { window.needStore().showSearch(query); rail.pick("add") }
         showNames: window.appBarNames
@@ -2932,7 +3109,7 @@ Window {
         const views = { chat: chatList, calendar: calendarHolder, calls: callsHolder, meet: meetHolder, activity: activityView,
                         settings: settingsHolder, search: searchHolder, add: storeHolder, onedrive: oneDriveHolder, office: officeView,
                         help: helpApp, events: eventsView, recaps: recapsView, "tfl-copilot": tflCopilot, "tfl-communities": tflCommunities,
-                        people: backend.personalAccount ? personalPeople : peopleApp }
+                        people: backend.personalAccount ? personalPeople : peopleHolder }
         let v = views[key] || null
         for (let i = 0; !v && i < hostedApps.count; i++) {
             const h = hostedApps.itemAt(i)
@@ -3183,9 +3360,36 @@ Window {
     /// Activity's open item is a missed call or voicemail: Calls beside it.
     readonly property bool activityCalls: rail.current === "activity" && activityView.selectedId.length > 0
         && (activityView.selectedKind === "missedCall" || activityView.selectedKind === "voicemail")
+    // The call backend, untyped (qmllint 6.10 can't see its members until
+    // TASK-0664 describes the backends' types; goes away with it).
+    readonly property var callBe: callBackend
+    /// A dropped call's Call back (TASK-0628): a new call to them (a phone
+    /// number is dialled, as the Calls app does).
+    function callBackDropped(mri, name) {
+        if (String(mri).startsWith("4:")) window.callBe.callPhoneNumber(String(mri).slice(2))
+        else needProfileCard().startCall(mri, name, false)
+    }
+    // The Calls app's speed dial is your contacts' speed dial tag
+    // (TASK-0630): its contacts and its speed dial changes, wired from here.
+    Binding {
+        target: callsHolder.item
+        property: "contacts"
+        // (Read from the backend's list: the People app is made only when
+        // first opened or used; TASK-0492.)
+        value: window.contacts()
+        when: callsHolder.item !== null
+    }
+    Connections {
+        target: callsHolder.item
+        ignoreUnknownSignals: true
+        function onAddSpeedDial(p) { window.addSpeedDial(p) }
+        function onRemoveSpeedDial(c) { window.removeSpeedDial(c) }
+    }
     // The Calls app, made when first opened (TASK-0492).
     LazyView {
         id: callsHolder
+        // (its contacts, for speed dial, once it's made)
+        onLoaded: if (!window.be.personalAccount && !window.cb.contactsJson) window.cb.contactsLoad()
         shown: rail.current === "calls" || window.activityCalls
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && (rail.current === "calls" || window.activityCalls)
@@ -3198,12 +3402,12 @@ Window {
                 people: chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson) : []
                 myMri: backend.userMri
                 presenceFor: mri => { const c = chatList.chats.find(c => c.peerMri === mri); return c ? (c.presence || "") : "" }
-                isContact: mri => (peopleApp.all || []).some(c => (c.mri || "").toLowerCase() === String(mri).toLowerCase())
+                isContact: mri => window.contacts().some(c => (c.mri || "").toLowerCase() === String(mri).toLowerCase())
                 onSearchPeople: q => chatBackend.searchPeople(q)
                 onToast: text => window.showToast({ text: text, intent: "success" })
                 onToastError: text => window.showToast({ text: text, intent: "error" })
                 onShowOrg: mri => { needProfileCard().show(mri); needProfileCard().tab = "organization" }
-                onAddContact: p => peopleApp.addContactFor(p)
+                onAddContact: p => needPeopleApp().addContactFor(p)
                 // A group call's chat by its thread; a person's 1:1 chat.
                 onOpenChat: (mri, name, thread, people) => {
                     if (thread) { rail.current = "chat"; window.composing = false; chatBackend.selectChat(thread, name) }
@@ -3243,6 +3447,36 @@ Window {
         }
     }
     readonly property var callsView: callsHolder.item
+    // Add to speed dial for someone not yet a contact: their Add contact
+    // form first, then the tag once the contact is there (Teams' editor in
+    // speed dial mode).
+    property string speedDialPending: ""
+    // Speed dial is your contacts' speed dial tag (TASK-0630), from the
+    // Calls app here or popped out.
+    function addSpeedDial(p) {
+        // A phone number (a "4:" MRI) is a contact's phone, not a
+        // directory person: the phone contact form.
+        const mri = String(p.mri || "").toLowerCase()
+        const phone = mri.indexOf("4:") === 0 ? mri.slice(2) : ""
+        const c = window.contactFor(phone ? "tel:" + window.phoneDigits(phone) : mri)
+        if (c) window.contactOp("speedDial", c, { on: true })
+        else if (phone) { window.speedDialPending = "tel:" + window.phoneDigits(phone); window.needPeopleApp().addPhoneContact(phone) }
+        else { window.speedDialPending = mri; window.needPeopleApp().addContactFor(p) }
+    }
+    /// A change to a contact, as the People app's op() sends it, without
+    /// making the People app (TASK-0492).
+    function contactOp(name, c, extra) { chatBackend.contactsOp(name, JSON.stringify(Object.assign({ contact: c }, extra || {}))) }
+    function removeSpeedDial(c) { window.contactOp("speedDial", c, { on: false }) }
+    function phoneDigits(n) { return String(n || "").replace(/[^0-9]/g, "") }
+    /// Your contact by MRI, or by phone number ("tel:<digits>").
+    function contactFor(key) {
+        const all = window.contacts()
+        if (key.indexOf("tel:") === 0) {
+            const d = key.slice(4)
+            return d.length > 0 ? all.find(x => (x.phones || []).some(ph => window.phoneDigits(ph) === d)) : undefined
+        }
+        return all.find(x => (x.mri || "").toLowerCase() === key)
+    }
     function needCalls() { return callsHolder.get() }
 
     Connections {
@@ -3605,6 +3839,8 @@ Window {
             // A missed call or voicemail from the Activity window: Calls,
             // its History on Missed / Voicemail.
             if (kind === "callsHistory") { rail.current = "calls"; needCalls().showFilter(d.filter); return }
+            if (kind === "addSpeedDial") { window.addSpeedDial(d.person); return }
+            if (kind === "removeSpeedDial") { window.removeSpeedDial(d.contact); return }
             if (kind === "joinEvent") { needPreJoin().openFor(d.url, d.title, d.start, d.end); return }
             if (kind === "chatWindow") { window.openChatWindow(d.id, d.name, d.photo, d.presence); return }
             if (kind === "tabPicker") { tabPicker.showTabs(d.id, d.kind, d.team); return }
@@ -3634,6 +3870,11 @@ Window {
         w.closing.connect(() => { var rest = Object.assign({}, window.appWindows); delete rest[key]; window.appWindows = rest; Qt.callLater(() => w.destroy()) })
         w.show()
         return w
+    }
+    /// A key of the apps hosted beside the app bar (web apps).
+    function hostedAppKey(key) {
+        for (let i = 0; i < hostedModel.count; i++) if (JSON.parse(hostedModel.get(i).json).key === key) return true
+        return false
     }
     function popOutApp(key) {
         if (rail.coreWindowKeys.indexOf(key) >= 0) return window.popOutCore(key)
@@ -3912,17 +4153,41 @@ Window {
     }
     readonly property var store: storeHolder.item
     function needStore() { return storeHolder.get() }
-    PeopleView {
-        id: peopleApp
-        visible: rail.current === "people" && !backend.personalAccount
+    // The People app, made when it's first opened (TASK-0492: kept at
+    // idle, it held 833 objects). The contacts still load at start, as the
+    // app's own start loaded them: the Calls app tells contacts by them.
+    LazyView {
+        id: peopleHolder
+        shown: rail.current === "people" && !backend.personalAccount
+        // (Shown once made: what it does on showing runs as before.)
+        visible: status === Loader.Ready && shown
         anchors { top: appBanner.bottom; bottom: statusBar.top; left: rail.right; right: parent.right }
-        data_: chatBackend.contactsJson ? JSON.parse(chatBackend.contactsJson) : ({})
-        busy: chatBackend.contactsBusy
-        onLoad: chatBackend.contactsLoad()
-        onChange: (op, json) => chatBackend.contactsOp(op, json)
-        onRemove: id => chatBackend.contactsDelete(id)
-        onChatWith: (mri, name) => needProfileCard().startChat(mri, name)
-        onCallPerson: (mri, name) => needProfileCard().startCall(mri, name, false)
+        Component.onCompleted: chatBackend.contactsLoad()
+        sourceComponent: Component {
+            PeopleView {
+                data_: chatBackend.contactsJson ? JSON.parse(chatBackend.contactsJson) : ({})
+                busy: chatBackend.contactsBusy
+                onLoad: chatBackend.contactsLoad()
+                onChange: (op, json) => chatBackend.contactsOp(op, json)
+                onRemove: id => chatBackend.contactsDelete(id)
+                onChatWith: (mri, name) => needProfileCard().startChat(mri, name)
+                onCallPerson: (mri, name) => needProfileCard().startCall(mri, name, false)
+            }
+        }
+    }
+    readonly property var peopleApp: peopleHolder.item
+    function needPeopleApp() { return peopleHolder.get() }
+    /// Your contacts (the People app's list), read once per change of the
+    /// backend's list.
+    property string contactsRead: ""
+    property var contactsList: []
+    function contacts() {
+        const j = chatBackend.contactsJson
+        if (j !== contactsRead) {
+            contactsRead = j
+            try { contactsList = (j ? JSON.parse(j).contacts : null) || [] } catch (e) { contactsList = [] }
+        }
+        return contactsList
     }
     // A personal account's People app (Teams for personal use's).
     Loader {
@@ -4364,6 +4629,7 @@ Window {
         onOpenChannelWindow: id => window.openChannelWindow(id)
         onChannelWorkflows: id => window.openWorkflows(id)
         onManageChannel: (id, name) => window.openManageChannel(id)
+        onManageChannelTags: id => { window.openManageChannel(id); Qt.callLater(() => { window.needManageChannel().tab = "tags" }) }
         onManageTeam: id => window.openManageTeam(id, "channels")
         onManageTags: id => window.openManageTeam(id, "tags")
         // An expanded tab takes the list's place (Teams' Expand tab), as
@@ -4510,7 +4776,7 @@ Window {
         target: chatBackend
         function onCurrentChatIdChanged() {
             if (!chatList.requestsOpen) return
-            const id = chatBackend.currentChatId
+            const id = window.cb.currentChatId
             if (chatList.requests.some(r => r.id === id)) requestsView.selectedId = id
             else chatList.requestsOpen = false
         }
@@ -4928,6 +5194,8 @@ Window {
         visible: rail.current === "activity"
         anchors { top: appBanner.bottom; bottom: parent.bottom; left: rail.right }
         items: chatBackend.activityJson ? JSON.parse(chatBackend.activityJson) : []
+        more: window.cb.activityMore
+        onLoadOlder: window.cb.loadOlderActivity()
         enterToOpen: window.enterToShow
         onMarkAllRead: {
             for (const it of items) if (it.unread) chatBackend.markActivityItemRead(it.id)
@@ -4951,6 +5219,24 @@ Window {
                 callBackend.loadCalls()
                 return
             }
+            // An app's activity goes where its customTapAction leads (a
+            // recap, a Planner task, an app's page), as Teams follows it;
+            // a link that isn't Teams' opens in the browser.
+            // (Not the newest item Activity opens by itself as it shows:
+            // that only selects it, so visiting Activity neither leaves it
+            // nor opens the browser.)
+            if (item.kind === "app" && item.link) {
+                if (activityView.autoOpening) { if (!item.thread_id) return }
+                else {
+                    const lj = window.be.teamsLinkJson(item.link)
+                    let lk = ""
+                    try { lk = lj ? JSON.parse(lj).kind || "" : "" } catch (e) {}
+                    // (One OST can't open yet: its chat, when it names one,
+                    // else the browser.)
+                    if (lk && lk !== "unsupported") { window.openTeamsLink(lj); return }
+                    if (!item.thread_id) { window.be.openExternal(item.link); return }
+                }
+            }
             // A channel's item: its post view (Teams' channel L2).
             const post = window.activityPostOf(item)
             if (post) { window.activityPost = post; return }
@@ -4971,6 +5257,27 @@ Window {
             rail.current = "chat"
             chatBackend.openChatWith(item.actor_mri.slice(8), item.actor_name)
             window.callAfterOpen = true
+        }
+        // An item's ··· (Teams' feed context menu).
+        onItemAction: (item, action) => {
+            switch (action) {
+            case "read": window.cb.setActivityItemUnread(item.id, !item.unread); break
+            case "remove": window.cb.removeActivityItem(item.id); break
+            case "settings": window.launchSettings("notifications"); break
+            case "callBack": callBack(item); break
+            case "chat": chatWith(item); break
+            // Teams' muteContextualSettings: that kind of notification
+            // Off (neither in Activity nor a banner, nor e-mailed).
+            case "offReactions": case "offMentions": {
+                const off = {}
+                for (const k of ActivityMenu.turnOffKeys(action)) off[k] = false
+                window.sb.changeSetting("prop", "userPersonalSettings", JSON.stringify({ toastSettings: off, activityGenerationSettings: off, emailSettings: off }))
+                break
+            }
+            case "offApp":
+                if (item.app_id) window.sb.changeSetting("prop", "userGraphSettings", JSON.stringify({ [String(item.app_id).toLowerCase()]: { appNotificationEnabled: false } }))
+                break
+            }
         }
     }
     // "Call" from a missed call: place the call once the chat is open.
@@ -5150,7 +5457,7 @@ Window {
         onOpenTabPicker: (id, kind, team) => tabPicker.showTabs(id, kind, team)
         onUpdateTabRequested: t => tabConfig.startUpdate(t, conversation.chatId, conversation.teamId, conversation.isChannel)
         teamThread: {
-            const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
+            var teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
             const t = teams.find(t => t.channels.some(c => c.id === chatBackend.currentChatId))
             return t ? (t.thread_id || "") : ""
         }
@@ -5160,6 +5467,7 @@ Window {
         onOpenChannelWindow: id => window.openChannelWindow(id)
         onChannelWorkflows: id => window.openWorkflows(id)
         onManageChannel: id => window.openManageChannel(id)
+        onManageChannelTags: id => { window.openManageChannel(id); Qt.callLater(() => { window.needManageChannel().tab = "tags" }) }
         onManageTeamMembers: id => window.openManageTeam(id, "members")
         onManageTeamChannels: id => window.openManageTeam(id, "channels")
         myName: backend.userName
@@ -5179,18 +5487,18 @@ Window {
         isSelf: chatBackend.currentChatId === "48:notes"
         isGroup: window.chatIsGroup(chatBackend.currentChatId)
         teamName: {
-            const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
+            var teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
             const t = teams.find(t => t.channels.some(c => c.id === chatBackend.currentChatId))
             return t ? t.name : ""
         }
         teamId: {
-            const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
+            var teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
             const t = teams.find(t => t.channels.some(c => c.id === chatBackend.currentChatId))
             return t ? t.id : ""
         }
         scheduled: { try { return JSON.parse(chatBackend.scheduledJson || "[]") } catch (e) { return [] } }
         channelLayout: {
-            const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
+            var teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
             for (const t of teams) { const c = (t.channels || []).find(c => c.id === chatBackend.currentChatId); if (c) return c.layout || "" }
             return ""
         }

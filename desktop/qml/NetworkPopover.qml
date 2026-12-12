@@ -19,6 +19,9 @@ import QtQuick.Controls
 // "This was not accurate" opens Report a problem with what the popover
 // showed and the call's media, as the call quality survey's "Had issues"
 // does; either answer hides the prompt until the popover opens again.
+// Someone else's bars (Teams' remote NSI, `R = isRemoteNsi ? eq : eO`)
+// open only the heading and the prompt, and only with ECS
+// renderLocalNSIFeedbackForm (TASK-0646).
 Popup {
     id: root
     property var call
@@ -43,17 +46,18 @@ Popup {
         // Teams: below-start when the pointer is within 220 px of the top.
         y = p.y < 220 ? p.y + anchorItem.height : p.y - implicitHeight
     }
-    readonly property bool bad: call && call.networkStrength === "Bad"
-    readonly property bool good: !call || call.networkStrength === "Good" || call.networkStrength === ""
+    readonly property bool remote: !!call && call.networkShown !== ""
+    readonly property bool bad: !remote && !!call && call.networkStrength === "Bad"
+    readonly property bool good: remote || !call || call.networkStrength === "Good" || call.networkStrength === ""
     readonly property bool videoFlowing: call && (call.cameraOn || !call.incomingVideoOff)
-    readonly property bool videoOffByUs: call && (call.nsiVideoOff || call.incomingVideoOff)
-    readonly property bool prompt: !!call && call.nsiFeedback && !answered
+    readonly property bool videoOffByUs: !remote && !!call && (call.nsiVideoOff || call.incomingVideoOff)
+    readonly property bool prompt: !!call && (remote ? call.remoteNsiFeedback : call.nsiFeedback) && !answered
 
     function answer(accurate) {
         answered = true
         if (accurate || !call) return
         const c = call
-        const state = { networkStrength: c.networkStrength, isVideoOn: !!c.cameraOn, isIncomingVideoOn: !c.incomingVideoOff, wired: !!c.wired, participantsCount: (c.roster || []).length }
+        const state = { networkStrength: c.shownStrength, isRemoteNsi: root.remote, isVideoOn: !!c.cameraOn, isIncomingVideoOn: !c.incomingVideoOff, wired: !!c.wired, participantsCount: (c.roster || []).length }
         close()
         root.feedbackReport("The network indicator wasn't accurate: " + c.networkHeading, callBackend.nsiFeedbackDetails(JSON.stringify(state)))
     }

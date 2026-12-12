@@ -1,9 +1,11 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Window
 import com.ost.desktop
 import "raised_hands.mjs" as RaisedHands
 import "meeting_stage.mjs" as Stage
+import "call_bar.mjs" as CallBar
 
 // A 1:1 call, laid out as the Teams call screen (light theme, measured
 // from the Teams client at 1x): a 60 px meeting bar with the timer on the
@@ -11,6 +13,17 @@ import "meeting_stage.mjs" as Stage
 // other person's avatar, their name chip and your own tile.
 Window {
     id: win
+
+    // Qt WebEngine loaded ahead of this file's first web page, as soon as
+    // the intent is known (TASK-0492): loading VideoFilterWeb.qml by its address
+    // in the background imports QtWebEngine, which the open then finds
+    // loaded. Nothing is made: no profile, no web processes.
+    property var webWarm: null
+    function warmWeb() { if (!win.webWarm) win.webWarm = ["WebProfile.qml", "VideoFilterWeb.qml"].map(f => Qt.createComponent(f, Component.Asynchronous)) }
+    // (When the window shows: video filters can only be chosen here, and
+    // PowerPoint Live and the filters' pages open from here; the window
+    // takes longer to show than the load.)
+    Connections { target: win; function onVisibleChanged() { if (win.visible) win.warmWeb() } }
     // Teams' "Always use dark theme for calls and meetings" (Settings ▸
     // Appearance): this window's own theme, dark then even in Light.
     Theme {
@@ -34,9 +47,28 @@ Window {
     // invite dialog goes with it.)
     onHandoffChanged: if (handoff) inviteDialog.close()
     signal rejoin()
+    signal rejoinCall(string thread, string title)
     property bool muted
     property bool hasAudio: true
     property real connectedAt: 0
+    // (kept with a call put on hold for another and given back with it)
+    onConnectedAtChanged: if (callBackend.callConnectedAtMs !== connectedAt) callBackend.callConnectedAtMs = connectedAt
+    Connections {
+        target: callBackend
+        function onCallConnectedAtMsChanged() {
+            var at = callBackend.callConnectedAtMs
+            if (at <= 0 || at === win.connectedAt) return
+            // Back to a held call after ours was left (the window went
+            // "ended" first): its "connected" picks it up. Still connected
+            // (the other side hung up): its clock carries on now.
+            // The short-call prompt's mark goes with the clock: a held call
+            // back is no short call.
+            if (win.state !== "connected") { win.nextConnectedAt = at; win.nextConnectedMark = at; return }
+            win.connectedAt = at
+            win.connectedMark = at
+            win.seconds = Math.floor((Date.now() - at) / 1000)
+        }
+    }
     // The next "connected" is the same call carried on (a transfer, merge
     // or park retrieve replaced it without closing the window), so the
     // clock keeps running instead of restarting.
@@ -57,8 +89,24 @@ Window {
     /// (isAudioOff) it asks "Turn audio on?" first, unless pressed on the
     /// presenter toolbar (`direct`), which turns it on at once; otherwise
     /// it mutes or unmutes.
+    /// The Mic is on the bar and usable (no disabled reason).
+    function micUsable() { return ubar.bar.indexOf("MicrophoneButton") >= 0 && !ubar.micReason && holdOk("MicrophoneButton") }
+    /// The Camera's keys (Ctrl+Shift+O, Alt+V) do what its button does,
+    /// and nothing while it's disabled, hidden or turning on.
+    function pressCamera() { if (ubar.bar.indexOf("VideoButton") >= 0 && controlEnabled("VideoButton") && !ubar.cameraReason && !cameraPending) toggleCamera() }
+    /// Teams' minToggleMutePeriod: presses closer than 100 ms are dropped.
+    property double lastMicToggle: 0
+    /// A mute change we asked for, to announce (onMutedChanged).
+    property bool announceMute: false
     function pressMic(direct) {
-        if (hasAudio) toggleMute()
+        // Not while Teams disables or hides the Mic (its shortcut and the
+        // flyout's mute button do nothing then, as the button), with
+        // audio on or off.
+        if (!micUsable()) return
+        const now = Date.now()
+        if (hasAudio && now - lastMicToggle < 100) return
+        lastMicToggle = now
+        if (hasAudio) { announceMute = true; toggleMute() }
         else if (direct) turnAudioOn()
         else audioOnAsk.open()
     }
@@ -80,12 +128,21 @@ Window {
     signal setPresenterBackground(string json)
     signal setShareOptimize(bool on)
     signal screenControl(string action, string arg)
-    /// What we share ("screen" or "window"): the Sharing control bar's
-    /// badge and its Give control menu.
-    property string shareKind: "window"
-    /// Teams: sharing minimizes the meeting window (its compact view
-    /// shows) and the Sharing control bar opens; stopping brings the
-    /// window back.
+    /// What we share ("screen", "window", or "camera" for Content from
+    /// camera), however the share was started (the share tray, Cast, a
+    /// chat's Share screen, Present an app): the Sharing control bar's
+    /// badge and its Give control menu, minimize on share, the compact
+    /// view's gallery. (The picker's own choice counts as a window.)
+    readonly property string shareKind: {
+        var s = presentingState.source
+        return s === "screen" ? "screen" : s === "window" || s === "any" ? "window" : "camera"
+    }
+    /// Teams: sharing minimizes the call window (its compact view shows,
+    /// in a 1:1 call too) and the Sharing control bar opens; stopping
+    /// brings the window back (seen on testpc1's Teams desktop). Whether it
+    /// minimizes is the share tray's rule (call_monitor.rs
+    /// minimize_on_share: a window always, a screen when it covers this
+    /// window, as ECS says).
     onSharingChanged: {
         // The shared screen's size (Teams' screen sharer attributes, Annotate's board).
         if (sharing) callBackend.setShareScreen(Screen.width, Screen.height, Screen.desktopAvailableHeight, Screen.devicePixelRatio)
@@ -100,7 +157,12 @@ Window {
         sharedWindowFrame = null
         if (source === "window") shareHost.trackSharedWindow()
         else shareHost.untrackSharedWindow()
-        if (sharing && meeting) showMinimized()
+        // (A content camera isn't the share tray's screen or window.)
+        if (sharing && shareKind !== "camera") {
+            // (Wayland doesn't tell a window where it is.)
+            var placed = Qt.platform.pluginName.indexOf("wayland") < 0
+            if (compactView.shareMinimizes(x, y, placed ? width : 0, height, shareKind === "window")) showMinimized()
+        }
         else if (!sharing && minimizedNow) { showNormal(); raise(); requestActivate() }
         // Teams refreshes Call health at once when your media turns on or off.
         if (side === "callHealth") refreshCallHealth()
@@ -286,6 +348,8 @@ Window {
     onMutedRemotelyChanged: if (mutedRemotely > 0) { mutedNoticeShown = true; mutedNoticeTimer.restart() }
     onMutedChanged: {
         if (!muted) mutedNoticeShown = false
+        // A mute change we asked for is announced (Teams' announceMicState).
+        if (announceMute) { announceMute = false; contentItem.Accessible.announce(muted ? qsTr("Your microphone is muted") : qsTr("Your microphone is unmuted")) }
         if (side === "callHealth") refreshCallHealth()
     }
     Timer { id: mutedNoticeTimer; interval: 30000; onTriggered: win.mutedNoticeShown = false }
@@ -643,10 +707,20 @@ Window {
     onNsiVisibleChanged: if (nsiVisible) nsiFeedback = callBackend.nsiFeedbackPrompt()
     /// Turned off by "Turn off all video" (Teams then offers to turn it on).
     property bool nsiVideoOff: false
-    readonly property string networkHeading: networkStrength === "Bad" ? qsTr("Connection is weak")
-        : networkStrength === "Poor" ? qsTr("Connection is unstable") : qsTr("Connection is good")
+    /// Whose strength the network popover shows: "" yours, else someone
+    /// else's ("Poor" / "Bad") from their tile (Teams' remote NSI, the same
+    /// popover; TASK-0646).
+    property string networkShown: ""
+    /// Someone else's bars open a popover only with Teams' ECS
+    /// renderLocalNSIFeedbackForm, and then ask "Was this accurate?" under
+    /// the same draw as yours (rolled as their bars appear).
+    readonly property bool remoteNsiPopout: win.mainApi.ecsSetting("calling", "renderLocalNSIFeedbackForm") === "true"
+    property bool remoteNsiFeedback: false
+    readonly property string shownStrength: networkShown || networkStrength
+    readonly property string networkHeading: shownStrength === "Bad" ? qsTr("Connection is weak")
+        : shownStrength === "Poor" ? qsTr("Connection is unstable") : qsTr("Connection is good")
     readonly property string networkTip: {
-        const p2p = !meeting, cam = cameraOn, inc = !incomingVideoOff
+        const p2p = !meeting, cam = cameraOn, inc = !incomingVideoOff, networkStrength = shownStrength, wired = !networkShown && win.wired
         if (networkStrength === "Bad") {
             if (cam && inc) return p2p ? qsTr("One or both participants may have network problems. Try turning off your camera and incoming video to use less bandwidth.") : qsTr("Try turning off your camera and incoming video to use less bandwidth.")
             if (cam) return p2p ? qsTr("One or both participants may have network problems. Try turning off your camera to use less bandwidth.") : qsTr("Try turning off your camera to use less bandwidth.")
@@ -658,7 +732,56 @@ Window {
                 : p2p ? qsTr("One or both participants may have network problems. This might impact the quality of the call.") : qsTr("This may impact the quality of your call.")
         return qsTr("Turn on your camera and video anytime.")
     }
-    function showNetworkPopover(item) { networkPopoverClose.stop(); if (!networkPopover.opened) { networkPopover.anchorItem = item; networkPopover.open() } }
+    function nsiFeedbackDraw() { return win.calls.nsiFeedbackPrompt() }
+    // Someone else's bars (Teams' CallingParticipantNsi): shown once their
+    // client says Poor or Bad, and for 120 s after it says Good again; the
+    // accuracy prompt is drawn once as they appear. Kept here by
+    // participant, as the tiles are made afresh when the roster changes.
+    property var remoteNsi: ({})
+    property double remoteNsiNow: 0
+    Timer {
+        id: remoteNsiTick
+        interval: 5000; repeat: true
+        onTriggered: {
+            win.remoteNsiNow = Date.now()
+            if (!Object.keys(win.remoteNsi).some(id => win.remoteNsi[id].goodAt > 0)) stop()
+        }
+    }
+    onRosterChanged: {
+        var now = Date.now(), next = {}
+        var changed = false
+        for (var i = 0; i < roster.length; i++) {
+            var p = roster[i]
+            var was = remoteNsi[p.id]
+            if (p.network === 2 || p.network === 3) {
+                next[p.id] = { goodAt: 0, feedback: was ? was.feedback : nsiFeedbackDraw() }
+                changed = changed || !was || was.goodAt !== 0
+            } else if (was && (was.goodAt === 0 || now - was.goodAt < 120000)) {
+                next[p.id] = { goodAt: was.goodAt || now, feedback: was.feedback }
+                changed = changed || was.goodAt === 0
+            } else if (was) changed = true
+        }
+        if (changed || Object.keys(next).length !== Object.keys(remoteNsi).length) {
+            remoteNsi = next
+            remoteNsiNow = now
+            if (Object.keys(next).some(id => next[id].goodAt > 0)) remoteNsiTick.start()
+        }
+    }
+    /// Someone's bars: "Bad", "Poor", "Good" (for 120 s after either) or
+    /// "" (none), and whether hovering them asks "Was this accurate?".
+    function remoteStrength(p) {
+        var s = p ? remoteNsi[p.id] : undefined
+        if (!s) return ""
+        if (p.network === 3) return "Bad"
+        if (p.network === 2) return "Poor"
+        return remoteNsiNow - s.goodAt < 120000 ? "Good" : ""
+    }
+    function remoteFeedback(p) { var s = p ? remoteNsi[p.id] : undefined; return !!s && s.feedback }
+    function showNetworkPopover(item, strength, feedback) {
+        if (strength && !remoteNsiPopout) return
+        networkPopoverClose.stop()
+        if (!networkPopover.opened) { networkShown = strength || ""; remoteNsiFeedback = !!feedback; networkPopover.anchorItem = item; networkPopover.open() }
+    }
     function leaveNetworkPopover() { networkPopoverClose.restart() }
     function networkPopoverForTest() { networkPopover.anchorItem = timerText; networkPopover.open() }
     Timer { id: networkPopoverClose; interval: 250; onTriggered: if (!networkPopover.hovered) networkPopover.close() }
@@ -715,7 +838,7 @@ Window {
     /// Bumped by the backend when the meeting locks or unlocks.
     property int lockNotices: 0
     /// The People pane's More actions, as Teams offers them
-    /// (roster-header-more-menu): Mute all; Disable / Allow mic and camera
+    /// (roster-header-more-menu): Disable / Allow mic and camera
     /// for attendees when there are attendees; Lower all hands while hands
     /// are up; Download attendance list (organizer); Stop all spotlights
     /// with more than one; Lock / Unlock the meeting (organizer).
@@ -723,7 +846,9 @@ Window {
         if (!meeting) return []
         const out = []
         const manager = myRole === "organizer" || myRole === "presenter" || myRole === "coorganizer"
-        if (canMuteAll) out.push({ k: "muteAll", t: qsTr("Mute all"), icon: "mic-off-20" })
+        // (Not Mute all: Teams desktop 26304 has it only as the In this
+        // meeting header's button, which OST's pane has too; seen live
+        // 2026-12-11 with someone unmuted.)
         const attendees = others.some(p => p.active !== false && (p.role || "").toLowerCase() === "attendee")
         if (manager && attendees) {
             out.push(attendeeRestrictions & 1
@@ -780,7 +905,11 @@ Window {
         const loaded = Object.keys(controlsOptions).length > 0
         const lockTip = qsTr("This option is locked because everyone in this meeting already has presenter permissions.")
         return [
-            { label: qsTr("Lock meeting"), key: "lock", checked: locked, tip: qsTr("When the meeting is locked, nobody else can join the meeting.") },
+            // (Greyed while the meeting has breakout rooms, as the More
+            // menu leaves Lock out then: seen in Teams desktop's Meeting
+            // controls with a room open, 2026-12-11.)
+            { label: qsTr("Lock meeting"), key: "lock", checked: locked, enabled: !inBreakoutRoom && !heldMeeting && breakoutRooms.length === 0,
+              tip: qsTr("When the meeting is locked, nobody else can join the meeting.") },
             { label: qsTr("Enable lobby"), key: "AutoAdmittedUsers", checked: loaded && controlValue("AutoAdmittedUsers") !== "Everyone", enabled: loaded,
               tip: qsTr("When lobby is enabled, participants will wait in a lobby until admitted by an organizer.") },
             { separator: true },
@@ -1031,6 +1160,8 @@ Window {
         if (live && meeting && iSign && myInterpreters.length === 0 && !signAlertShown) { signAlertShown = true; signAlert.show() }
         // The notes' own window closes with the call.
         if (!live) closeNotesWindow()
+        // The meeting's app tabs (PlatformTabSection, the Apps pane).
+        loadAppTabs()
     }
     // Leaving the mode leaves its view.
     onSignModeChanged: if (!signMode && layout === "accessibility") layout = "gallery"
@@ -1046,10 +1177,31 @@ Window {
     property string optionsUrl: ""
     property string chatUrl: ""
     signal openApp(string key)
+    /// An app's details (`view` "permissions": on its Permissions page).
+    signal meetingAppDetails(string appId, string view, string thread)
+    signal meetingGetMoreApps()
+    /// Manage apps for the call's conversation: a chat's (`thread`, its
+    /// `name`), or a channel meeting's team's (`teamId`).
+    signal meetingManageApps(string thread, string teamId, string name)
     /// Transfer and Consult: the people search, and the person picked.
     property var directory: []
     signal searchPeople(string query)
-    signal transfer(string oid, string name)
+    signal transfer(string oid, string name, string to, string topic, bool ringBack)
+    /// Teams' transfer suggestions ({id, name, sub}; up to 3 show).
+    property var transferSuggestions: []
+    /// Your object id and the other side's (left out of the picker).
+    property string myOid
+    property string peerOid
+    /// Ring back if there's no answer is offered (Teams' safe transfer).
+    property bool safeTransferAllowed: false
+    /// A transfer of this call: "transferring", "failed" or "" (the call
+    /// backend's callTransfer), and who it went to.
+    property string transferState
+    property string transferringTo
+    onTransferStateChanged: {
+        if (transferState === "transferring") contentItem.Accessible.announce(qsTr("Transferring to %1", "calling:kdgofbtwd").arg(transferringTo))
+        else if (transferState === "failed") contentItem.Accessible.announce(qsTr("Couldn't reach %1", "calling:k4dxpmfd8").arg(transferringTo))
+    }
     signal consult(string oid, string name)
     /// Consult by call (Teams' Consult ▸ Start a call): the first call is
     /// held and a second one placed; from it, Transfer (replacing it),
@@ -1071,10 +1223,158 @@ Window {
     }
     /// The open side pane: "", "chat" or "people".
     property string side: ""
+    /// The meeting's app tabs (its chat's tabs that are apps), for the
+    /// bar's PlatformTabSection and the Apps pane; read when the meeting
+    /// connects and again after an app is added.
+    property var meetingAppTabs: []
+    // The app's objects the meeting apps read, each read once here (qmllint
+    // counts every read of a global, #364).
+    readonly property var appHost: appHostBackend
+    readonly property var appChats: chatBackend
+    readonly property var appCalls: callBackend
+    readonly property var appBackend: backend
+    /// A meeting app's icon (its picture once downloaded).
+    function appPicture(icon) { appBackend.emoticonsVersion; return icon ? appBackend.appPicture(icon) : "" }
+    /// The conversation whose apps the call's Apps pane and app tabs are:
+    /// a meeting's chat, a channel meeting's post
+    /// ("<channel>;messageid=<post>", the post from its meeting options'
+    /// messageId), or in a 1:1 call the chat with the other person; none
+    /// for a call to a phone number, or a channel meeting whose post isn't
+    /// known.
+    readonly property string appsThread: {
+        if (meeting) {
+            var t = appCalls.callThreadId
+            if (!t || !t.endsWith("@thread.tacv2")) return t
+            // (Only this meeting's options, of a scheduled channel meeting:
+            // a channel Meet now's post isn't known here, and an earlier
+            // meeting's options may linger.)
+            if (!scheduled) return ""
+            var th = /[?&]threadId=([^&]*)/.exec(optionsUrl), m = /[?&]messageId=(\d+)/.exec(optionsUrl)
+            var same = !!th && decodeURIComponent(th[1]).toLowerCase() === t.toLowerCase()
+            return same && m && m[1] !== "0" ? t + ";messageid=" + m[1] : ""
+        }
+        var p = appCalls.callPeerId
+        return p.indexOf("8:orgid:") === 0 ? appChats.oneOnOneChatId(p.slice(8)) : ""
+    }
+    /// A channel meeting's team (its thread), for its apps: known from the
+    /// meeting's channel even when its post isn't (a channel Meet now), so
+    /// Manage apps still opens the team's Apps.
+    readonly property var appsTeamEntry: {
+        var channel = appsThread.indexOf(";messageid=") >= 0 ? appsThread.split(";")[0]
+            : meeting && appCalls.callThreadId.endsWith("@thread.tacv2") ? appCalls.callThreadId : ""
+        if (!channel) return null
+        var teams = appChats.teamsJson ? JSON.parse(appChats.teamsJson) : []
+        return teams.find(t => (t.channels || []).some(c => c.id === channel)) || null
+    }
+    readonly property string appsTeam: appsTeamEntry ? (appsTeamEntry.thread_id || "") : ""
+    /// The app tabs afresh for this call's conversation (none from an
+    /// earlier call, a breakout room or the meeting before it moved).
+    function loadAppTabs() {
+        meetingAppTabs = []; pendingAppTabId = ""; pendingAppAdd = ""; pendingStaticPanel = null
+        if (side === "app") side = ""
+        meetingAppTab = null
+        if (live && appsThread) appHost.meetingTabsLoad(appsThread)
+    }
+    onAppsThreadChanged: loadAppTabs()
+    Connections {
+        target: win.appHost
+        function onMeetingTabsJsonChanged() {
+            var s = win.appHost.meetingTabsJson ? JSON.parse(win.appHost.meetingTabsJson) : null
+            if (!s || s.loading || !win.live || !win.appsThread || s.channel !== win.appsThread) return
+            // (Only an app with a meeting side panel: a chat-only app's tab
+            // isn't one of the meeting's apps.)
+            win.meetingAppTabs = (s.tabs || []).filter(t => t.kind === "Extension" && !!t.content_template && !!t.meeting_side_panel)
+            // An app just added: its side panel, once its tab is saved
+            // (an earlier load, from before the tab was saved, lacks it).
+            var added = win.pendingAppTabId ? (s.tabs || []).find(x => x.id === win.pendingAppTabId) : null
+            if (!added) return
+            win.pendingAppTabId = ""; win.pendingAppAdd = ""
+            win.openMeetingApp(added)
+        }
+    }
+    /// The meeting app whose side panel is open (side "app"): its tab.
+    property var meetingAppTab: null
+    /// An app being added from the Apps pane: its side panel opens once its
+    /// tab is saved.
+    property string pendingAppAdd: ""
+    function openMeetingApp(tab) { meetingAppTab = tab; side = "app" }
+    /// A static side panel app's panel, as a tab (its own: no tab is
+    /// pinned for it).
+    function staticPanelTab(app, panel) {
+        return { id: "static:" + app.id, name: app.name, app_id: app.id, entity_id: panel.entity || "",
+                 content_template: panel.url, icon: app.icon || "", kind: "Extension" }
+    }
+    /// A static side panel app being added from the Apps pane, {tab,
+    /// conversation}: its panel opens once it's added to this meeting's
+    /// conversation (the chat, or a channel meeting's channel, as its
+    /// details add it); forgotten when its details close without adding.
+    property var pendingStaticPanel: null
+    function holdStaticPanel(tab) {
+        pendingStaticPanel = tab ? { tab: tab, conversation: appsThread.split(";messageid=")[0] } : null
+    }
+    Connections {
+        target: win.appHost
+        function onAppAddedJsonChanged() {
+            var p = win.pendingStaticPanel
+            var a = win.appHost.appAddedJson ? JSON.parse(win.appHost.appAddedJson) : null
+            if (!p || !a || a.app !== p.tab.app_id || a.conversation !== p.conversation || a.busy) return
+            win.pendingStaticPanel = null
+            if (a.ok) win.openMeetingApp(p.tab)
+        }
+    }
+    /// The app details the Apps pane opened have closed: a static panel
+    /// waiting on them is dropped (after this event: an Add that closes
+    /// them is seen first).
+    function appDetailsClosed() { Qt.callLater(() => { win.pendingStaticPanel = null }) }
+    /// A channel meeting's id for its apps' context, as Teams builds it
+    /// (Teams 26304's app host: btoa(`0#${chatId.split(";")[0]}#${
+    /// channelMeetingMessageId}`); a chat's is "0#<chat>#0"): base64 of
+    /// "0#<channel>#<post>", or "" when `thread` isn't a channel post's.
+    function channelMeetingId(thread) {
+        var i = thread.indexOf(";messageid=")
+        return i > 0 ? Qt.btoa("0#" + thread.slice(0, i) + "#" + thread.slice(i + ";messageid=".length)) : ""
+    }
+    /// A meeting app's bar button: open its side panel, or close it.
+    function toggleMeetingApp(tab) {
+        if (side === "app" && meetingAppTab && meetingAppTab.id === tab.id) side = ""
+        else openMeetingApp(tab)
+    }
+    /// A PlatformTabSection button for `it` (its modelData a tab): set from
+    /// here (the bar's components can't see the window).
+    /// The bar's Apps button (MeetingAppsAddButton): checked while the
+    /// Apps pane shows.
+    function setUpAppsButton(b: CallBarButton) {
+        b.checked = Qt.binding(() => win.side === "apps")
+        b.tip = Qt.binding(() => win.side === "apps" ? qsTr("Close apps") : qsTr("Find apps and more"))
+        b.clicked.connect(() => win.runControl("MeetingAppsAddButton"))
+    }
+    function setUpAppTabs(r: Repeater) {
+        r.itemAdded.connect((i, it) => win.bindAppTab(it as CallBarButton, win.meetingAppTabs[i]))
+        r.model = Qt.binding(() => win.meetingAppTabs)
+    }
+    function bindAppTab(b: CallBarButton, tab) {
+        b.iconSource = Qt.binding(() => win.appPicture(tab.icon || ""))
+        b.label = tab.name
+        b.tip = tab.name
+        b.maxWidth = Qt.binding(() => win.ubarButton - 8)
+        b.checked = Qt.binding(() => win.side === "app" && !!win.meetingAppTab && win.meetingAppTab.id === tab.id)
+        b.clicked.connect(() => win.toggleMeetingApp(tab))
+    }
+
     /// Leave, asking first as Teams' hang-up speed bump does (ECS
     /// enableHangupSpeedbumpMode "Always"): always while you're sharing
     /// ("SharingOnly", seen on winpc leaving a Cast), otherwise when
     /// Settings ▸ General says to (meetings).
+    /// Teams' Leave announcements: "Leaving..." as you leave, then "You
+    /// have left the call" once the call is over.
+    property bool leaving: false
+    // (leftByMe: you hung up, for the short-call prompt below)
+    onLeave: { leaving = true; leftByMe = true; contentItem.Accessible.announce(qsTr("Leaving...")) }
+    function announceLeft() {
+        if (!leaving) return
+        leaving = false
+        contentItem.Accessible.announce(qsTr("You have left the call"))
+    }
     function leaveAsked() {
         leaveConfirm.whileSharing = win.sharing
         if (win.sharing || (win.meeting && settingsBackend.setting("leaveConfirmation") === "true")) leaveConfirm.open()
@@ -1110,6 +1410,15 @@ Window {
     /// The main meeting on hold while you (its organizer) are in a room:
     /// {title, url, since}, or null.
     readonly property var heldMeeting: callBackend.callHeldMeetingJson ? JSON.parse(callBackend.callHeldMeetingJson) : null
+    /// Another call of yours on hold for this one (call waiting): {name,
+    /// peerId}; Merge Calls brings its person in (TASK-0631).
+    readonly property var heldCall: callBackend.callHeldCallJson ? JSON.parse(callBackend.callHeldCallJson) : null
+    // Every call held for a waiting one, the newest first (up to three:
+    // the held-call bar and Merge Calls' "Choose a call to merge").
+    readonly property var heldCalls: callBackend.callHeldCallsJson ? JSON.parse(callBackend.callHeldCallsJson) : []
+    // The call Merge Calls merges ("Choose a call to merge" picks it; the
+    // newest held call to begin with).
+    property string mergeChoice: ""
     /// Leave room (`resume`: back to the held main meeting) or Leave meeting.
     signal leaveRoom(bool resume)
     property bool canReturnToMain: false
@@ -1342,7 +1651,11 @@ Window {
     property int seconds: 0
     property real heldAt: 0
     property int heldSeconds: 0
-    onHeldChanged: { heldAt = Date.now(); heldSeconds = 0 }
+    onHeldChanged: {
+        heldAt = Date.now(); heldSeconds = 0
+        // Teams' announcements (aria_announce_call_on_hold / _resumed).
+        if (live) contentItem.Accessible.announce(held ? qsTr("You've put the call on hold", "calling:kavpndb2k") : qsTr("Call resumed", "calling:k3klwx74o"))
+    }
     Timer {
         interval: 1000; repeat: true
         running: win.visible && win.held
@@ -1360,14 +1673,18 @@ Window {
         // retrieved park) keeps the running clock too, since the window
         // never closed.
         if (state === "connected") {
+            // A dropped call's retry screen goes when a held call comes
+            // back in its place (call waiting).
+            if (retryReason === "networkReconnect" || retryReason === "networkReconnectMeeting") retryReason = ""
             // Teams' voicemail greeting call opens with its dial pad (the
             // voicemail's menu is driven by keys; winpc 2026-11-17).
             if (voicemail) Qt.callLater(() => { if (win.voicemail && win.live && !dialPad.visible && win.controlEnabled("DialpadButton")) win.runControl("DialpadButton") })
-            if (connectedAt === 0 || !win.callContinues) connectedAt = nextConnectedAt || Date.now()
+            if (connectedAt === 0 || !win.callContinues) connectedAt = nextConnectedAt || meetingStartedAt || Date.now()
             nextConnectedAt = 0; seconds = Math.floor((Date.now() - connectedAt) / 1000)
         }
         else consulting = null
-        if (state === "ended" || state === "") { connectedAt = 0; landingShown = false; castJoin = false }
+        if (state === "ended" || state === "") { connectedAt = 0; landingShown = false; castJoin = false; announceLeft() }
+        if (state === "calling" || state === "connecting") leaving = false
         // The window closes: the next call opens without a side pane (Teams
         // opens a new call window), so the chat pane never shows the last
         // meeting's chat.
@@ -1375,13 +1692,30 @@ Window {
         // A new call: lobby notifications are on again.
         if (state === "calling") lobbyToast.resetForCall()
         if (state === "calling" || state === "connecting") { transcriptRan = false; openTranscriptWhenStarted = false }
+        // The speaker's mute is the call's (Teams' toggleMuteSpeaker): a
+        // call that ends muted gives the volume back. The volume itself
+        // (as last set, loaded at start; Teams' starts at 50) carries into
+        // the next call with any pre-join change.
+        if (state === "" && speakerMuted) { calls.setSpeakerVolume(speakerVolumeBefore > 0 ? speakerVolumeBefore : 50); speakerMuted = false }
+        if (state === "calling" || state === "connecting") {
+            const v = calls.speakerVolume()
+            speakerMuted = v === 0
+            if (v > 0) speakerVolumeBefore = v
+        }
     }
 
-    function clock(s) {
-        const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, sec = s % 60
-        const two = n => (n < 10 ? "0" : "") + n
-        return (h > 0 ? h + ":" + two(m) : two(m)) + ":" + two(sec)
+    /// Teams' call timer (CallDurationIndicator): MM:SS, then HH:MM:SS
+    /// once there are hours, every field two digits.
+    function clock(s) { return CallBar.clock(s) }
+    /// When the meeting started (its conversationStartTime): Teams' timer
+    /// counts from it (callStartTimestamp), so joining a running meeting
+    /// shows how long it has run; 0 when unknown (a 1:1 call counts from
+    /// its connection, Teams' callStartedAt).
+    readonly property double meetingStartedAt: {
+        const t = meeting && liveEvent.conversationStartTime ? Date.parse(liveEvent.conversationStartTime) : NaN
+        return isNaN(t) ? 0 : Math.min(t, Date.now())
     }
+    onMeetingStartedAtChanged: if (meetingStartedAt > 0 && live && !callContinues) { connectedAt = meetingStartedAt; seconds = Math.floor((Date.now() - connectedAt) / 1000) }
 
     // The bar, from Teams' layout config (see the middle slot below).
     readonly property bool pstnCall: !meeting && (callBackend.callPeerId || "").indexOf("4:") === 0
@@ -1462,7 +1796,7 @@ Window {
     // without labels (measured with New meeting controls on).
     readonly property bool compactBar: newControls && contentItem.width < 480
     readonly property var ubarFacts: ({
-        p2p: !meeting, pstn: pstnCall, consult: false, scheduled: scheduled, adhoc: adhocMeeting,
+        p2p: !meeting, pstn: pstnCall, consult: false, heldCall: !!heldCall, scheduled: scheduled, adhoc: adhocMeeting,
         organizer: organizer, onHold: held, canPopOut: (presenting || contentShown) && !contentPoppedOut,
         // A town hall or webinar shows React only where the meeting allows reactions.
         reactions: !isEvent || !!liveEvent.reactions,
@@ -1471,14 +1805,115 @@ Window {
         canTakeControl: (presenting || (!meeting && shareShown)) && !!controlState.capable,
         callMe: !!phone.available && !!phone.dialIn && !!phone.dial, facilitator: copilotAllowed,
         townHall: !!liveEvent.townHall, webinar: !!liveEvent.webinar, attendee: myRole === "attendee" || streaming, streaming: streaming,
-        greenRoom: !!liveEvent.staging && myRole !== "attendee" && !streaming && live && liveEvent.eventPhase === "prelive",
+        // Teams' zo(): the green room (presenters) and the staging room
+        // (attendees) while the event isn't live, prelive or ended.
+        greenRoom: !!liveEvent.staging && myRole !== "attendee" && !streaming && live && liveEvent.eventPhase !== "active",
+        stagingRoom: !!liveEvent.staging && myRole === "attendee" && !streaming && live && liveEvent.eventPhase !== "active",
         eventPhase: liveEvent.eventPhase || "", qna: !!liveEvent.qna && scheduled,
         e2ee: e2ee, canPark: canPark, voicemail: voicemail, attendantTest: attendantTest,
         whiteboardSharing: !!contentState.mine && !!contentState.mine.content && ["whiteboard", "extensible_app"].indexOf(contentState.mine.content.type) >= 0,
         pptSharing: pptPresenting,
         pptViewing: pptViewed && myRole !== "attendee",
-        personal: backend.personalAccount
+        appTabs: meetingAppTabs.length,
+        personal: backend.personalAccount,
+        // Teams' forceDisabledReason states: the call over (OST keeps the
+        // lobby on the pre-join). Not the other side's hold: held by OST
+        // Test 1, Teams desktop kept every control usable (testpc2,
+        // 2026-12-09; its call stays Connected, not RemoteHold).
+        remoteHold: false, disconnected: state === "ended", lobby: false,
+        // Rooms: a breakout rooms manager (a presenter Teams lists in
+        // breakoutRoomManagers), or one the organizer made an attendee.
+        breakoutManager: myRole === "presenter" && breakoutManagers.indexOf(selfId) >= 0,
+        demotedManager: myRole === "attendee" && breakoutManagers.indexOf(selfId) >= 0,
+        breakoutRoomsBlocked: !!liveEvent.breakoutRoomsBlocked,
+        // Teams' SelfAssigningParticipant: open rooms in the call's
+        // allBreakoutRooms (openBreakoutRoomsCount), which a participant
+        // gets when they may pick their own.
+        selfSelect: !organizer && !!calls.callBreakoutAllJson && breakoutRooms.some(r => r.open),
+        // The meeting policy's IP audio off (Teams' isAVOverIPBlocked).
+        avOverIpBlocked: !!callingPolicy.avOverIpBlocked,
+        // Mic and Camera's disabled reasons (ubar MicReason, CameraReason).
+        muted: muted, cameraOn: cameraOn || cameraPending,
+        micRestricted: micRestricted, videoRestricted: videoRestricted,
+        noMic: micDeviceCount === 0, noAudioDevices: micDeviceCount === 0 && speakerDeviceCount === 0, noCamera: !canVideo || cameraDeviceCount === 0 && !(avatarsOffered && effects.avatarCamera), cameraBusy: calls.callCameraBusy,
+        // Video off by the meeting's capability (Teams' isVideoAllowedByPolicy
+        // also reads meetingPolicy.videoAllowed: wired when TASK-0642's
+        // meetingPolicy lands).
+        ipVideoBlocked: !!callingPolicy.ipVideoBlocked,
+        meetingVideoBlocked: !!liveEvent.ipVideoBlocked
     })
+    /// Microphones and cameras connected (read as the bar appears and
+    /// whenever a device menu closes; -1 before).
+    property int micDeviceCount: -1
+    property int speakerDeviceCount: -1
+    property int cameraDeviceCount: -1
+    function readDeviceCounts() {
+        try {
+            const d = JSON.parse(calls.audioDevices())
+            micDeviceCount = d.micNamed ? Math.max(1, (d.inputs || []).length) : (d.inputs || []).length
+            speakerDeviceCount = (d.outputs || []).length
+        } catch (e) { micDeviceCount = -1; speakerDeviceCount = -1 }
+        // (-1, unknown, until the Camera portal was granted: counting
+        // mustn't ask for camera access in an audio call.)
+        cameraDeviceCount = calls.cameraCountQuietly()
+    }
+    onBarMountedChanged: if (barMounted) readDeviceCounts()
+    // A mic or camera plugged in (or out) mid-call changes the disabled
+    // reasons: counted again every 5 s while the bar shows.
+    Timer {
+        interval: 5000; repeat: true
+        running: win.barMounted && win.visible
+        onTriggered: win.readDeviceCounts()
+    }
+    /// The camera is being turned on (Teams' "Turning on camera…").
+    readonly property bool cameraPending: calls.callCameraPending && !cameraOn && live
+    /// Your voice's level for the Mic glyph while the mic is on (Teams'
+    /// normalizedMicVolumeLevel, read every 100 ms).
+    property int micLevelNow: 0
+    Timer {
+        interval: 100; repeat: true
+        running: win.visible && win.barMounted && win.hasAudio && !win.muted
+        onTriggered: win.micLevelNow = win.calls.micLevel()
+        onRunningChanged: if (!running) win.micLevelNow = 0
+    }
+    // The call bar's own code reaches the settings and core backends
+    // through these (as it does the call backend through calls).
+    readonly property var settingsApi: settingsBackend
+    readonly property var effects: videoEffects
+    /// Avatars can stand in for a camera (VideoFlyout's avatarsOffered).
+    readonly property bool avatarsOffered: !!avatarHost.app.url
+    readonly property var mainApi: backend
+    /// The speaker's volume, put back when it's unmuted (Ctrl+Shift+U).
+    property int speakerVolumeBefore: 50
+    /// Teams' Toggle speaker (Ctrl+Shift+U): the speaker's mute, as the
+    /// Mic ▾ flyout's speaker button.
+    function toggleSpeaker() {
+        const v = calls.speakerVolume()
+        if (v > 0) { speakerVolumeBefore = v; calls.setSpeakerVolume(0) }
+        else calls.setSpeakerVolume(speakerVolumeBefore > 0 ? speakerVolumeBefore : 50)
+        keepSpeakerVolume(calls.speakerVolume())
+    }
+    property bool speakerMuted: false
+    /// Teams remembers the in-call speaker volume: the one muting comes
+    /// back to (a muted speaker keeps the volume it had, for unmuting and
+    /// for the next call).
+    function keepSpeakerVolume(v) {
+        speakerMuted = v === 0
+        if (v <= 0) return
+        speakerVolumeBefore = v
+        settingsApi.setSetting("speakerVolume", String(v))
+    }
+    /// Teams' enableSpeakerMutedIndicationInUbar (off in the live config):
+    /// "Mute mic (speaker is muted)".
+    readonly property bool speakerMutedIndication: mainApi.ecsSetting("calling", "enableSpeakerMutedIndicationInUbar") === "true"
+    /// Who manages breakout rooms besides the organizer (their MRIs).
+    readonly property var breakoutManagers: liveEvent.breakoutManagers || []
+    /// Your calling and meeting policy (Settings' mt.callingPolicy).
+    readonly property var callingPolicy: {
+        let s = {}
+        try { s = JSON.parse(settingsBackend.settingsJson || "{}") } catch (e) {}
+        return (s.mt || {}).callingPolicy || {}
+    }
     /// We present PowerPoint Live.
     readonly property bool pptPresenting: !!contentState.mine && !!contentState.mine.content && contentState.mine.content.type === "ppt"
     /// We view someone's PowerPoint Live (the stage shows it, not ours).
@@ -1701,6 +2136,8 @@ Window {
                                          StagingRoomEndMeetingButton: Math.max(48, Math.ceil(endEventMetrics.advanceWidth) + 1.33) + 8,
                                          // Teams' "Stop sharing" (62 wide) and PowerPoint Live's Layout + Stop sharing.
                                          WhiteboardControlsSection: 70, PptControlsSection: pptViewed ? 60 : 126,
+                                         // One bar button per meeting app tab.
+                                         PlatformTabSection: Math.max(1, meetingAppTabs.length) * ubarButton,
                                          default: ubarButton })
     // The middle slot's room: from 4 past the indicators (shield, timer)
     // to 17 before Leave; the new controls' slot ends 4 before the end
@@ -1709,9 +2146,36 @@ Window {
                                       : timerText.x + timerText.implicitWidth + (compactBar ? 2.7 : 6.67) + 4
     readonly property real ubarRoom: newControls ? leaveGroup.x - 4 - ubarStart : leaveGroup.x - 17 - ubarStart
     readonly property var ubar: JSON.parse(backend.ubarArrange(JSON.stringify(ubarFacts), JSON.stringify(ubarWidths), ubarDivider,
-                                                               ubarRoom - 10) || '{"bar":[],"end":[],"overflowed":[],"more":[],"onHold":[],"movable":[]}')
-    /// Teams disables what isn't marked usable on hold.
-    function holdOk(name) { return !held || ubar.onHold.indexOf(name) >= 0 }
+                                                               ubarRoom - 10) || '{"bar":[],"end":[],"overflowed":[],"more":[],"disabled":{},"movable":[]}')
+    /// Teams' forceDisabledReason for a control ("" when it's usable):
+    /// OnHold, Disconnected, InLobby, StagingRoom or GreenRoom.
+    function forcedReason(name) { return (ubar.disabled || {})[name] || "" }
+    /// Its tooltip (Teams' getItemCalculatedProps): the staging room, the
+    /// green room and the lobby say "Unavailable until the meeting
+    /// starts", a call that's over "Only available when the meeting is
+    /// active" (calling_bar_item_unavailable_after_meeting_ended); on hold
+    /// the control keeps its own.
+    function forcedTip(name) {
+        const r = forcedReason(name)
+        return r === "StagingRoom" || r === "GreenRoom" || r === "InLobby" ? qsTr("Unavailable until the meeting starts")
+             : r === "Disconnected" ? qsTr("Only available when the meeting is active") : ""
+    }
+    function holdOk(name) { return forcedReason(name) === "" }
+    /// A disabled control's tooltip: the Camera's and Mic's own reasons
+    /// first (Teams' disabledReason), then the forced reason's; the camera
+    /// says "Turning on camera…" while it turns.
+    function disabledTipFor(name) {
+        if (name === "VideoButton") {
+            const r = cameraReasonText(ubar.cameraReason || "")
+            if (r) return r
+            if (cameraPending) return qsTr("Turning on camera…")
+        }
+        if (name === "MicrophoneButton") {
+            const r = micReasonText(ubar.micReason || "")
+            if (r) return r
+        }
+        return forcedTip(name)
+    }
     /// Teams' Share button rules (src/calling/share_gate.rs): {disabled,
     /// tip}, the tooltip that says why it's disabled first.
     readonly property var shareGate: JSON.parse(shareHost.shareGate(JSON.stringify({
@@ -1742,11 +2206,11 @@ Window {
     }
     function barComponent(name) {
         return ({
-            PopoutContentButton: cPopout, ResumeButton: cResume, CallTransferButtonV2: cTransfer,
+            PopoutContentButton: cPopout, ResumeButton: cResume, CallTransferButtonV2: cTransfer, MergeCallsButton: cMerge,
             CallConsultativeTransferButtonV2: cConsult, DialpadButton: cDialpad, HoldButton: cHold,
             ChatButton: cChat, RosterButton: cPeople, MeetingCollabButton: cCopilot, RaiseHandsButton: cRaise, ReactionButton: cReact,
             ViewModeButton: cView, OrganizerControlButton: cControls, MeetingDetailsButton: cNotes,
-            StartBreakoutRoomButton: cRooms, MeetingAppsAddButton: cApps, MoreButton: cMore,
+            StartBreakoutRoomButton: cRooms, MeetingAppsAddButton: cApps, MoreButton: cMore, PlatformTabSection: cAppTabs,
             ReturnToBreakoutRoomButton: cJoinRoom, BreakoutRoomReturnToMainButton: cReturnMain,
             StagingRoomStartMeetingButton: cStartEvent, StagingRoomEndMeetingButton: cEndEvent, YammerQnaButton: cQna,
             VideoButton: cCamera, MicrophoneButton: cMic, ShareButton: cShare,
@@ -1760,6 +2224,14 @@ Window {
     }
     // What each control does, from the bar or from More.
     function runControl(name) {
+        // An overflowed meeting app (More's PlatformTabOverflowSection).
+        // (Its side panel already open: closed, as its bar button does.)
+        if (name.indexOf("app:") === 0) {
+            var t = meetingAppTabs.find(x => "app:" + x.id === name)
+            if (t && side === "app" && meetingAppTab && meetingAppTab.id === t.id) side = ""
+            else if (t) openMeetingApp(t)
+            return
+        }
         if (name === "ChatButton") { side = side === "chat" ? "" : "chat"; if (side === "chat") openChat() }
         else if (name === "RosterButton") side = side === "people" ? "" : "people"
         else if (name === "MeetingCollabButton") openCopilot()
@@ -1770,7 +2242,7 @@ Window {
         else if (name === "OrganizerControlButton") { loadControls(); controlsMenu.open() }
         // Notes: the meeting's notes as a Loop page in the side pane.
         else if (name === "MeetingDetailsButton") { side = side === "notes" ? "" : "notes"; if (side === "notes") meetingNotesPane.open() }
-        else if (name === "MeetingAppsAddButton") { appsMenu.parent = barItem(name); appsMenu.open() }
+        else if (name === "MeetingAppsAddButton") side = side === "apps" ? "" : "apps"
         else if (name === "MoreButton") {
             if (newControls) { if (newMore.visible) newMore.close(); else newMore.openAt(barItem(name)) }
             else { moreMenu.parent = barItem(name); moreMenu.open() }
@@ -1798,9 +2270,15 @@ Window {
             else if (controlState.state !== "requested") requestControlDialog.open()
         }
         else if (name === "CallTransferButtonV2" || name === "CallConsultativeTransferButtonV2") {
-            picker.mode = name === "CallTransferButtonV2" ? "transfer" : "consult"
-            picker.parent = barItem(name); picker.open()
+            // (its suggestions are the people of your latest calls)
+            if (!callBackend.callsJson) callBackend.loadCalls()
+            picker.openAs(name === "CallTransferButtonV2" ? "transfer" : "consult")
+            // Teams opens its dialog, then holds the call (toggleHoldCall
+            // context "Transfer"; unified-bar `_onTransferClicked`); closing
+            // the dialog leaves it held, with Resume (TASK-0622).
+            if (!held) toggleHold()
         }
+        else if (name === "MergeCallsButton") { if (heldCall) { mergeChoice = heldCall.callId || ""; mergeDialog.open() } }
         else if (name === "DialpadButton") { if (dialPad.visible) dialPad.close(); else { dialPad.parent = barItem(name); dialPad.open() } }
         else if (name === "HoldButton" || name === "ResumeButton") toggleHold()
         else if (name === "CallParkButton") parkCall()
@@ -1831,16 +2309,22 @@ Window {
         else if (name === "YammerQnaButton") side = side === "qna" ? "" : "qna"
     }
     function controlEnabled(name) {
+        // While a transfer is out, the bar waits (Teams' Transferring
+        // state: its controls disabled; Leave stays).
+        if (transferState === "transferring") return false
         if (!holdOk(name)) return false
         if (["RaiseHandsButton", "ReactionButton", "CallTransferButtonV2", "CallConsultativeTransferButtonV2"].indexOf(name) >= 0) return live
         if (name === "OrganizerControlButton") return optionsUrl.length > 0
         if (name === "MeetingDetailsButton") return chatUrl.length > 0
-        if (name === "StartBreakoutRoomButton") return live
+        // A demoted manager sees Rooms disabled (Teams' "demoted manager").
+        if (name === "StartBreakoutRoomButton") return live && !ubarFacts.demotedManager
         if (name === "VideoButton") return canVideo
         // (Without audio it stays usable: it turns audio on, as Teams'.)
         if (name === "MicrophoneButton") return true
         if (name === "ShareButton") return (canShare || sharing) && !shareGate.disabled
-        if (name === "DialpadButton") return live && canDtmf
+        // Teams' dial pad is always usable (showDtmfKeypad; its keys send
+        // DTMF where the call can carry it).
+        if (name === "DialpadButton") return live
         if (name === "HoldButton") return live && hasAudio
         if (name === "RealTimeTextButton") return !rttOn
         // Waiting for approval; or the sharer's company turned it off.
@@ -1912,6 +2396,7 @@ Window {
         if (n === "MeetingHelpButton") return { label: qsTr("Help"), icon: "question-circle-20" }
         if (n === "ReportMeetingButton") return { label: qsTr("Report a concern"), icon: "shield-error-20" }
         if (n === "CallParkButton") return { label: qsTr("Park Call"), icon: "call-park-20" }
+        if (n === "MergeCallsButton") return { label: qsTr("Merge Calls", "calling:kdbnmd3pi"), icon: "merge-calls" }
         if (n === "MeetingFacilitatorTimerButton") return timerCanView
             ? { label: qsTr("Timer"), icon: "timer-20", endCheck: timerVisible } : null
         if (n === "MuteNotificationsButton") return notificationsMuted
@@ -1938,17 +2423,24 @@ Window {
                                          .filter(sec => sec.length > 0)
         const out = []
         secs.forEach((sec, i) => {
-            sec.forEach(i2 => out.push(Object.assign({ name: i2.name }, moreLabel(i2.name))))
+            sec.forEach(i2 => out.push(forcedRow(Object.assign({ name: i2.name }, moreLabel(i2.name)))))
             if (i < secs.length - 1 && sec.length > 1) out.push({ separator: true })
         })
         return out
     }
+    /// A menu row disabled where Teams forces its control off (on hold,
+    /// in the staging room…).
+    function forcedRow(row) { if (row.name && !holdOk(row.name)) row.enabled = false; return row }
     /// More's rows: what overflowed, a divider, then More's own sections
     /// (a section of one merges into the next, as on the bar); a menu
     /// control carries its items as a submenu.
     readonly property var barMoreItems: {
         const out = []
-        for (const n of ubar.overflowed) { const it = overflowItem(n); if (it) out.push(it) }
+        for (var n of ubar.overflowed) {
+            // Teams' PlatformTabOverflowSection: each meeting app, by name.
+            if (n === "PlatformTabSection") { meetingAppTabs.forEach(t => out.push({ name: "app:" + t.id, label: t.name, image: t.icon || "", checked: side === "app" && !!meetingAppTab && meetingAppTab.id === t.id })); continue }
+            var it = overflowItem(n); if (it) out.push(it)
+        }
         const sections = ubar.more.map(sec => sec.items.filter(i => !!moreLabel(i.name) && (!i.sections || submenuOf(i).length > 0)))
                                   .filter(sec => sec.length > 0)
         if (out.length > 0 && sections.length > 0) out.push({ separator: true })
@@ -1959,7 +2451,7 @@ Window {
                 // Facilitator: the label part turns it on / off, the
                 // chevron part holds Enable voice (a split row).
                 if (it.name === "FacilitatorButton") { row.submenu = facilitatorItems; row.split = true; row.splitLabel = qsTr("More options for %1").arg(row.label); row.enabled = organizer }
-                out.push(row)
+                out.push(forcedRow(row))
             })
             if (i < sections.length - 1 && sec.length > 1) out.push({ separator: true })
         })
@@ -1981,6 +2473,28 @@ Window {
     property bool captionsOn: false
     property var captions: []
     property string captionsLanguage: "en-us"
+    /// The speech service's spoken-language check (callBackend
+    /// callLanguageMismatch: {detected, current, locale, locales, speaker,
+    /// initiator, at}, or ""; locale is the one Teams offers, locales the
+    /// detected language's (the meeting's language becoming one of them
+    /// ends the prompt), initiator whether we started the transcript).
+    readonly property string languageMismatch: win.calls.callLanguageMismatch
+    property string mismatchDismissed: ""
+    // Teams' MismatchedSpokenLanguage alert (527114, V3 live): while the
+    // meeting's transcript or Copilot runs, to whoever started the transcript or the
+    // meeting's organizer, when the language heard is one you read and not
+    // the meeting's (transcript::mismatch_locale); "Yes, change it" sets
+    // it for everyone, "Manage settings" opens the caption settings
+    // (TASK-0646).
+    readonly property var mismatch: { try { return languageMismatch ? JSON.parse(languageMismatch) : null } catch (e) { return null } }
+    readonly property string mismatchLocale: mismatch ? String(mismatch.locale || "") : ""
+    readonly property bool mismatchShown: !!mismatch && mismatchLocale !== "" && copilotOrTranscript
+        && (mismatch.initiator === true || myRole === "organizer")
+        && mismatchDismissed !== languageMismatch
+    // Teams takes the prompt down once the meeting's language is one of the
+    // heard language's locales: changed here after the check came (the
+    // service's next check clears it for a change made elsewhere).
+    onCaptionsLanguageChanged: if (mismatch && (mismatch.locales || []).indexOf(String(captionsLanguage).toLowerCase()) >= 0) mismatchDismissed = languageMismatch
     /// Teams' calling accessibility settings ({startCaptionsAutomatically,
     /// profanityFilterEnabled, …}).
     property var accessibility: ({})
@@ -2407,6 +2921,19 @@ Window {
     flags: Qt.Window | (pinned ? Qt.WindowStaysOnTopHint : 0)
     readonly property Item titleRowForTest: titleRow
     readonly property Item barForTest: bar
+    /// The bar as the call-bar harness reads it (TASK-0600/0602/0619).
+    function barDumpForTest() {
+        const b = n => { var i = barItems[n]; return i && ubar.bar.concat(ubar.end).indexOf(n) >= 0 ? { enabled: i.usable !== undefined ? i.usable : i.enabled, icon: i.icon, tip: i.shownTip, levelIcon: !!i.levelIcon, level: i.level } : null }
+        return {
+            state: state, mounted: barMounted, visible: middleSlot.visible, bar: ubar.bar, end: ubar.end,
+            disabled: ubar.disabled, micReason: ubar.micReason || "", cameraReason: ubar.cameraReason || "",
+            mic: b("MicrophoneButton"), camera: b("VideoButton"), rooms: b("StartBreakoutRoomButton"),
+            leave: { enabled: leaveButton.enabled, items: leaveItems.map(i => i.t) },
+            timer: { text: timerText.text, aria: timerText.Accessible.name, visible: timerText.visible },
+            roles: { indicators: indicatorSlot.Accessible.role, middle: middleSlot.Accessible.role, end: leaveGroup.Accessible.role },
+            devices: { mics: micDeviceCount, cameras: cameraDeviceCount }, speakerMuted: speakerMuted
+        }
+    }
     ChildWindowTitleBar {
         id: titleRow
         visible: win.visibility !== Window.FullScreen
@@ -2416,6 +2943,20 @@ Window {
         onTogglePin: win.pinned = !win.pinned
     }
 
+    /// Teams' layout-shift click protection (ubarLayoutShiftProtection,
+    /// live {enabled: true, onClickSuppressTimeMs: 2000}): while the
+    /// pointer is over the bar, a resize, a control coming or going, or one
+    /// overflowing marks it for 2000 ms, and a click on it then is
+    /// swallowed, so you don't hit a control that just moved under you.
+    property double barShiftAt: 0
+    readonly property string barSignature: ubar.bar.join(",") + "|" + ubar.end.join(",") + "|" + ubar.overflowed.join(",")
+    function markBarShift() { if (barPointer.hovered) barShiftAt = Date.now() }
+    onBarSignatureChanged: markBarShift()
+    function barClickSuppressed() { return CallBar.clickSuppressed(barPointer.hovered, barShiftAt, Date.now()) }
+    /// Teams mounts the bar only while the call is connected, held or
+    /// staged, or (a 1:1 call) while it rings and connects (`pq`); a
+    /// meeting that's still connecting, and a call that's over, have none.
+    readonly property bool barMounted: state === "connected" || (!meeting && (state === "calling" || state === "connecting"))
     // Meeting bar
     Rectangle {
         id: bar
@@ -2425,217 +2966,235 @@ Window {
         // The new controls' bar is Teams' NeutralBackground1 (#292929 in
         // dark, measured), a step up from the stage's surface.
         color: win.barFill
-        // Teams' encryption indicator (E2EEncryptionIndicator, id
-        // e2ee-status; measured on winpc 2026-11-17 in a 1:1 call and in
-        // meetings): a 30 x 32 button at x 8 with the 20 px Shield (Shield
-        // Lock when the call is end-to-end encrypted), then the duration in
-        // 14 px #424242 with 6.7 px of padding. Its tooltip is "Encryption
-        // status"; a click opens the encryption card under it.
+        HoverHandler { id: barPointer }
+        onWidthChanged: win.markBarShift()
+        // Teams' indicators slot (toolbar "Calling indicators" when it
+        // holds more than one, else a group; UIA on testpc1, 2026-12-09).
         Item {
-            id: encryptionIndicator
-            // A town hall's stream has only its state pill (Teams'
-            // streamingClient layout).
-            visible: !win.streaming
-            // Compact: a 22 px indicator with its 14 px glyph.
-            x: win.compactBar ? 7 : 8; y: win.compactBar ? 8.7 : 14
-            width: win.compactBar ? 22 : 30; height: win.compactBar ? 22 : 32
-            FluentIcon {
-                anchors.centerIn: parent
-                name: win.e2ee ? "shield-keyhole-20" : "call-shield"; size: win.compactBar ? 14 : 20
-                color: encHover.hovered || encryptionCard.visible ? theme.brandForeground1 : theme.textStrong
-            }
-            HoverHandler { id: encHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: encryptionCard.visible ? encryptionCard.close() : encryptionCard.open() }
-            IndicatorTip { target: encryptionIndicator; text: qsTr("Encryption status"); shown: encHover.hovered && !encryptionCard.visible }
-            Accessible.role: Accessible.Button
-            Accessible.name: qsTr("Encryption status")
-            Accessible.onPressAction: encryptionCard.open()
-        }
-        // The AI indicator (measured in Teams, 2026-11-08): a 37.33 x 32
-        // button at x 38 with a 28 x 20 pill (padding 0 4) holding the
-        // 20 px sparkle — off: Sparkle Off on the surface in #242424 (brand
-        // on hover); on: the filled sparkle in white on the brand pill
-        // (BrandBackgroundHover on hover); disabled without AI. It opens
-        // the "Meeting AI" menu 13.33 below it.
-        // The recording indicator: a 30 x 32 slot after the shield with
-        // its 20 px glyph 5 in — the transcript glyph while only the
-        // transcript runs, else the recording ring (#424242) round a red
-        // (#D13438) dot of radius 4.6.
-        Item {
-            id: recordingIndicator
-            visible: win.meeting && win.recordingState !== "" && !win.streaming
-            x: 38; y: 14; width: 30; height: 32
-            FluentIcon {
-                x: 5; y: 6
-                name: win.recordingState === "Transcribing" ? "call-transcript-20" : "call-recording-ring"; size: 20
-                color: theme.textStrong
-                Rectangle {
-                    visible: win.recordingState !== "Transcribing"
-                    x: 5.4; y: 5.4; width: 9.2; height: 9.2; radius: 4.6
-                    color: theme.redForeground3
-                }
-            }
-            HoverHandler { id: recHover }
-            IndicatorTip { target: recordingIndicator; text: win.recordingTip; shown: recHover.hovered }
-            Accessible.role: Accessible.Graphic
-            Accessible.name: win.recordingTip
-        }
-        Item {
-            id: aiIndicator
-            visible: win.meeting && win.aiIndicator && !win.streaming
-            x: win.compactBar ? (recordingIndicator.visible ? 52 : 30) : recordingIndicator.visible ? 68 : 38
-            y: win.compactBar ? 8.7 : 14; width: win.compactBar ? 24.9 : 37.33; height: win.compactBar ? 22 : 32
-            readonly property bool active: win.aiOn && win.aiAvailable
-            readonly property string tip: !win.aiAvailable ? qsTr("AI isn't available in this meeting")
-                : active ? qsTr("AI is on in the meeting") : qsTr("AI is turned off and doesn't have access to the meeting")
-            Rectangle {
-                id: hcFill1
-                x: win.compactBar ? 2.7 : 4.67; y: win.compactBar ? 4 : 6
-                width: win.compactBar ? 19.6 : 28; height: win.compactBar ? 14 : 20; radius: height / 2
-                color: aiIndicator.active ? (aiHover.hovered ? theme.brandHover : theme.brandFill) : win.barFill
+            id: indicatorSlot
+            anchors.fill: parent
+            readonly property int shown: [encryptionIndicator, recordingIndicator, aiIndicator, interpIndicator, liveIndicator, timerText].filter(i => i.visible).length
+            Accessible.role: shown > 1 ? Accessible.ToolBar : Accessible.Grouping
+            Accessible.name: qsTr("Calling indicators")
+            // Teams' encryption indicator (E2EEncryptionIndicator, id
+            // e2ee-status; measured on winpc 2026-11-17 in a 1:1 call and in
+            // meetings): a 30 x 32 button at x 8 with the 20 px Shield (Shield
+            // Lock when the call is end-to-end encrypted), then the duration in
+            // 14 px #424242 with 6.7 px of padding. Its tooltip is "Encryption
+            // status"; a click opens the encryption card under it.
+            Item {
+                id: encryptionIndicator
+                // A town hall's stream has only its state pill (Teams'
+                // streamingClient layout).
+                visible: !win.streaming && win.barMounted
+                // Compact: a 22 px indicator with its 14 px glyph.
+                x: win.compactBar ? 7 : 8; y: win.compactBar ? 8.7 : 14
+                width: win.compactBar ? 22 : 30; height: win.compactBar ? 22 : 32
                 FluentIcon {
-                    x: win.compactBar ? 2.8 : 4; y: 0
-                    name: aiIndicator.active ? "sparkle-20-filled" : "sparkle-off-20-regular"; size: win.compactBar ? 14 : 20
-                    color: theme.onFill(hcFill1, aiIndicator.active ? theme.textOnBrand
-                        : !win.aiAvailable ? theme.disabled
-                        : aiHover.hovered || aiPopover.visible ? theme.brand : theme.text)
+                    anchors.centerIn: parent
+                    name: win.e2ee ? "shield-keyhole-20" : "call-shield"; size: win.compactBar ? 14 : 20
+                    color: encHover.hovered || encryptionCard.visible ? theme.brandForeground1 : theme.textStrong
+                }
+                HoverHandler { id: encHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: encryptionCard.visible ? encryptionCard.close() : encryptionCard.open() }
+                IndicatorTip { target: encryptionIndicator; text: qsTr("Encryption status"); shown: encHover.hovered && !encryptionCard.visible }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Encryption status")
+                Accessible.onPressAction: encryptionCard.open()
+            }
+            // The AI indicator (measured in Teams, 2026-11-08): a 37.33 x 32
+            // button at x 38 with a 28 x 20 pill (padding 0 4) holding the
+            // 20 px sparkle — off: Sparkle Off on the surface in #242424 (brand
+            // on hover); on: the filled sparkle in white on the brand pill
+            // (BrandBackgroundHover on hover); disabled without AI. It opens
+            // the "Meeting AI" menu 13.33 below it.
+            // The recording indicator: a 30 x 32 slot after the shield with
+            // its 20 px glyph 5 in — the transcript glyph while only the
+            // transcript runs, else the recording ring (#424242) round a red
+            // (#D13438) dot of radius 4.6.
+            Item {
+                id: recordingIndicator
+                visible: win.meeting && win.recordingState !== "" && !win.streaming && win.barMounted
+                x: 38; y: 14; width: 30; height: 32
+                FluentIcon {
+                    x: 5; y: 6
+                    name: win.recordingState === "Transcribing" ? "call-transcript-20" : "call-recording-ring"; size: 20
+                    color: theme.textStrong
+                    Rectangle {
+                        visible: win.recordingState !== "Transcribing"
+                        x: 5.4; y: 5.4; width: 9.2; height: 9.2; radius: 4.6
+                        color: theme.redForeground3
+                    }
+                }
+                HoverHandler { id: recHover }
+                IndicatorTip { target: recordingIndicator; text: win.recordingTip; shown: recHover.hovered }
+                Accessible.role: Accessible.Graphic
+                Accessible.name: win.recordingTip
+            }
+            Item {
+                id: aiIndicator
+                visible: win.meeting && win.aiIndicator && !win.streaming && win.barMounted
+                x: win.compactBar ? (recordingIndicator.visible ? 52 : 30) : recordingIndicator.visible ? 68 : 38
+                y: win.compactBar ? 8.7 : 14; width: win.compactBar ? 24.9 : 37.33; height: win.compactBar ? 22 : 32
+                readonly property bool active: win.aiOn && win.aiAvailable
+                readonly property string tip: !win.aiAvailable ? qsTr("AI isn't available in this meeting")
+                    : active ? qsTr("AI is on in the meeting") : qsTr("AI is turned off and doesn't have access to the meeting")
+                Rectangle {
+                    id: hcFill1
+                    x: win.compactBar ? 2.7 : 4.67; y: win.compactBar ? 4 : 6
+                    width: win.compactBar ? 19.6 : 28; height: win.compactBar ? 14 : 20; radius: height / 2
+                    color: aiIndicator.active ? (aiHover.hovered ? theme.brandHover : theme.brandFill) : win.barFill
+                    FluentIcon {
+                        x: win.compactBar ? 2.8 : 4; y: 0
+                        name: aiIndicator.active ? "sparkle-20-filled" : "sparkle-off-20-regular"; size: win.compactBar ? 14 : 20
+                        color: theme.onFill(hcFill1, aiIndicator.active ? theme.textOnBrand
+                            : !win.aiAvailable ? theme.disabled
+                            : aiHover.hovered || aiPopover.visible ? theme.brand : theme.text)
+                    }
+                }
+                HoverHandler { id: aiHover; cursorShape: win.aiAvailable ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                TapHandler {
+                    enabled: win.aiAvailable
+                    onTapped: aiPopover.visible ? aiPopover.close() : aiPopover.open()
+                }
+                IndicatorTip { target: aiIndicator; text: aiIndicator.tip; shown: aiHover.hovered && !aiPopover.visible }
+                Accessible.role: Accessible.Button
+                Accessible.name: aiIndicator.tip
+                Accessible.onPressAction: if (win.aiAvailable) aiPopover.open()
+            }
+            // Teams' Interpreter indicator (AiInterpretationIndicator, after the
+            // AI one): while Interpreter is on and someone listens in a
+            // language group, or consecutive interpretation is on; its 20 px
+            // sparkle sound wave, the tooltip "AI is interpreting this meeting"
+            // ("Interpreter is paused"); a click opens its card.
+            Item {
+                id: interpIndicator
+                visible: win.meeting && !win.streaming && win.interpreterIndicator && win.barMounted
+                x: (win.compactBar ? 30 : 38) + (recordingIndicator.visible ? (win.compactBar ? 22 : 30) : 0) + (aiIndicator.visible ? (win.compactBar ? 24.9 : 37.33) : 0)
+                y: win.compactBar ? 8.7 : 14; width: win.compactBar ? 22 : 30; height: win.compactBar ? 22 : 32
+                FluentIcon {
+                    anchors.centerIn: parent
+                    name: "sound-wave-circle-sparkle-20"; size: win.compactBar ? 14 : 20
+                    color: interpHover.hovered || interpCard.visible ? theme.brand : theme.textStrong
+                }
+                HoverHandler { id: interpHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: interpCard.visible ? interpCard.close() : interpCard.open() }
+                IndicatorTip { target: interpIndicator; text: win.interpreterTip; shown: interpHover.hovered && !interpCard.visible }
+                Accessible.role: Accessible.Button
+                Accessible.name: win.interpreterTip
+                Popup {
+                    id: interpCard
+                    y: parent.height + 13.33; width: 320; padding: 16
+                    background: FluentSurface { depth: 16; radius: 8; color: theme.surface }
+                    contentItem: Column {
+                        spacing: 12
+                        Text { textFormat: Text.PlainText; text: win.interpreterTip; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                        Text {
+                            width: 288; wrapMode: Text.Wrap
+                            textFormat: Text.PlainText
+                            text: win.interpreterInGroup
+                                ? (win.interpreterOthers === 0 ? qsTr("You are using Interpreter. Your interpretation language is %1.").arg(win.interpreterLanguageName)
+                                                               : qsTr("You and %1 others are using Interpreter. Your interpretation language is %2.").arg(win.interpreterOthers).arg(win.interpreterLanguageName))
+                                : qsTr("%n people are using Interpreter.", "", win.interpreterListeners)
+                            font.family: theme.font; font.pixelSize: 14; color: theme.textStrong
+                        }
+                        Row {
+                            spacing: 8
+                            Rectangle {
+                                width: manageText.implicitWidth + 24; height: 32; radius: 4
+                                color: manageHover.hovered ? theme.menuHover : theme.surface; border.color: theme.stroke; border.width: 0.67
+                                Text { id: manageText; anchors.centerIn: parent; text: qsTr("Manage settings"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                                HoverHandler { id: manageHover; cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: { interpCard.close(); interpreterDialog.show(!win.interpreterInGroup) } }
+                                Accessible.role: Accessible.Button; Accessible.name: manageText.text
+                            }
+                            Rectangle {
+                                visible: win.interpreterInGroup || !!win.interpreter.available
+                                width: offText.implicitWidth + 24; height: 32; radius: 4
+                                color: win.interpreterInGroup ? (offHover.hovered ? theme.menuHover : theme.surface) : (offHover.hovered ? theme.brandHover : theme.brandFill)
+                                border.color: win.interpreterInGroup ? theme.stroke : "transparent"; border.width: 0.67
+                                Text { id: offText; anchors.centerIn: parent; text: win.interpreterInGroup ? qsTr("Turn off for me") : qsTr("Turn on for me"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: win.interpreterInGroup ? theme.text : theme.textOnBrand }
+                                HoverHandler { id: offHover; cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: { interpCard.close(); if (win.interpreterInGroup) callBackend.interpreterAction("offForMe", "{}"); else interpreterDialog.show(true) } }
+                                Accessible.role: Accessible.Button; Accessible.name: offText.text
+                            }
+                        }
+                        Rectangle { width: 288; height: 1; color: theme.divider }
+                        Text { width: 288; wrapMode: Text.Wrap; text: qsTr("AI-generated content may be incorrect."); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                    }
                 }
             }
-            HoverHandler { id: aiHover; cursorShape: win.aiAvailable ? Qt.PointingHandCursor : Qt.ArrowCursor }
-            TapHandler {
-                enabled: win.aiAvailable
-                onTapped: aiPopover.visible ? aiPopover.close() : aiPopover.open()
-            }
-            IndicatorTip { target: aiIndicator; text: aiIndicator.tip; shown: aiHover.hovered && !aiPopover.visible }
-            Accessible.role: Accessible.Button
-            Accessible.name: aiIndicator.tip
-            Accessible.onPressAction: if (win.aiAvailable) aiPopover.open()
-        }
-        // Teams' Interpreter indicator (AiInterpretationIndicator, after the
-        // AI one): while Interpreter is on and someone listens in a
-        // language group, or consecutive interpretation is on; its 20 px
-        // sparkle sound wave, the tooltip "AI is interpreting this meeting"
-        // ("Interpreter is paused"); a click opens its card.
-        Item {
-            id: interpIndicator
-            visible: win.meeting && !win.streaming && win.interpreterIndicator
-            x: (win.compactBar ? 30 : 38) + (recordingIndicator.visible ? (win.compactBar ? 22 : 30) : 0) + (aiIndicator.visible ? (win.compactBar ? 24.9 : 37.33) : 0)
-            y: win.compactBar ? 8.7 : 14; width: win.compactBar ? 22 : 30; height: win.compactBar ? 22 : 32
-            FluentIcon {
-                anchors.centerIn: parent
-                name: "sound-wave-circle-sparkle-20"; size: win.compactBar ? 14 : 20
-                color: interpHover.hovered || interpCard.visible ? theme.brand : theme.textStrong
-            }
-            HoverHandler { id: interpHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: interpCard.visible ? interpCard.close() : interpCard.open() }
-            IndicatorTip { target: interpIndicator; text: win.interpreterTip; shown: interpHover.hovered && !interpCard.visible }
-            Accessible.role: Accessible.Button
-            Accessible.name: win.interpreterTip
-            Popup {
-                id: interpCard
-                y: parent.height + 13.33; width: 320; padding: 16
-                background: FluentSurface { depth: 16; radius: 8; color: theme.surface }
-                contentItem: Column {
-                    spacing: 12
-                    Text { textFormat: Text.PlainText; text: win.interpreterTip; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-                    Text {
-                        width: 288; wrapMode: Text.Wrap
-                        textFormat: Text.PlainText
-                        text: win.interpreterInGroup
-                            ? (win.interpreterOthers === 0 ? qsTr("You are using Interpreter. Your interpretation language is %1.").arg(win.interpreterLanguageName)
-                                                           : qsTr("You and %1 others are using Interpreter. Your interpretation language is %2.").arg(win.interpreterOthers).arg(win.interpreterLanguageName))
-                            : qsTr("%n people are using Interpreter.", "", win.interpreterListeners)
-                        font.family: theme.font; font.pixelSize: 14; color: theme.textStrong
-                    }
-                    Row {
-                        spacing: 8
-                        Rectangle {
-                            width: manageText.implicitWidth + 24; height: 32; radius: 4
-                            color: manageHover.hovered ? theme.menuHover : theme.surface; border.color: theme.stroke; border.width: 0.67
-                            Text { id: manageText; anchors.centerIn: parent; text: qsTr("Manage settings"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-                            HoverHandler { id: manageHover; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: { interpCard.close(); interpreterDialog.show(!win.interpreterInGroup) } }
-                            Accessible.role: Accessible.Button; Accessible.name: manageText.text
-                        }
-                        Rectangle {
-                            visible: win.interpreterInGroup || !!win.interpreter.available
-                            width: offText.implicitWidth + 24; height: 32; radius: 4
-                            color: win.interpreterInGroup ? (offHover.hovered ? theme.menuHover : theme.surface) : (offHover.hovered ? theme.brandHover : theme.brandFill)
-                            border.color: win.interpreterInGroup ? theme.stroke : "transparent"; border.width: 0.67
-                            Text { id: offText; anchors.centerIn: parent; text: win.interpreterInGroup ? qsTr("Turn off for me") : qsTr("Turn on for me"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: win.interpreterInGroup ? theme.text : theme.textOnBrand }
-                            HoverHandler { id: offHover; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: { interpCard.close(); if (win.interpreterInGroup) callBackend.interpreterAction("offForMe", "{}"); else interpreterDialog.show(true) } }
-                            Accessible.role: Accessible.Button; Accessible.name: offText.text
-                        }
-                    }
-                    Rectangle { width: 288; height: 1; color: theme.divider }
-                    Text { width: 288; wrapMode: Text.Wrap; text: qsTr("AI-generated content may be incorrect."); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+            // Teams' event state pill (VirtualEventsLiveIndicator) with a green
+            // room, measured in Teams desktop 2026-11-18: 22 tall, radius 10,
+            // 8 padding, the label 11.67 uppercase; presenters see "Not
+            // started" on #FDE300, "Live" on #D13438 (white) or "Ended" on
+            // #EBEBEB, then a divider, the eye glyph (22) and the attendee
+            // count; attendees (the stream) see "Waiting", "Live", "Ended",
+            // first in the bar.
+            Rectangle {
+                id: liveIndicator
+                readonly property string phase: win.streaming && win.streamState.lobby && (win.liveEvent.eventPhase || "") === "" ? "prelive" : win.liveEvent.eventPhase || ""
+                readonly property bool attendeeView: win.myRole === "attendee" || win.streaming
+                visible: win.barMounted && win.meeting && !win.compactBar && (!!win.liveEvent.staging || win.streaming) && (!attendeeView || phase === "active" || phase === "ended" || !!win.liveEvent.townHall || win.streaming)
+                x: win.streaming ? 14.67 : timerText.x - width - 8
+                anchors.verticalCenter: parent.verticalCenter
+                height: 21.67; radius: 10; width: liveRow.implicitWidth + 16
+                color: theme.highContrast ? theme.pane
+                     : phase === "active" ? "#D13438" : !attendeeView ? "#FDE300" : theme.pick("#EBEBEB", "#333333", "#000000")
+                border.width: theme.highContrast ? 1 : 0; border.color: theme.text
+                readonly property color ink: theme.highContrast ? theme.text : phase === "active" ? "#FFFFFF" : !attendeeView ? "#242424" : theme.pick("#616161", "#D6D6D6", "#FFFFFF")
+                readonly property string label: phase === "active" ? qsTr("Live") : phase === "ended" ? qsTr("Ended") : attendeeView ? qsTr("Waiting") : qsTr("Not started")
+                // As Teams' live tile: the tooltip from its tooltipKey, the
+                // aria-label from its descriptionKey.
+                readonly property string tip: attendeeView
+                    ? (phase === "active" ? qsTr("The event is live.") : phase === "ended" ? qsTr("The event has ended.") : qsTr("Waiting for the event to start."))
+                    : phase === "active" ? (win.liveEvent.townHall ? qsTr("%n attendees watching. Some may watch with a delay", "", win.attendeeCount) : qsTr("%n attendees watching", "", win.attendeeCount))
+                    : phase === "ended" ? qsTr("%n attendees remain", "", win.attendeeCount)
+                    : qsTr("%n attendees waiting", "", win.attendeeCount)
+                readonly property string desc: attendeeView
+                    ? (phase === "active" ? qsTr("Live state.") : phase === "ended" ? qsTr("Ended state.") : qsTr("Pre-live state."))
+                    : phase === "active" ? (win.liveEvent.townHall ? qsTr("Live state. %n attendees watching at a delay", "", win.attendeeCount) : qsTr("Live state. %n attendees", "", win.attendeeCount))
+                    : phase === "ended" ? qsTr("Ended state. %n attendees", "", win.attendeeCount)
+                    : qsTr("Pre-live state. %n people have joined", "", win.attendeeCount)
+                Row {
+                    id: liveRow
+                    x: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 0
+                    Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: liveIndicator.label.toUpperCase(); font.family: theme.font; font.pointSize: 8.75 // 11.67 px
+                           color: liveIndicator.ink }
+                    // Fluent's vertical divider: a 0.67 line, 9 tall, in a 10.67 slot.
+                    Item { visible: !liveIndicator.attendeeView; width: 10.67; height: 22
+                        Rectangle { anchors.centerIn: parent; width: 0.67; height: 9; color: liveIndicator.ink } }
+                    FluentIcon { visible: !liveIndicator.attendeeView; anchors.verticalCenter: parent.verticalCenter; name: "eye-20"; size: 22
+                                 color: liveIndicator.ink }
+                    Text { visible: !liveIndicator.attendeeView; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: win.attendeeCount; font.family: theme.font; font.pointSize: 8.75 // 11.67 px
+                           color: liveIndicator.ink }
                 }
+                HoverHandler { id: liveHover }
+                IndicatorTip { target: liveIndicator; text: liveIndicator.tip; shown: liveHover.hovered }
+                Accessible.role: Accessible.StaticText; Accessible.name: liveIndicator.desc
             }
-        }
-        // Teams' event state pill (VirtualEventsLiveIndicator) with a green
-        // room, measured in Teams desktop 2026-11-18: 22 tall, radius 10,
-        // 8 padding, the label 11.67 uppercase; presenters see "Not
-        // started" on #FDE300, "Live" on #D13438 (white) or "Ended" on
-        // #EBEBEB, then a divider, the eye glyph (22) and the attendee
-        // count; attendees (the stream) see "Waiting", "Live", "Ended",
-        // first in the bar.
-        Rectangle {
-            id: liveIndicator
-            readonly property string phase: win.streaming && win.streamState.lobby && (win.liveEvent.eventPhase || "") === "" ? "prelive" : win.liveEvent.eventPhase || ""
-            readonly property bool attendeeView: win.myRole === "attendee" || win.streaming
-            visible: win.meeting && !win.compactBar && (!!win.liveEvent.staging || win.streaming) && (!attendeeView || phase === "active" || phase === "ended" || !!win.liveEvent.townHall || win.streaming)
-            x: win.streaming ? 14.67 : timerText.x - width - 8
-            anchors.verticalCenter: parent.verticalCenter
-            height: 21.67; radius: 10; width: liveRow.implicitWidth + 16
-            color: theme.highContrast ? theme.pane
-                 : phase === "active" ? "#D13438" : !attendeeView ? "#FDE300" : theme.pick("#EBEBEB", "#333333", "#000000")
-            border.width: theme.highContrast ? 1 : 0; border.color: theme.text
-            readonly property color ink: theme.highContrast ? theme.text : phase === "active" ? "#FFFFFF" : !attendeeView ? "#242424" : theme.pick("#616161", "#D6D6D6", "#FFFFFF")
-            readonly property string label: phase === "active" ? qsTr("Live") : phase === "ended" ? qsTr("Ended") : attendeeView ? qsTr("Waiting") : qsTr("Not started")
-            // As Teams' live tile: the tooltip from its tooltipKey, the
-            // aria-label from its descriptionKey.
-            readonly property string tip: attendeeView
-                ? (phase === "active" ? qsTr("The event is live.") : phase === "ended" ? qsTr("The event has ended.") : qsTr("Waiting for the event to start."))
-                : phase === "active" ? (win.liveEvent.townHall ? qsTr("%n attendees watching. Some may watch with a delay", "", win.attendeeCount) : qsTr("%n attendees watching", "", win.attendeeCount))
-                : phase === "ended" ? qsTr("%n attendees remain", "", win.attendeeCount)
-                : qsTr("%n attendees waiting", "", win.attendeeCount)
-            readonly property string desc: attendeeView
-                ? (phase === "active" ? qsTr("Live state.") : phase === "ended" ? qsTr("Ended state.") : qsTr("Pre-live state."))
-                : phase === "active" ? (win.liveEvent.townHall ? qsTr("Live state. %n attendees watching at a delay", "", win.attendeeCount) : qsTr("Live state. %n attendees", "", win.attendeeCount))
-                : phase === "ended" ? qsTr("Ended state. %n attendees", "", win.attendeeCount)
-                : qsTr("Pre-live state. %n people have joined", "", win.attendeeCount)
-            Row {
-                id: liveRow
-                x: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 0
-                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: liveIndicator.label.toUpperCase(); font.family: theme.font; font.pointSize: 8.75 // 11.67 px
-                       color: liveIndicator.ink }
-                // Fluent's vertical divider: a 0.67 line, 9 tall, in a 10.67 slot.
-                Item { visible: !liveIndicator.attendeeView; width: 10.67; height: 22
-                    Rectangle { anchors.centerIn: parent; width: 0.67; height: 9; color: liveIndicator.ink } }
-                FluentIcon { visible: !liveIndicator.attendeeView; anchors.verticalCenter: parent.verticalCenter; name: "eye-20"; size: 22
-                             color: liveIndicator.ink }
-                Text { visible: !liveIndicator.attendeeView; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: win.attendeeCount; font.family: theme.font; font.pointSize: 8.75 // 11.67 px
-                       color: liveIndicator.ink }
+            Text {
+                id: timerText
+                visible: !win.streaming && win.barMounted
+                // After the shield (and the AI indicator), 6.67 into the
+                // duration's slot.
+                x: win.compactBar ? 30 + (recordingIndicator.visible ? 22 : 0) + (aiIndicator.visible ? 24.9 : 0) + (interpIndicator.visible ? 22 : 0) + 2.7
+                   : 38 + (recordingIndicator.visible ? 30 : 0) + (aiIndicator.visible ? 37.33 : 0) + (interpIndicator.visible ? 30 : 0) + 6.67
+                     + (liveIndicator.visible ? liveIndicator.width + 8 : 0)
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: win.state === "connected" ? win.clock(win.seconds) : "--:--"
+                color: theme.textStrong
+                // Compact: 12 px.
+                font.family: theme.font; font.pixelSize: win.compactBar ? 12 : 14
+                // Teams' tooltip and aria label: "Elapsed time 03:34" (measured
+                // on testpc1, Teams 26304, 2026-12-09).
+                HoverHandler { id: timerHover }
+                // Like the other indicators: 50 below their 32 px slot.
+                IndicatorTip { target: timerText; text: qsTr("Elapsed time %1").arg(timerText.text); shown: timerHover.hovered; y: (win.compactBar ? 8.7 : 14) + 50 - timerText.y }
+                Accessible.role: Accessible.StaticText
+                Accessible.name: qsTr("Elapsed time %1").arg(text)
             }
-            HoverHandler { id: liveHover }
-            IndicatorTip { target: liveIndicator; text: liveIndicator.tip; shown: liveHover.hovered }
-            Accessible.role: Accessible.StaticText; Accessible.name: liveIndicator.desc
-        }
-        Text {
-            id: timerText
-            visible: !win.streaming
-            // After the shield (and the AI indicator), 6.67 into the
-            // duration's slot.
-            x: win.compactBar ? 30 + (recordingIndicator.visible ? 22 : 0) + (aiIndicator.visible ? 24.9 : 0) + (interpIndicator.visible ? 22 : 0) + 2.7
-               : 38 + (recordingIndicator.visible ? 30 : 0) + (aiIndicator.visible ? 37.33 : 0) + (interpIndicator.visible ? 30 : 0) + 6.67
-                 + (liveIndicator.visible ? liveIndicator.width + 8 : 0)
-            anchors.verticalCenter: parent.verticalCenter
-            textFormat: Text.PlainText
-            text: win.state === "connected" ? win.clock(win.seconds) : "--:--"
-            color: theme.textStrong
-            // Compact: 12 px.
-            font.family: theme.font; font.pixelSize: win.compactBar ? 12 : 14
         }
         // The controls, as Teams' layout engine places them
         // (teams_cli::calling::ubar over Teams' layout config): which show,
@@ -2647,6 +3206,12 @@ Window {
         // the end slot, its controls centred in it.
         Row {
             id: middleSlot
+            visible: win.barMounted
+            // Teams' slot: a toolbar when it holds more than one control,
+            // else a group.
+            Accessible.role: win.ubar.bar.filter(n => n !== "|").length > 1 ? Accessible.ToolBar : Accessible.Grouping
+            // Its name in Teams (UIA on testpc1, 2026-12-09).
+            Accessible.name: qsTr("Meeting controls")
             // A town hall's stream centres its few controls in the slot
             // (measured: Q&A, Captions, More around the window's middle).
             x: win.newControls || win.streaming ? win.ubarStart + Math.max(0, (win.ubarRoom - implicitWidth) / 2)
@@ -2662,6 +3227,7 @@ Window {
                     opacity: win.dragState && !win.dragState.cancelled && win.dragState.name === modelData ? 0 : 1
                     onLoaded: if (modelData !== "|") {
                         win.registerBarItem(modelData, item)
+                        if ("control" in item) item.control = modelData
                         // The new controls: right-click to arrange them.
                         if (item.contextMenu) item.contextMenu.connect(p => win.openControlMenu(modelData, item, p))
                     }
@@ -2696,6 +3262,8 @@ Window {
         // Leave: 13 px in from the middle group's end, 14 from the window edge.
         Row {
             id: leaveGroup
+            visible: win.barMounted
+            Accessible.role: win.newControls && win.ubar.end.length > 1 ? Accessible.ToolBar : Accessible.Grouping
             anchors { right: parent.right; rightMargin: 14; top: parent.top }
             // The new controls keep Resume, Join room and Return in the end
             // slot, before Leave.
@@ -2704,10 +3272,10 @@ Window {
                 Loader {
                     required property string modelData
                     sourceComponent: win.barComponent(modelData)
-                    onLoaded: win.registerBarItem(modelData, item)
+                    onLoaded: { win.registerBarItem(modelData, item); if ("control" in item) item.control = modelData }
                 }
             }
-            BarButton {
+            CallBarButton {
                 id: leaveButton
                 // In a room joined over the held main meeting: Teams' "Leave
                 // room" with its exit arrow, and Leave meeting in its menu.
@@ -2716,8 +3284,9 @@ Window {
                 iconColor: win.newControls ? theme.nmcLeave : theme.hc("#B10E1C", "#FFFFFF")
                 danger: true
                 tip: win.heldMeeting ? qsTr("Leave room") : qsTr("Leave"); shortcut: "Ctrl+Shift+H"
-                // Teams splits Leave only when its menu has more than Leave.
-                split: win.meeting && win.leaveItems.length > 1 && !win.streaming
+                // Teams splits Leave whenever its menu has something (a 1:1
+                // call too, for Leave on all my devices).
+                split: win.leaveItems.length > 0 && !win.streaming
                 chevronLabel: qsTr("More options")
                 chevronChecked: leaveMenu.visible
                 onClicked: win.heldMeeting ? win.leaveRoom(true) : win.leaveAsked()
@@ -2781,7 +3350,7 @@ Window {
 
     // Where the stage's notices start: under the bar, or the meeting
     // timer when it shows.
-    readonly property real belowBar: bar.y + bar.height + (timerStrip.visible ? timerStrip.height : 0)
+    readonly property real belowBar: bar.y + bar.height + (timerStrip.visible ? timerStrip.height : 0) + (heldCallsBar.visible ? heldCallsBar.height : 0)
 
     // More ▸ Timer: Teams' meeting timer strip under the bar (its
     // visibility rules: timer/spec.md §5). Teams shows it where everyone
@@ -2905,6 +3474,65 @@ Window {
         }
         onAnnounce: text => win.contentItem.Accessible.announce(text)
         onTimeUp: win.timerChime()
+    }
+
+    // The held-call bar (TASK-0631): each call held for a waiting one,
+    // the newest first, "On hold" with its time and Resume (Teams desktop
+    // gives each held call a window of its own: "On hold 00:12" with
+    // Resume; up to three held calls). Resume puts this call on hold.
+    Column {
+        id: heldCallsBar
+        visible: win.heldCalls.length > 0 && win.state === "connected"
+        y: bar.y + bar.height + (timerStrip.visible ? timerStrip.height : 0)
+        width: sidePane.visible ? sidePane.x : win.contentItem.width
+        property double now: Date.now()
+        Timer { interval: 1000; repeat: true; running: heldCallsBar.visible; onTriggered: heldCallsBar.now = Date.now() }
+        Repeater {
+            model: win.heldCalls
+            delegate: Rectangle {
+                id: heldRow
+                required property var modelData
+                width: heldCallsBar.width; height: 44
+                color: theme.pane
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.dividerSoft }
+                Avatar {
+                    id: heldAvatar
+                    ring: false; size: 24
+                    x: 16; anchors.verticalCenter: parent.verticalCenter
+                    name: heldRow.modelData.name || ""
+                    photoId: heldRow.modelData.peerId || ""
+                }
+                Text {
+                    x: heldAvatar.x + heldAvatar.width + 8
+                    width: heldResume.x - x - 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    elide: Text.ElideRight; textFormat: Text.PlainText
+                    text: (heldRow.modelData.name || "") + "  ·  " + qsTr("On hold", "calling:k2nprkgap") + " "
+                          + win.clock(Math.max(0, Math.floor((heldCallsBar.now - (heldRow.modelData.since || heldCallsBar.now)) / 1000)))
+                    font.family: theme.font; font.pixelSize: 14; color: theme.text
+                }
+                Rectangle {
+                    id: heldResume
+                    anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
+                    width: heldResumeRow.implicitWidth + 24; height: 32; radius: theme.radius
+                    color: heldResumeHover.hovered ? theme.hc(theme.pane, theme.hcHighlight) : theme.rowHover
+                    border.color: theme.stroke
+                    Row {
+                        id: heldResumeRow
+                        anchors.centerIn: parent; spacing: 6
+                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "play-20"; size: 16; color: theme.onFill(heldResume, theme.text) }
+                        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Resume"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(heldResume, theme.text) }
+                    }
+                    HoverHandler { id: heldResumeHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: callBackend.resumeHeldCall(heldRow.modelData.callId) }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Resume call - %1").arg(heldRow.modelData.name || "")
+                    Accessible.onPressAction: callBackend.resumeHeldCall(heldRow.modelData.callId)
+                    ToolTip.visible: heldResumeHover.hovered; ToolTip.delay: 600
+                    ToolTip.text: qsTr("Resume call - %1").arg(heldRow.modelData.name || "")
+                }
+            }
+        }
     }
 
     // Live captions: a strip 4 in from the sides and bottom (or under the
@@ -3140,7 +3768,7 @@ Window {
     Rectangle {
         id: stage
         anchors {
-            top: captionsWindow.visible && win.captionsAtTop ? captionsWindow.bottom : timerStrip.visible ? timerStrip.bottom : bar.bottom
+            top: captionsWindow.visible && win.captionsAtTop ? captionsWindow.bottom : heldCallsBar.visible ? heldCallsBar.bottom : timerStrip.visible ? timerStrip.bottom : bar.bottom
             left: parent.left; right: sidePane.visible ? sidePane.left : parent.right
             bottom: captionsWindow.visible && !win.captionsAtTop ? captionsWindow.top : parent.bottom
             margins: 6
@@ -4256,9 +4884,14 @@ Window {
             Avatar { ring: false; size: 144; name: win.peer; photoId: callBackend.callPeerId; anchors.horizontalCenter: parent.horizontalCenter }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
+                textFormat: Text.PlainText
                 text: win.state === "calling" ? qsTr("Calling…")
                     : win.state === "connecting" ? qsTr("Connecting...", "calling:kdya2sghq")
                     : win.state === "ended" ? qsTr("Call ended")
+                    // Teams' Transferring state, then (the call back with
+                    // us, held) who couldn't be reached.
+                    : win.transferState === "transferring" ? qsTr("Transferring to %1", "calling:kdgofbtwd").arg(win.transferringTo)
+                    : win.transferState === "failed" && win.held ? qsTr("Couldn't reach %1", "calling:k4dxpmfd8").arg(win.transferringTo)
                     : win.held || win.heldByPeer ? ""
                     : !win.hasAudio ? qsTr("Connected without audio") : ""
                 visible: text.length > 0
@@ -4268,12 +4901,14 @@ Window {
             // Teams: "On hold 00:14" under the avatar for the one holding,
             // plain "On hold" for the one held.
             Row {
-                visible: (win.held || win.heldByPeer) && win.live
+                visible: (win.held || win.heldByPeer) && win.live && win.transferState !== "transferring"
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: 8
                 FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "pause"; size: 20; color: theme.text }
                 Text {
                     textFormat: Text.PlainText
+                    // (the held side reads plain "On hold", as Teams on the
+                    // web 26304 showed it live, 2026-12-09)
                     text: win.held ? qsTr("On hold") + " " + win.clock(win.heldSeconds) : qsTr("On hold")
                     color: theme.text
                     font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold
@@ -4342,6 +4977,40 @@ Window {
     property bool chatPaneIsGroup: false
     function chatOptionsForTest() { return chatOptions }
     property alias meetingNotesPaneForTest: meetingNotesPane
+    function appsPaneForTest() { return appsPaneHost.pane }
+    /// The Apps pane just made: kept up to date, its signals handled here.
+    function setUpAppsPane(p: MeetingAppsPane) {
+        p.thread = Qt.binding(() => win.appsThread)
+        p.appTabs = Qt.binding(() => win.meetingAppTabs)
+        p.team = Qt.binding(() => win.appsTeam)
+        p.kind = Qt.binding(() => win.appsTeam ? "channelMeetingPanel" : "meetingPanel")
+        p.closed.connect(() => { win.side = "" })
+        p.openApp.connect(tab => win.openMeetingApp(tab))
+        p.addApp.connect(app => {
+            // The tab that is a meeting side panel: a configurable one is
+            // set up first (its own configuration page, not a chat-only
+            // tab's); a static one has nothing to set up: its panel opens,
+            // once the app is added here (its details add it).
+            // (In this meeting's install scope: a channel meeting's team, else
+            // the meeting chat.)
+            var mp = (win.appsTeam ? app.team_panel : app.chat_panel) || {}
+            var setup = mp.config_url || (!mp.url ? app.config_url : "")
+            if (setup) {
+                win.pendingAppAdd = app.id
+                meetingTabConfig.start(Object.assign({}, app, { config_url: setup }), win.appsThread, "", false)
+                return
+            }
+            var panel = mp.url ? win.staticPanelTab(app, mp) : null
+            if (panel && app.installed) { win.openMeetingApp(panel); return }
+            win.holdStaticPanel(panel)
+            win.meetingAppDetails(app.id, "", win.appsThread)
+        })
+        p.appDetails.connect((id, view) => win.meetingAppDetails(id, view, win.appsThread))
+        p.openLink.connect(url => win.appBackend.openExternal(url))
+        p.getMoreApps.connect(() => win.meetingGetMoreApps())
+        p.manageApps.connect(() => win.meetingManageApps(win.appsThread, win.appsTeamEntry ? win.appsTeamEntry.id : "", win.peer))
+        p.open()
+    }
     Rectangle {
         id: sidePane
         visible: win.side !== ""
@@ -4480,8 +5149,8 @@ Window {
             anchors.fill: parent
             cameraOn: win.cameraOn
             onClosed: win.side = ""
-            onTurnOnVideo: if (!win.cameraOn) win.runControl("VideoButton")
-            onTurnOffVideo: if (win.cameraOn) win.runControl("VideoButton")
+            onTurnOnVideo: if (!win.cameraOn) win.pressCamera()
+            onTurnOffVideo: if (win.cameraOn) win.pressCamera()
             onGreenScreenSettings: win.greenScreenSettings()
         }
         // Copilot (Teams' copilot side pane: 320 wide; a 44 tall header
@@ -4501,7 +5170,7 @@ Window {
                     font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
                     Accessible.role: Accessible.Heading; Accessible.name: text
                 }
-                BarButton {
+                CallBarButton {
                     x: parent.width - 56; y: 6; width: 32; height: 31.3
                     icon: "dismiss-20"; label: ""; tip: ""
                     onClicked: win.side = ""
@@ -4536,6 +5205,8 @@ Window {
             }
         }
         AudioSettingsPane {
+            onVolumeKept: v => win.keepSpeakerVolume(v)
+            onSpeakerMuteToggled: { win.toggleSpeaker(); audioSettingsPane.volume = win.calls.speakerVolume() }
             id: audioSettingsPane
             visible: win.side === "audio"
             roomAudio: win.roomDeviceJoined
@@ -4635,6 +5306,46 @@ Window {
                 hostContext: ({ entityId: "", subEntityId: "" })
             }
         }
+        // Apps (Teams' MeetingAppsAddButton: the in-meeting app picker)
+        // and a meeting app's side panel: each made when it shows, afresh,
+        // and gone when it closes (made here, with what they need handed
+        // in: a Loader's component can't see the window).
+        Item {
+            id: appsPaneHost
+            readonly property bool shown: win.side === "apps"
+            visible: shown
+            anchors.fill: parent
+            property MeetingAppsPane pane: null
+            onShownChanged: {
+                if (pane) pane.destroy()
+                pane = null
+                if (!shown) return
+                pane = appsPaneComponent.createObject(appsPaneHost, { th: theme, host: win.appHost, thread: win.appsThread,
+                                                                     appTabs: win.meetingAppTabs, team: win.appsTeam,
+                                                                     kind: win.appsTeam ? "channelMeetingPanel" : "meetingPanel" }) as MeetingAppsPane
+                win.setUpAppsPane(pane)
+            }
+        }
+        Component { id: appsPaneComponent; MeetingAppsPane { anchors.fill: parent } }
+        Item {
+            id: appPanelHost
+            readonly property string key: win.side === "app" && win.meetingAppTab ? win.meetingAppTab.id : ""
+            visible: !!key
+            anchors.fill: parent
+            property AppSidePanel panel: null
+            onKeyChanged: {
+                if (panel) panel.destroy()
+                panel = null
+                var t = win.meetingAppTab
+                if (!key || !t) return
+                panel = appPanelComponent.createObject(appPanelHost, { th: theme, tab: t, thread: win.appsThread,
+                                                                     teamThread: win.appsTeam, peer: win.peer,
+                                                                     meetingId: win.channelMeetingId(win.appsThread) }) as AppSidePanel
+                panel.picture = Qt.binding(() => win.appPicture(t.icon || ""))
+                panel.closeRequested.connect(() => { win.side = "" })
+            }
+        }
+        Component { id: appPanelComponent; AppSidePanel {} }
         MeetingNotesPane {
             id: meetingNotesPane
             visible: win.side === "notes"
@@ -4936,6 +5647,63 @@ Window {
     // "Another user took control" / "{name} is now in control of the
     // presentation." with Take back (takes it again).
     property string pptTakenDismissed: ""
+    // Teams' MismatchedSpokenLanguage alert as Teams desktop draws it
+    // (measured 2026-12-10 in a test meeting, MSTeams 26304): the titled
+    // calling-alert card, 320 wide, #FAFAFA, radius 8, centred 10.7 under
+    // the bar; the 20 px warning outline and the title (12 px) 12.7 down,
+    // the title at 40.7; Close (16) at 291.3; the text 14/20 #616161 at
+    // 12.7, 40.7 with the language in bold; Manage settings and Yes,
+    // change it (143.3 x 32) 12 under it, 12.7 above the bottom. Teams
+    // shows one alert there at a time: an alert already showing (the
+    // recording notice) stays on top and this one waits behind it.
+    Rectangle {
+        id: mismatchCard
+        visible: win.mismatchShown && recordingConsent.noticeHeight === 0
+        z: 6
+        x: stage.x + (stage.width - width) / 2; y: win.belowBar + 10.7
+        width: 320; height: mismatchText.y + mismatchText.implicitHeight + 12 + 32 + 12.7; radius: 8
+        color: theme.pick("#FAFAFA", "#292929", "#000000")
+        border.width: theme.highContrast ? 1 : 0
+        border.color: "#FFFFFF"
+        Accessible.role: Accessible.AlertMessage
+        Accessible.name: mismatchTitle.text
+        FluentIcon { x: 12.7; y: 12.7; size: 20; name: "warning-20"; color: theme.text }
+        Text {
+            id: mismatchTitle
+            x: 40.7; y: 12.7; height: 20; verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
+            text: qsTr("Spoken language setting may be incorrect", "calling:kblgzure7")
+            font.family: theme.font; font.pixelSize: 12; color: theme.text
+        }
+        FluentIcon {
+            x: 291.3; y: 14.7; size: 16; name: "dismiss-16"; color: mismatchClose.hovered ? theme.text : theme.textSecondary
+            HoverHandler { id: mismatchClose; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: win.mismatchDismissed = win.languageMismatch }
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Close")
+            Accessible.onPressAction: win.mismatchDismissed = win.languageMismatch
+        }
+        Text {
+            id: mismatchText
+            x: 12.7; y: 40.7; width: 296.7
+            textFormat: Text.StyledText
+            text: qsTr("Change meeting spoken language to <strong>%1</strong> for everyone to ensure the accuracy of features that process audio.", "calling:ka60eukwg").arg(theme.esc(win.languageName(win.mismatchLocale)))
+            wrapMode: Text.Wrap
+            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+            color: theme.textSecondary
+        }
+        SettingsParts.Button {
+            x: 12.7; y: mismatchText.y + mismatchText.implicitHeight + 12; width: 143.3
+            label: qsTr("Manage settings", "calling:kouvursi")
+            onClicked: { win.mismatchDismissed = win.languageMismatch; win.openCaptionSettings(stage) }
+        }
+        SettingsParts.Button {
+            x: 164; y: mismatchText.y + mismatchText.implicitHeight + 12; width: 143.3; primary: true
+            label: qsTr("Yes, change it", "calling:kbg5nxuuu")
+            onClicked: { win.mismatchDismissed = win.languageMismatch; win.setCaptionsLanguage(win.mismatchLocale) }
+        }
+    }
+    function mismatchCardForTest() { return { visible: mismatchCard.visible, width: mismatchCard.width, height: mismatchCard.height, text: mismatchText.text } }
     CallAlert {
         readonly property string takenBy: win.contentState.takenBy || ""
         visible: takenBy !== "" && win.pptTakenDismissed !== takenBy && !win.breakoutAlert && win.pptViewed
@@ -5098,10 +5866,26 @@ Window {
     // when more than one of your devices is in the call; End meeting for
     // the organizer, after Teams' confirmation.
     readonly property int myDevices: { const me = roster.find(p => p.id === selfId); return me ? (me.devices || 0) : 0 }
+    // Leave ▾ (Teams' CallButton, §4): in a meeting its organizer (or a
+    // moderator) gets Leave and End meeting; anyone on more than one of
+    // their devices gets "Leave on all my devices" (in a 1:1 call that is
+    // all the menu holds); a town hall's stream gets none. Teams hides End
+    // meeting while the event's end curtain is up.
+    readonly property bool canEndMeeting: meeting && organizer && !streaming && !liveEvent.busy
     readonly property var leaveItems: heldMeeting ? [{ k: "room", t: qsTr("Leave room") }, { k: "meeting", t: qsTr("Leave meeting") }]
-        : [{ k: "leave", t: qsTr("Leave") }]
-        .concat(myDevices > 1 ? [{ k: "all", t: qsTr("Leave on all my devices") }] : [])
-        .concat(organizer ? [{ k: "end", t: qsTr("End meeting") }] : [])
+        : (canEndMeeting ? [{ k: "leave", t: qsTr("Leave") }] : [])
+        .concat(myDevices > 1 && !streaming ? [{ k: "all", t: qsTr("Leave on all my devices") }] : [])
+        .concat(canEndMeeting ? [{ k: "end", t: qsTr("End meeting") }] : [])
+        .concat(restartEventShown ? [{ k: "restart", t: qsTr("Restart event") }] : [])
+    /// Teams' Restart event in Leave ▾ (enableUbarRestartEventLeaveMenuButton):
+    /// a town hall, or (enableUbarRestartNonTownhallMeetings) a meeting with
+    /// a green room, for its organizers (Teams' resolver refuses others),
+    /// until the event has ended ("You can't restart an event after it has
+    /// ended").
+    readonly property bool restartEventShown: meeting && organizer && !streaming && myRole !== "attendee"
+        && liveEvent.eventPhase !== "ended"
+        && mainApi.ecsSetting("calling", "enableUbarRestartEventLeaveMenuButton") === "true"
+        && (!!liveEvent.townHall || mainApi.ecsSetting("calling", "enableUbarRestartNonTownhallMeetings") === "true" && !!liveEvent.staging)
     Popup {
         id: leaveMenu
         parent: leaveButton
@@ -5136,6 +5920,7 @@ Window {
                         onTapped: {
                             leaveMenu.close()
                             if (parent.modelData.k === "end") endAsk.open()
+                            else if (parent.modelData.k === "restart") restartEventAsk.open()
                             else if (parent.modelData.k === "room") win.leaveRoom(true)
                             else if (parent.modelData.k === "meeting") win.leaveRoom(false)
                             else if (parent.modelData.k === "all") win.leaveOnAllDevices()
@@ -5149,6 +5934,14 @@ Window {
         }
     }
     ConfirmDialog { id: endAsk; onConfirmed: win.endMeeting() }
+    // Teams' Restart event confirmation (Mu with actionType restartEvent).
+    ConfirmDialog {
+        id: restartEventAsk
+        title: qsTr("Are you sure you want to restart the event?")
+        body: qsTr("All attendees will automatically rejoin as if joining the event for the first time.")
+        confirmText: qsTr("Restart")
+        onConfirmed: { win.contentItem.Accessible.announce(qsTr("Restarting the event...")); win.calls.restartEvent() }
+    }
     // Teams' confirm audio escalation dialog (350489): "Turn audio on?",
     // its call or meeting text, Cancel and Turn audio on (measured on
     // winpc during a cast, 2026-11-23: 600 x 164.67).
@@ -5219,21 +6012,21 @@ Window {
                         Accessible.name: qsTr("Resume")
                     }
                 }
-                BarButton { icon: "call-chat"; label: qsTr("Chat"); tip: qsTr("Chat"); onClicked: if (win.heldMeeting) chatBackend.openChatWindow(win.heldMeeting.thread) }
-                BarButton { icon: "call-people"; label: qsTr("People"); enabled: false }
-                BarButton { icon: "call-raise"; label: qsTr("Raise"); enabled: false }
-                BarButton { icon: "call-react"; label: qsTr("React"); enabled: false }
-                BarButton { icon: "call-view"; label: qsTr("View"); enabled: false }
-                BarButton { icon: "call-controls"; label: qsTr("Controls"); enabled: false }
-                BarButton { icon: "call-notes"; label: qsTr("Notes"); enabled: false }
-                BarButton { icon: "call-rooms"; label: qsTr("Rooms"); tip: qsTr("Breakout rooms"); checked: heldWindow.roomsShown; onClicked: heldWindow.roomsShown = !heldWindow.roomsShown }
-                BarButton { icon: "call-apps"; label: qsTr("Apps"); enabled: false }
+                CallBarButton { icon: "call-chat"; label: qsTr("Chat"); tip: qsTr("Chat"); onClicked: if (win.heldMeeting) chatBackend.openChatWindow(win.heldMeeting.thread) }
+                CallBarButton { icon: "call-people"; label: qsTr("People"); enabled: false }
+                CallBarButton { icon: "call-raise"; label: qsTr("Raise"); enabled: false }
+                CallBarButton { icon: "call-react"; label: qsTr("React"); enabled: false }
+                CallBarButton { icon: "call-view"; label: qsTr("View"); enabled: false }
+                CallBarButton { icon: "call-controls"; label: qsTr("Controls"); enabled: false }
+                CallBarButton { icon: "call-notes"; label: qsTr("Notes"); enabled: false }
+                CallBarButton { icon: "call-rooms"; label: qsTr("Rooms"); tip: qsTr("Breakout rooms"); checked: heldWindow.roomsShown; onClicked: heldWindow.roomsShown = !heldWindow.roomsShown }
+                CallBarButton { icon: "call-apps"; label: qsTr("Apps"); enabled: false }
                 Rectangle { width: 17; height: 60; color: "transparent"; Rectangle { anchors.centerIn: parent; width: 0.67; height: 32; color: theme.divider } }
-                BarButton { icon: "call-camera-off-filled"; label: qsTr("Camera"); strong: true; split: true; enabled: false }
-                BarButton { icon: "call-mic-off-filled"; label: qsTr("Mic"); strong: true; split: true; enabled: false }
-                BarButton { icon: "call-share-filled"; label: qsTr("Share"); strong: true; enabled: false }
+                CallBarButton { icon: "call-camera-off-filled"; label: qsTr("Camera"); strong: true; split: true; enabled: false }
+                CallBarButton { icon: "call-mic-off-filled"; label: qsTr("Mic"); strong: true; split: true; enabled: false }
+                CallBarButton { icon: "call-share-filled"; label: qsTr("Share"); strong: true; enabled: false }
                 Rectangle { width: 17; height: 60; color: "transparent"; Rectangle { anchors.centerIn: parent; width: 0.67; height: 32; color: theme.divider } }
-                BarButton { icon: "call-leave-filled"; label: qsTr("Leave"); strong: true; iconColor: theme.hc("#B10E1C", "#FFFFFF"); tip: qsTr("Leave"); onClicked: callBackend.leaveHeldMeeting() }
+                CallBarButton { icon: "call-leave-filled"; label: qsTr("Leave"); strong: true; iconColor: theme.hc("#B10E1C", "#FFFFFF"); tip: qsTr("Leave"); onClicked: callBackend.leaveHeldMeeting() }
             }
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
         }
@@ -5270,7 +6063,7 @@ Window {
     /// Viewing incoming calls ▸ Small window); Teams shows only the large
     /// window once RTT or captions are on.
     property bool smallView: false
-    onVisibleChanged: if (!visible) smallView = false
+    onVisibleChanged: { if (!visible) smallView = false; else if (barMounted) readDeviceCounts() }
     onRttOnChanged: if (rttOn && smallView) { smallView = false; showNormal(); raise() }
     /// The window is minimized. X11 says so (`visibility`); a Wayland
     /// client is never told (KWin, GNOME and Hyprland only stop drawing
@@ -5286,7 +6079,7 @@ Window {
     WindowTool { id: windowTool }
     Timer {
         interval: 250; repeat: true
-        running: win.visible && (win.meeting || win.smallView) && win.state === "connected"
+        running: win.visible && (win.meeting || win.smallView || win.sharing) && win.state === "connected"
         onRunningChanged: if (!running) { win.unseenChecks = 0; win.unseen = false }
         onTriggered: {
             win.unseenChecks = windowTool.exposed() ? 0 : win.unseenChecks + 1
@@ -5300,7 +6093,7 @@ Window {
         call: win
         // "Hide Call Monitor when minimizing" (Accessibility) keeps it
         // away, except while you share (as Teams says).
-        visible: (win.meeting || win.smallView) && win.state === "connected" && win.minimizedNow && !putAway
+        visible: (win.meeting || win.smallView || win.sharing) && win.state === "connected" && win.minimizedNow && !putAway
                  && (win.accessibility.hideCallMonitorOnMinimize !== true || win.sharing)
         // "Maximize meeting window": shown and activated (on Wayland the
         // activation is what brings a minimized window back).
@@ -5520,12 +6313,17 @@ Window {
     // bar's bottom edge, at most 5 px short of the window's bottom.
     AudioFlyout {
         id: audioFlyout
+        onVolumeKept: v => win.keepSpeakerVolume(v)
+        callMutesSpeaker: true
+        onSpeakerMuteToggled: { win.toggleSpeaker(); audioFlyout.volume = win.calls.speakerVolume() }
         muted: win.muted || !win.hasAudio
         roomAudio: win.roomDeviceJoined
         // Teams' Spatial audio row is off and disabled in a 1:1 call
         // (Teams' P2P call type; its test call is not one: measured).
         oneToOne: !win.meeting && !win.testCall
         onToggleMute: win.pressMic(false)
+        // The speaker's mute and the devices may have changed in it.
+        onClosed: { win.speakerMuted = win.calls.speakerVolume() === 0; win.readDeviceCounts() }
         // Teams opens its Audio settings pane (TASK-0062); OST's device settings for now.
         onMoreAudioSettings: win.side = "audio"
         // Right-aligned to the chevron; start-aligned to the button when
@@ -5694,8 +6492,8 @@ Window {
         // Teams opens its Video effects and settings pane.
         onMoreVideoSettings: { videoEffectsPane.tab = "effects"; win.side = "video" }
         onMoreAvatarSettings: { videoEffectsPane.tab = "avatars"; win.side = "video" }
-        onTurnOnVideo: if (!win.cameraOn) win.runControl("VideoButton")
-        onTurnOffVideo: if (win.cameraOn) win.runControl("VideoButton")
+        onTurnOnVideo: if (!win.cameraOn) win.pressCamera()
+        onTurnOffVideo: if (win.cameraOn) win.pressCamera()
     }
     function videoOptionsForTest() { videoFlyout.parent = barItem("VideoButton"); videoFlyout.open() }
     function videoFlyoutForTest() { return videoFlyout }
@@ -5804,7 +6602,7 @@ Window {
             { k: "fullscreen", label: qsTr("Full screen"), keys: "F11", checked: win.visibility === Window.FullScreen }]
         items: win.meeting
             ? [{ k: "gallery", label: qsTr("Gallery"), icon: "view-gallery-20", checked: win.layout === "gallery" },
-               { k: "speaker", label: qsTr("Speaker", "calling:k26t72ax"), icon: "view-speaker-20", checked: win.layout === "speaker" }].concat(win.signMode ? [{ k: "sign", label: qsTr("Sign language"), icon: "hand-wave-20", checked: win.layout === "accessibility" }] : []).concat([
+               { k: "speaker", label: qsTr("Speaker", "calling:k26t72ax"), icon: "view-speaker-20", checked: win.layout === "speaker", enabled: win.holdOk("SpeakerViewButton") }].concat(win.signMode ? [{ k: "sign", label: qsTr("Sign language"), icon: "hand-wave-20", checked: win.layout === "accessibility", enabled: win.holdOk("AccessibilityButton") }] : []).concat([
                { k: "focus", label: qsTr("Focus on content"), icon: "view-focus-20", checked: win.layout === "focus", enabled: win.shareShown || win.layout === "focus" },
                { separator: true }])
               .concat(win.layout === "gallery" ? [
@@ -5814,7 +6612,7 @@ Window {
             // A 1:1 Teams call has Gallery and Speaker too (Teams hides
             // them only for 1:1 PSTN calls).
             : (win.pstnCall ? [] : [{ k: "gallery", label: qsTr("Gallery"), icon: "view-gallery-20", checked: win.layout === "gallery" },
-                                    { k: "speaker", label: qsTr("Speaker", "calling:k26t72ax"), icon: "view-speaker-20", checked: win.layout === "speaker" },
+                                    { k: "speaker", label: qsTr("Speaker", "calling:k26t72ax"), icon: "view-speaker-20", checked: win.layout === "speaker", enabled: win.holdOk("SpeakerViewButton") },
                                     { separator: true }])
               .concat([{ k: "fullscreen", label: qsTr("Full screen", "calling:k5hqewcjf"), icon: "full-screen-maximize-20", checked: win.visibility === Window.FullScreen },
                { k: "incoming", label: win.incomingVideoOff ? qsTr("Turn on other videos") : qsTr("Turn off other videos"), icon: "video-off-20" }])
@@ -5884,6 +6682,8 @@ Window {
         sequence: "Ctrl+Shift+P"; enabled: win.live && win.canVideo
         onActivated: { if (videoEffects.background === "blur") videoEffects.setBackground("none"); else videoEffects.setBlur(videoEffects.blurKind) }
     }
+    // Teams' Toggle speaker.
+    Shortcut { sequence: "Ctrl+Shift+U"; enabled: win.live && win.hasAudio; onActivated: win.toggleSpeaker() }
     // Language and speech ▸ Show / Hide live captions.
     Shortcut { sequence: "Alt+Shift+C"; enabled: win.live && win.ubar.more.some(sec => sec.items.some(i => i.name === "LanguageSpeechMenuControl" || i.name === "ClosedCaptionsButton")); onActivated: win.setCaptions(!win.captionsOn) }
     // Admit the person the lobby notification shows.
@@ -5967,7 +6767,8 @@ Window {
     property Item talkFocusBefore: null
     Shortcut {
         sequence: "Ctrl+Space"; autoRepeat: false
-        enabled: win.pushToTalkOn && win.live && win.hasAudio && win.muted && !win.talkHeld
+        // Not while the Mic is disabled (a hard mute, policy): as its button.
+        enabled: win.pushToTalkOn && win.live && win.hasAudio && win.muted && !win.talkHeld && win.micUsable()
         onActivated: {
             win.talkHeld = true; win.talkFocusBefore = win.activeFocusItem
             win.toggleMute(); talkCatcher.forceActiveFocus()
@@ -5983,25 +6784,21 @@ Window {
         // Focus lost mid-hold (another window): mute again.
         onActiveFocusChanged: if (!activeFocus && win.talkHeld) { win.talkHeld = false; if (!win.muted) win.toggleMute() }
     }
-    // Apps: what Teams offers in a call. Planner and OneNote open in the
-    // main window; Whiteboard and Clipchamp are web apps.
-    MenuPopup {
-        id: appsMenu
-        x: parent ? parent.width - width : 0; y: parent ? parent.height + 4 : 0
-        width: 240
-        items: [
-            { label: "Whiteboard", icon: "board-20" },
-            { label: "Planner", icon: "clipboard-task-list-ltr-24" },
-            { label: "OneNote", icon: "notebook-20" },
-            { label: "Clipchamp", icon: "video" }
-        ]
-        onPicked: i => {
-            const l = items[i].label
-            if (l === "Whiteboard") backend.openExternal("https://whiteboard.cloud.microsoft/")
-            else if (l === "Clipchamp") backend.openExternal("https://app.clipchamp.com/")
-            else win.openApp(l.toLowerCase())
+    // Adding a meeting app from the Apps pane: its tab's configuration,
+    // then its side panel (Teams opens the app it just added).
+    TabConfigDialog {
+        id: meetingTabConfig
+        // (A channel meeting's: its team, for the app's context.)
+        teamThread: win.appsTeam
+        meetingId: win.channelMeetingId(win.appsThread)
+        onBack: win.side = "apps"
+        onAbout: app => win.meetingAppDetails(app.id, "", win.appsThread)
+        onSaved: tabId => {
+            win.pendingAppTabId = tabId
+            if (win.appsThread) win.appHost.meetingTabsLoad(win.appsThread)
         }
     }
+    property string pendingAppTabId: ""
     // More (Teams' "More actions" menu, measured on winpc): View's menu
     // style, at the button's left 5.3 px under it; what overflowed off the
     // bar first, then More's own items from Teams' config.
@@ -6048,7 +6845,7 @@ Window {
         else if (name === "ClosedCaptionsButton") e = { label: qsTr("Captions"), icon: "nmc-captions", checked: captionsOn }
         else if (name === "StartBreakoutRoomButton") e = { label: qsTr("Rooms"), icon: "nmc-rooms", checked: side === "rooms" }
         else if (name === "RealTimeTextButton") e = { label: qsTr("RTT"), icon: "nmc-rtt", checked: rttOn, enabled: !rttOn }
-        else if (name === "MeetingAppsAddButton") e = { label: qsTr("Get more apps and agents"), apps: true, checked: appsMenu.visible }
+        else if (name === "MeetingAppsAddButton") e = { label: qsTr("Get more apps and agents"), apps: true, checked: side === "apps" }
         // Bar controls that overflowed or were unpinned: their bar label.
         else if (name === "ChatButton") e = { label: qsTr("Chat"), icon: "nmc-chat", checked: side === "chat" }
         else if (name === "RosterButton") e = { label: qsTr("People"), icon: "nmc-people", checked: side === "people" }
@@ -6063,7 +6860,7 @@ Window {
         else if (name === "HoldButton") e = { label: qsTr("Hold"), icon: "pause" }
         if (!e) return null
         e.name = name
-        if (e.enabled === undefined) e.enabled = controlEnabled(name)
+        e.enabled = e.enabled === undefined ? controlEnabled(name) : e.enabled && holdOk(name)
         return e
     }
     /// More's grid: what overflowed off the bar (in bar order), then the
@@ -6071,10 +6868,21 @@ Window {
     readonly property var newGridItems: {
         if (!newControls) return []
         const out = []
-        for (const n of ubar.overflowed) { const e = gridEntry(n); if (e) out.push(e) }
+        // Teams' PlatformTabSection in the grid (the new controls keep it
+        // in More's collaboration section): each meeting app, by name.
+        var add = n => {
+            if (n === "PlatformTabSection") {
+                for (var t of meetingAppTabs)
+                    out.push({ name: "app:" + t.id, label: t.name, iconSource: appPicture(t.icon || ""), enabled: true,
+                               checked: side === "app" && !!meetingAppTab && meetingAppTab.id === t.id })
+                return
+            }
+            var e = gridEntry(n); if (e) out.push(e)
+        }
+        for (var n of ubar.overflowed) add(n)
         for (const sec of ubar.more) if (sec.grid) for (const it of sec.items) {
             if (ubar.overflowed.indexOf(it.name) >= 0) continue
-            const e = gridEntry(it.name); if (e) out.push(e)
+            add(it.name)
         }
         return out
     }
@@ -6095,6 +6903,7 @@ Window {
         if (n === "ByodMeetingRoomModeButton") return { label: qsTr("Optimize for room"), icon: "nmc-room", checked: roomMode }
         if (n === "ReportMeetingButton") return { label: qsTr("Report a concern"), icon: "nmc-report" }
         if (n === "CallParkButton") return { label: qsTr("Park Call"), icon: "call-park-20" }
+        if (n === "MergeCallsButton") return { label: qsTr("Merge Calls", "calling:kdbnmd3pi"), icon: "merge-calls" }
         if (n === "MeetingHelpButton") return { label: qsTr("Help"), icon: "nmc-help" }
         return null
     }
@@ -6104,7 +6913,7 @@ Window {
         const secs = (item.sections || []).map(sec => sec.items.filter(i => !!newLabel(i.name))).filter(sec => sec.length > 0)
         const out = []
         secs.forEach((sec, i) => {
-            sec.forEach(i2 => out.push(Object.assign({ name: i2.name }, newLabel(i2.name))))
+            sec.forEach(i2 => out.push(forcedRow(Object.assign({ name: i2.name }, newLabel(i2.name)))))
             if (i < secs.length - 1 && sec.length > 1) out.push({ separator: true })
         })
         return out
@@ -6120,7 +6929,7 @@ Window {
                     row.submenu = newSubmenuOf(it)
                     if (row.submenu.length === 0) continue
                 }
-                out.push(row)
+                out.push(forcedRow(row))
             }
             if (si < secs.length - 1 && sec.length > 0) out.push({ separator: true })
         })
@@ -6133,7 +6942,7 @@ Window {
     // PSTN call has no Gallery or Speaker.
     readonly property var newViewItems: (pstnCall ? [] : [
         { action: "gallery", label: qsTr("Gallery"), icon: "nmc-view", checked: layout === "gallery" },
-        { action: "speaker", label: qsTr("Speaker", "calling:k26t72ax"), icon: "nmc-speaker", checked: layout === "speaker" }]).concat(signMode ? [{ action: "signLanguage", label: qsTr("Sign language"), icon: "hand-wave-20", checked: layout === "accessibility" }] : []).concat([
+        { action: "speaker", label: qsTr("Speaker", "calling:k26t72ax"), icon: "nmc-speaker", checked: layout === "speaker", enabled: holdOk("SpeakerViewButton") }]).concat(signMode ? [{ action: "signLanguage", label: qsTr("Sign language"), icon: "hand-wave-20", checked: layout === "accessibility", enabled: holdOk("AccessibilityButton") }] : []).concat([
         { separator: true },
         { action: "fullscreen", label: qsTr("Full screen"), icon: "nmc-fullscreen", keys: "F11", checked: visibility === Window.FullScreen },
         { action: "focus", label: qsTr("Focus on content"), icon: "nmc-focus", checked: layout === "focus", enabled: shareShown || layout === "focus" },
@@ -6224,7 +7033,8 @@ Window {
                 const col = Math.floor((p.x - 12) / 96), row = Math.floor(p.y / 58)
                 if (col < 0 || col > 2 || row < 0 || p.x - 12 - col * 96 >= 70 || p.y - row * 58 >= 52) return ""
                 const c = cells[row * 3 + col]
-                return c ? c.name : ""
+                // (A meeting app isn't a control to move onto the bar.)
+                return c && c.name.indexOf("app:") !== 0 ? c.name : ""
             }
             // Dragging a grid item onto the bar (see dragBegin).
             HoverHandler { id: gridDragHover }
@@ -6269,6 +7079,12 @@ Window {
                             x: 22.5; y: 4.5; size: 25; name: cell.modelData.icon || ""
                             color: theme.onFill(hcFillCell, !cell.on ? theme.disabled : cell.modelData.checked ? theme.brand
                                                 : cellHover.hovered ? theme.text : theme.textStrong)
+                        }
+                        // A meeting app: its own icon.
+                        Image {
+                            visible: !!cell.modelData.iconSource
+                            x: 22.5; y: 4.5; width: 25; height: 25; fillMode: Image.PreserveAspectFit
+                            source: cell.modelData.iconSource || ""
                         }
                         Text {
                             x: 0.67; y: 33.3; width: 68.67; height: 16
@@ -6342,6 +7158,9 @@ Window {
                     color: theme.onFill(hcFillApps, appsHover.hovered ? theme.text : theme.textStrong)
                 }
                 HoverHandler { id: appsHover; cursorShape: Qt.PointingHandCursor }
+                // Disabled with the call's state, as More's other rows.
+                enabled: win.holdOk("MeetingAppsAddButton")
+                opacity: enabled ? 1 : 0.4
                 TapHandler { onTapped: { newMore.close(); win.runControl("MeetingAppsAddButton") } }
                 Accessible.role: Accessible.MenuItem
                 Accessible.name: qsTr("Apps")
@@ -6664,70 +7483,19 @@ Window {
         function press(k) { dialed += k; win.dtmf(k) }
     }
 
-    // Transfer / Consult: Teams' "Transfer to" picker under the button.
-    Popup {
+    // Transfer / Consult: Teams' Transfer the call and Consult then
+    // transfer the call dialogs (TransferDialog).
+    TransferDialog {
         id: picker
-        property string mode: "transfer"
-        x: 0; y: parent ? parent.height + 4 : 0
-        width: 320; padding: 12
-        onOpened: { who.text = ""; who.forceActiveFocus() }
-        background: Rectangle { radius: 8; color: theme.menu; border.color: theme.dividerSoft }
-        contentItem: Column {
-            spacing: 8
-            Text {
-                text: picker.mode === "transfer" ? qsTr("Transfer the call") : qsTr("Choose a person to consult")
-                font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.text
-            }
-            Rectangle {
-                width: 296; height: 32; radius: theme.radius
-                color: theme.input; border.color: who.activeFocus ? theme.brand : theme.stroke
-                TextInput {
-                    id: who
-                    x: 10; width: parent.width - 20; anchors.verticalCenter: parent.verticalCenter
-                    font.family: theme.font; font.pixelSize: theme.base; color: theme.text; clip: true
-                    Text { visible: !who.text; text: qsTr("Type a name"); color: theme.textTertiary; font: who.font }
-                    onTextChanged: win.searchPeople(text)
-                    Keys.onEscapePressed: picker.close()
-                    Accessible.name: picker.mode === "transfer" ? qsTr("Transfer the call") : qsTr("Choose a person to consult")
-                }
-            }
-            Repeater {
-                model: who.text.trim().length >= 2 ? win.directory.slice(0, 6) : []
-                Rectangle {
-                    id: hcFill10
-                    required property var modelData
-                    width: 296; height: 44; radius: theme.radius
-                    color: ph.hovered ? theme.rowHover : "transparent"
-                    Avatar { x: 6; anchors.verticalCenter: parent.verticalCenter; size: 28; name: modelData.name; photoId: Mri.work(modelData.id) }
-                    Column {
-                        x: 44; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 52
-                        Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: modelData.name; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(hcFill10, theme.text) }
-                        Text { width: parent.width; elide: Text.ElideRight; visible: !!modelData.job_title || !!modelData.mail; textFormat: Text.PlainText; text: modelData.job_title || modelData.mail; font.family: theme.font; font.pixelSize: theme.small; color: theme.onFill(hcFill10, theme.textSecondary) }
-                    }
-                    HoverHandler { id: ph; cursorShape: Qt.PointingHandCursor }
-                    // Consult: Start a call (the row) or Open chat.
-                    Text {
-                        id: openChat
-                        visible: picker.mode === "consult"
-                        anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
-                        text: qsTr("Open chat"); font.family: theme.font; font.pixelSize: theme.small; color: theme.brandForeground1
-                        z: 2
-                        TapHandler { onTapped: { picker.close(); win.consulting = { id: modelData.id, name: modelData.name }; win.consult(modelData.id, modelData.name) } }
-                        Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("Open chat with %1").arg(modelData.name)
-                    }
-                    TapHandler {
-                        onTapped: {
-                            picker.close()
-                            if (picker.mode === "transfer") win.transfer(modelData.id, modelData.name)
-                            else win.consultByCall(modelData.id, modelData.name)
-                        }
-                    }
-                    Accessible.role: Accessible.Button
-                    Accessible.name: (picker.mode === "transfer" ? qsTr("Transfer to %1") : qsTr("Start a call with %1")).arg(modelData.name)
-                }
-            }
-        }
+        look: theme
+        directory: win.directory
+        suggestions: win.transferSuggestions
+        excluded: [win.myOid, win.peerOid]
+        ringBackAllowed: win.safeTransferAllowed
+        onSearch: q => win.searchPeople(q)
+        onTransferTo: (oid, name, to, topic, ringBack) => { win.transferringTo = name; win.transfer(oid, name, to, topic, ringBack) }
+        onConsultByCall: (oid, name) => win.consultByCall(oid, name)
+        onConsultByChat: (oid, name) => { win.consulting = { id: oid, name: name }; win.consult(oid, name) }
     }
     // Consulting by call: the held call's banner with the consult call's
     // state and Teams' Transfer, Merge Calls and End consult.
@@ -6773,7 +7541,11 @@ Window {
                     }
                     TapHandler {
                         enabled: parent.usable
-                        onTapped: parent.modelData.key === "transfer" ? win.consultTransfer() : parent.modelData.key === "merge" ? win.consultMerge() : win.consultEnd()
+                        onTapped: {
+                            if (parent.modelData.key === "transfer") { win.transferringTo = win.consultCall ? win.consultCall.name : ""; win.consultTransfer() }
+                            else if (parent.modelData.key === "merge") win.consultMerge()
+                            else win.consultEnd()
+                        }
                     }
                     Accessible.role: Accessible.Button
                     Accessible.name: modelData.label
@@ -6797,7 +7569,7 @@ Window {
                 width: 84; height: 28; radius: theme.radius; color: theme.brandFill
                 anchors.verticalCenter: parent.verticalCenter
                 Text { anchors.centerIn: parent; text: qsTr("Transfer"); color: theme.onFill(hcFill11, "white"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold }
-                TapHandler { onTapped: { const c = win.consulting; win.consulting = null; win.transfer(c.id, c.name) } }
+                TapHandler { onTapped: { var c = win.consulting; win.consulting = null; win.transferringTo = c.name; win.transfer(c.id, c.name, "audio", "", false) } }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Transfer to %1").arg(win.consulting ? win.consulting.name : "")
             }
@@ -6821,8 +7593,9 @@ Window {
     function invitePickForTest(i) { peoplePane.pickForTest(i) }
     function invitePickAllForTest() { peoplePane.pickAllForTest() }
     function consultByCallForTest(oid, name) { consultByCall(oid, name) }
-    function transferFromConsultForTest() { const c = consulting; consulting = null; transfer(c.id, c.name) }
+    function transferFromConsultForTest() { var c = consulting; consulting = null; transferringTo = c.name; transfer(c.id, c.name, "audio", "", false) }
     function dialPadForTest() { dialPad.open() }
+    function transferDialogForTest() { return picker }
     function leaveMenuForTest() { leaveMenu.open() }
     function audioOptionsForTest() { openAudioOptions(barItem("MicrophoneButton")) }
     function inviteForTest() { side = "people"; inviteDialog.open() }
@@ -6839,12 +7612,12 @@ Window {
     // tooltips (titles and shortcuts as Teams shows them).
     // Compact: 9 wide, the line 4 in and 21.6 tall.
     Component { id: barDivider; Item { width: win.ubarDivider; height: bar.height; Rectangle { x: win.compactBar ? 4 : 8; y: win.compactBar ? 8.9 : 13.5; width: 0.67; height: win.compactBar ? 21.6 : 33; color: theme.stroke } } }
-    Component { id: cPopout; BarButton { icon: "call-popout"; label: qsTr("Pop out"); tip: qsTr("Pop out"); onClicked: win.runControl("PopoutContentButton") } }
+    Component { id: cPopout; CallBarButton { icon: "call-popout"; label: qsTr("Pop out"); tip: qsTr("Pop out"); onClicked: win.runControl("PopoutContentButton") } }
     // Presenting a Whiteboard: Teams' whiteboard-sharing-controls, "Stop
     // sharing" (62 wide, measured 2026-11-18).
     Component {
         id: cContentStop
-        BarButton {
+        CallBarButton {
             icon: win.newControls ? "nmc-share-stop" : "call-share-stop-filled"; label: qsTr("Stop sharing"); strong: !win.newControls
             iconColor: theme.hc("#B10E1C", "#FFFFFF")
             tip: qsTr("Stop sharing")
@@ -6858,23 +7631,26 @@ Window {
         Row {
             // Viewing: Take control (ppt-sharing-viewer-controls'
             // takeControlPptBtn).
-            BarButton {
-                visible: win.pptViewed
+            CallBarButton {
+                enabled: host.holdOk("PptControlsSection")
+                visible: host.pptViewed
                 icon: "take-control-20"; label: qsTr("Take control"); tip: qsTr("Take control")
-                onClicked: win.runControl("PptControlsSection")
+                onClicked: host.runControl("PptControlsSection")
             }
-            BarButton {
-                visible: !win.pptViewed
+            CallBarButton {
+                enabled: host.holdOk("PptControlsSection")
+                visible: !host.pptViewed
                 id: pptLayoutB
                 icon: "scb-layout"; label: qsTr("Layout"); tip: qsTr("Layout")
                 onClicked: { pptLayoutMenu.parent = pptLayoutB; pptLayoutMenu.open() }
             }
-            BarButton {
-                visible: !win.pptViewed
-                icon: win.newControls ? "nmc-share-stop" : "call-share-stop-filled"; label: qsTr("Stop sharing"); strong: !win.newControls
+            CallBarButton {
+                enabled: host.holdOk("PptControlsSection")
+                visible: !host.pptViewed
+                icon: host.newControls ? "nmc-share-stop" : "call-share-stop-filled"; label: qsTr("Stop sharing"); strong: !host.newControls
                 iconColor: theme.hc("#B10E1C", "#FFFFFF")
                 tip: qsTr("Stop sharing")
-                onClicked: win.runControl("PptControlsSection")
+                onClicked: host.runControl("PptControlsSection")
             }
         }
     }
@@ -6919,10 +7695,60 @@ Window {
         confirmText: qsTr("Stop presenting")
         onConfirmed: callBackend.contentShareStop()
     }
-    Component { id: cTransfer; BarButton { icon: "call-transfer"; label: qsTr("Transfer"); tip: qsTr("Transfer"); enabled: win.controlEnabled("CallTransferButtonV2"); checked: picker.visible && picker.mode === "transfer"; onClicked: win.runControl("CallTransferButtonV2") } }
-    Component { id: cConsult; BarButton { icon: "consult"; label: qsTr("Consult"); tip: qsTr("Consult then transfer"); enabled: win.controlEnabled("CallConsultativeTransferButtonV2"); checked: picker.visible && picker.mode === "consult"; onClicked: win.runControl("CallConsultativeTransferButtonV2") } }
-    Component { id: cDialpad; BarButton { icon: "dialpad"; label: qsTr("Dial pad"); tip: qsTr("Dial pad"); enabled: win.controlEnabled("DialpadButton"); checked: dialPad.visible; onClicked: win.runControl("DialpadButton") } }
-    Component { id: cHold; BarButton { icon: "pause"; label: qsTr("Hold"); tip: qsTr("Hold"); enabled: win.controlEnabled("HoldButton"); onClicked: win.runControl("HoldButton") } }
+    Component { id: cTransfer; CallBarButton { icon: "call-transfer"; label: qsTr("Transfer"); tip: qsTr("Transfer"); enabled: win.controlEnabled("CallTransferButtonV2"); checked: picker.visible && picker.mode === "transfer"; onClicked: win.runControl("CallTransferButtonV2") } }
+    Component { id: cConsult; CallBarButton { icon: "consult"; label: qsTr("Consult"); tip: qsTr("Consult then transfer"); enabled: win.controlEnabled("CallConsultativeTransferButtonV2"); checked: picker.visible && picker.mode === "consult"; onClicked: win.runControl("CallConsultativeTransferButtonV2") } }
+    // Merge Calls (merge-calls): Teams desktop's bar while another call is
+    // held, between Transfer and More (measured 2026-12-09: 59 wide).
+    Component { id: cMerge; CallBarButton { icon: "merge-calls"; label: qsTr("Merge Calls", "calling:kdbnmd3pi"); tip: qsTr("Merge Calls", "calling:kdbnmd3pi"); enabled: win.controlEnabled("MergeCallsButton"); checked: mergeDialog.visible; onClicked: win.runControl("MergeCallsButton") } }
+    // Teams' "Choose a call to merge" (Teams desktop 26304, measured
+    // 2026-12-09 with ost-test1 holding ost-test2 for ost-test3): 400 x 224,
+    // padding 24, radius 8; the title 20/28 semibold; a row per held call,
+    // selected (brand fill): a 32 px group picture, "Call with" 14/20 over
+    // the person 12/16; [Cancel] [Merge] 96 x 32 at the bottom right.
+    ConfirmDialog {
+        id: mergeDialog
+        dialogWidth: 400
+        bodyless: true
+        body: ""
+        title: qsTr("Choose a call to merge", "calling:k7reyzsj")
+        cancelText: qsTr("Cancel")
+        confirmText: qsTr("Merge", "calling:kaqwwrroz")
+        buttonsY: 167 + 52 * Math.max(0, win.heldCalls.length - 1)
+        onConfirmed: callBackend.mergeHeldCall(win.mergeChoice)
+        Repeater {
+            model: win.heldCalls
+            delegate: Rectangle {
+                id: mergeRow
+                required property var modelData
+                required property int index
+                readonly property bool chosen: modelData.callId === win.mergeChoice
+                parent: mergeDialog.contentItem
+                x: 24.67; y: 60.67 + 52 * index; width: mergeDialog.width - 49.33; height: 48; radius: 4
+                color: chosen ? theme.brandFill : (mergeHover.hovered ? theme.rowHover : "transparent")
+                border.color: chosen ? theme.hc(theme.text, theme.hcHighlight) : theme.stroke; border.width: chosen ? 2 : 1
+                HoverHandler { id: mergeHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: win.mergeChoice = mergeRow.modelData.callId }
+                Rectangle {
+                    id: mergeIcon
+                    x: 10; anchors.verticalCenter: parent.verticalCenter
+                    width: 32; height: 32; radius: 16
+                    color: theme.pick("#E6E6E6", "#3D3D3D", "#000000")
+                    FluentIcon { anchors.centerIn: parent; name: "people-team-20"; size: 20; color: theme.textSecondary }
+                }
+                Column {
+                    x: 50; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 60
+                    Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: qsTr("Call with", "calling:k2xbdayse"); font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: mergeRow.chosen ? theme.textOnBrand : theme.text }
+                    Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: mergeRow.modelData.name || ""; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: mergeRow.chosen ? theme.textOnBrand : theme.textSecondary }
+                }
+                Accessible.role: Accessible.ListItem
+                Accessible.name: qsTr("Call with %1").arg(mergeRow.modelData.name || "")
+                Accessible.selected: mergeRow.chosen
+                Accessible.onPressAction: win.mergeChoice = mergeRow.modelData.callId
+            }
+        }
+    }
+    Component { id: cDialpad; CallBarButton { icon: "dialpad"; label: qsTr("Dial pad"); tip: qsTr("Dial pad"); enabled: win.controlEnabled("DialpadButton"); checked: dialPad.visible; onClicked: win.runControl("DialpadButton") } }
+    Component { id: cHold; CallBarButton { icon: "pause"; label: qsTr("Hold"); tip: qsTr("Hold"); enabled: win.controlEnabled("HoldButton"); onClicked: win.runControl("HoldButton") } }
     // Held: Teams' "Resume" text button in the contextual group.
     Component {
         id: cResume
@@ -6939,8 +7765,11 @@ Window {
                     FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "play-20"; size: 20; color: theme.onFill(hcFill12, theme.text) }
                     Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Resume"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.onFill(hcFill12, theme.text) }
                 }
-                HoverHandler { id: rph; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: win.runControl("ResumeButton") }
+                // (not while a transfer is out: Teams' bar waits)
+                readonly property bool usable: win.transferState !== "transferring"
+                opacity: usable ? 1 : 0.4
+                HoverHandler { id: rph; enabled: hcFill12.usable; cursorShape: Qt.PointingHandCursor }
+                TapHandler { enabled: hcFill12.usable; onTapped: win.runControl("ResumeButton") }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Resume")
             }
@@ -6948,11 +7777,11 @@ Window {
     }
     // Copilot (meeting-collab-button): Teams' Copilot mark, filled while
     // its pane is open; "Open Copilot (Alt+C)" / "Close Copilot".
-    Component { id: cCopilot; BarButton { icon: win.side === "copilot" ? "copilot-filled-48" : "ai-copilot"; label: qsTr("Copilot"); checked: win.side === "copilot"; tip: win.side === "copilot" ? qsTr("Close Copilot") : qsTr("Open Copilot"); shortcut: win.side === "copilot" ? "" : "Alt+C"; enabled: win.controlEnabled("MeetingCollabButton"); onClicked: win.runControl("MeetingCollabButton") } }
-    Component { id: cChat; BarButton { icon: win.newControls ? "nmc-chat" : "call-chat"; label: qsTr("Chat"); checked: win.side === "chat"; tip: win.side === "chat" ? qsTr("Hide conversation") : qsTr("Show conversation"); enabled: win.controlEnabled("ChatButton"); onClicked: win.runControl("ChatButton") } }
+    Component { id: cCopilot; CallBarButton { icon: win.side === "copilot" ? "copilot-filled-48" : "ai-copilot"; label: qsTr("Copilot"); checked: win.side === "copilot"; tip: win.side === "copilot" ? qsTr("Close Copilot") : qsTr("Open Copilot"); shortcut: win.side === "copilot" ? "" : "Alt+C"; enabled: win.controlEnabled("MeetingCollabButton"); onClicked: win.runControl("MeetingCollabButton") } }
+    Component { id: cChat; CallBarButton { icon: win.newControls ? "nmc-chat" : "call-chat"; label: qsTr("Chat"); checked: win.side === "chat"; tip: win.side === "chat" ? qsTr("Hide conversation") : qsTr("Show conversation"); enabled: win.controlEnabled("ChatButton"); onClicked: win.runControl("ChatButton") } }
     Component {
         id: cPeople
-        BarButton {
+        CallBarButton {
             id: peopleButton
             icon: win.newControls ? "nmc-people" : "call-people"; label: qsTr("People"); checked: win.side === "people"
             readonly property int count: win.roster.length
@@ -6968,7 +7797,7 @@ Window {
                 : (peopleButton.count === 0 || win.newControls ? "" : (qsTr("%n participants.", "", peopleButton.count) + " ")) + (win.side === "people" ? qsTr("Hide participants") : qsTr("Show participants"))
             // Teams: that count as a red badge; else how many are here
             // (meetings, from 2).
-            // (badge and badgeAlert are BarButton's, an inline component
+            // (badge and badgeAlert are CallBarButton's, an inline component
             // declared further down, whose members qmllint doesn't resolve.)
             // qmllint disable missing-property
             badge: !win.meeting ? 0 : peopleButton.attention > 0 ? peopleButton.attention : win.roster.length > 1 ? win.roster.length : 0
@@ -6982,23 +7811,23 @@ Window {
     // label is always calling_raise_hand_icon_label ("Raise"), shown active
     // while your hand is up; only its tooltip (and aria label) says Lower.
     // Full screen is the same: one "Full screen" label, toggled.
-    Component { id: cRaise;BarButton { icon: "call-raise"; label: qsTr("Raise", "calling:k9th2ytq2"); checked: win.handRaised; tip: win.handRaised ? qsTr("Lower your hand") : qsTr("Raise your hand"); shortcut: "Ctrl+Shift+K"; enabled: win.controlEnabled("RaiseHandsButton"); onClicked: win.runControl("RaiseHandsButton") } }
+    Component { id: cRaise;CallBarButton { icon: "call-raise"; label: qsTr("Raise", "calling:k9th2ytq2"); checked: win.handRaised; tip: win.handRaised ? qsTr("Lower your hand") : qsTr("Raise your hand"); shortcut: "Ctrl+Shift+K"; enabled: win.controlEnabled("RaiseHandsButton"); onClicked: win.runControl("RaiseHandsButton") } }
     // The new controls: React holds Raise hand too; its glyph is the
     // emoji-hand, filled in brand while your hand is up.
-    Component { id: cReact; BarButton { icon: !win.newControls ? "call-react" : win.handRaised ? "nmc-react-filled" : "nmc-react"; label: qsTr("React"); checked: reactMenu.visible
+    Component { id: cReact; CallBarButton { icon: !win.newControls ? "call-react" : win.handRaised ? "nmc-react-filled" : "nmc-react"; label: qsTr("React"); checked: reactMenu.visible
             iconColor: win.newControls && win.handRaised ? theme.brand : hovered ? theme.text : theme.textStrong
             tip: !win.newControls ? qsTr("Send a reaction") : win.handRaised ? qsTr("React or lower your hand. Your hand is raised") : qsTr("React or raise your hand. Your hand is not raised"); enabled: win.controlEnabled("ReactionButton"); onClicked: win.runControl("ReactionButton") } }
-    Component { id: cView; BarButton { id: viewB; icon: "call-view"; label: qsTr("View"); tip: qsTr("Change your view"); checked: viewMenu.visible && viewMenu.parent === viewB; enabled: win.controlEnabled("ViewModeButton"); onClicked: win.runControl("ViewModeButton") } }
+    Component { id: cView; CallBarButton { id: viewB; icon: "call-view"; label: qsTr("View"); tip: qsTr("Change your view"); checked: viewMenu.visible && viewMenu.parent === viewB; enabled: win.controlEnabled("ViewModeButton"); onClicked: win.runControl("ViewModeButton") } }
     // Controls: the meeting options (organizers), as Teams opens them.
-    Component { id: cControls; BarButton { id: ctlB; icon: win.newControls ? "nmc-controls" : "call-controls"; label: qsTr("Controls"); checked: controlsMenu.visible; enabled: win.controlEnabled("OrganizerControlButton"); onClicked: win.runControl("OrganizerControlButton"); Component.onCompleted: win.controlsButton = ctlB } }
+    Component { id: cControls; CallBarButton { id: ctlB; icon: win.newControls ? "nmc-controls" : "call-controls"; label: qsTr("Controls"); checked: controlsMenu.visible; enabled: win.controlEnabled("OrganizerControlButton"); onClicked: win.runControl("OrganizerControlButton"); Component.onCompleted: win.controlsButton = ctlB } }
     // Notes: Teams keeps meeting notes in the meeting chat's Notes tab.
-    Component { id: cNotes; BarButton { icon: win.newControls ? "nmc-notes" : "call-notes"; label: qsTr("Notes"); tip: win.side === "notes" ? qsTr("Close notes") : qsTr("Open notes"); checked: win.side === "notes"; enabled: win.controlEnabled("MeetingDetailsButton"); onClicked: win.runControl("MeetingDetailsButton") } }
-    Component { id: cRooms; BarButton { icon: win.newControls ? "nmc-rooms" : "call-rooms"; label: qsTr("Rooms"); tip: win.breakoutRooms.length ? qsTr("Breakout rooms") : qsTr("Create breakout rooms"); checked: win.side === "rooms"; enabled: win.controlEnabled("StartBreakoutRoomButton"); onClicked: win.runControl("StartBreakoutRoomButton") } }
+    Component { id: cNotes; CallBarButton { icon: win.newControls ? "nmc-notes" : "call-notes"; label: qsTr("Notes"); tip: win.side === "notes" ? qsTr("Close notes") : qsTr("Open notes"); checked: win.side === "notes"; enabled: win.controlEnabled("MeetingDetailsButton"); onClicked: win.runControl("MeetingDetailsButton") } }
+    Component { id: cRooms; CallBarButton { icon: host.newControls ? "nmc-rooms" : "call-rooms"; label: qsTr("Rooms"); tip: host.ubarFacts.demotedManager ? qsTr("The organizer removed you from the list of people who can manage rooms.") : host.breakoutRooms.length ? qsTr("Breakout rooms") : qsTr("Create breakout rooms"); checked: host.side === "rooms"; enabled: host.controlEnabled("StartBreakoutRoomButton"); onClicked: host.runControl("StartBreakoutRoomButton") } }
     // A More grid control the user pinned to the bar (new controls): its
     // grid label and glyph.
     Component {
         id: cPinned
-        BarButton {
+        CallBarButton {
             readonly property string ctl: parent ? parent.modelData : ""
             readonly property var entry: win.gridEntry(ctl) || ({ label: "", icon: "" })
             icon: entry.icon; label: entry.label; tip: entry.label
@@ -7017,30 +7846,35 @@ Window {
     // bordered 31.33 tall button, 14/600, padded 12, in an 8 wider slot.
     component BarTextButton: Item {
         id: btb
+        readonly property var host: win
+        readonly property var skin: theme
         property string label
         property string control
         property bool primary: false
         property bool usable: true
         property string tip: ""
+        // Usable, and not disabled by the call's state (ubar.disabled).
+        readonly property bool live: usable && (control === "" || btb.host.holdOk(control))
+        readonly property string shownTip: tip !== "" ? tip : control !== "" ? btb.host.forcedTip(control) : ""
         width: btbText.implicitWidth + 24.67 + 16; height: bar.height
         Rectangle {
             id: hcFill13
             anchors.centerIn: parent
             width: btbText.implicitWidth + 24.67; height: 31.33; radius: 4
-            color: btb.primary ? (!btb.usable ? theme.pick("#F0F0F0", "#333333", "#000000") : btbHover.hovered ? theme.brandHover : theme.brandFill)
-                : btbHover.hovered ? theme.menuHover : theme.surface
-            border.color: btb.primary ? "transparent" : theme.stroke; border.width: 0.67
+            color: btb.primary ? (!btb.live ? btb.skin.pick("#F0F0F0", "#333333", "#000000") : btbHover.hovered ? btb.skin.brandHover : btb.skin.brandFill)
+                : btbHover.hovered ? btb.skin.menuHover : btb.skin.surface
+            border.color: btb.primary ? "transparent" : btb.skin.stroke; border.width: 0.67
             Text {
                 id: btbText
                 anchors.centerIn: parent
                 textFormat: Text.PlainText
                 text: btb.label
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                color: !btb.usable ? theme.disabled : btb.primary ? theme.textOnBrand : theme.onFill(hcFill13, theme.text)
+                font.family: btb.skin.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                color: !btb.live ? btb.skin.disabled : btb.primary ? btb.skin.textOnBrand : btb.skin.onFill(hcFill13, btb.skin.text)
             }
-            HoverHandler { id: btbHover; cursorShape: btb.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
-            TapHandler { enabled: btb.usable; onTapped: win.runControl(btb.control) }
-            ToolTip.visible: btb.tip !== "" && btbHover.hovered; ToolTip.text: btb.tip
+            HoverHandler { id: btbHover; cursorShape: btb.live ? Qt.PointingHandCursor : Qt.ArrowCursor }
+            TapHandler { enabled: btb.live; onTapped: btb.host.runControl(btb.control) }
+            ToolTip.visible: btb.shownTip !== "" && btbHover.hovered; ToolTip.text: btb.shownTip
         }
         Accessible.role: Accessible.Button
         Accessible.name: btb.label
@@ -7052,52 +7886,94 @@ Window {
     // their glyph (PlayCircle filled, DismissCircle) and label, as wide as
     // the label (measured 2026-11-18: "Start event" 53.4, "End event"
     // 49.3), greyed while a presenter starts or ends it.
-    Component { id: cStartEvent; BarButton { icon: "play-circle-20-filled"; label: win.startLabel; labelPad: 1.33; enabled: !win.liveEvent.busy
+    Component { id: cStartEvent; CallBarButton { icon: "play-circle-20-filled"; label: win.startLabel; labelPad: 1.33; enabled: !win.liveEvent.busy
         tip: win.liveEvent.busy ? (win.liveEvent.streaming ? qsTr("A presenter already started the event") : qsTr("A presenter already started the meeting")) : win.startLabel
         onClicked: win.runControl("StagingRoomStartMeetingButton") } }
-    Component { id: cEndEvent; BarButton { icon: "dismiss-circle-20"; label: win.endLabel; labelPad: 1.33; enabled: !win.liveEvent.busy
+    Component { id: cEndEvent; CallBarButton { icon: "dismiss-circle-20"; label: win.endLabel; labelPad: 1.33; enabled: !win.liveEvent.busy
         tip: win.liveEvent.busy ? (win.isEvent ? qsTr("Someone already ended the event") : qsTr("Someone already ended the meeting")) : win.endLabel
         onClicked: win.runControl("StagingRoomEndMeetingButton") } }
-    Component { id: cQna; BarButton { icon: "chat-bubbles-question-20"; label: "Q&A"; tip: "Q&A"; checked: win.side === "qna"; onClicked: win.runControl("YammerQnaButton") } }
+    Component { id: cQna; CallBarButton { icon: "chat-bubbles-question-20"; label: "Q&A"; tip: "Q&A"; checked: win.side === "qna"; onClicked: win.runControl("YammerQnaButton") } }
     Component { id: cReturnMain; BarTextButton { label: qsTr("Return"); control: "BreakoutRoomReturnToMainButton" } }
-    Component { id: cApps; BarButton { id: appsB; icon: "call-apps"; label: qsTr("Apps"); tip: appsMenu.visible ? qsTr("Close apps") : qsTr("Find apps and more"); checked: appsMenu.visible && appsMenu.parent === appsB; onClicked: win.runControl("MeetingAppsAddButton") } }
-    Component { id: cMore; BarButton { icon: win.newControls ? "nmc-more" : "call-more"; label: qsTr("More"); tip: qsTr("More actions"); checked: moreMenu.visible || newMore.visible; dropTarget: win.dragZone === "more"; onClicked: win.runControl("MoreButton") } }
+    // Teams' PlatformTabSection: a button per meeting app tab (its icon and
+    // name) opening the app's side panel.
+    Component {
+        id: cAppTabs
+        Row {
+            // (Set up by the window: qmllint can't see the inline
+            // CallBarButton's properties from a delegate, nor the window from
+            // a component.)
+            Repeater {
+                CallBarButton { required property var modelData }
+                Component.onCompleted: win.setUpAppTabs(this)
+            }
+        }
+    }
+    Component { id: cApps; CallBarButton { icon: "call-apps"; label: qsTr("Apps"); enabled: win.transferState !== "transferring"; Component.onCompleted: win.setUpAppsButton(this) } }
+    Component { id: cMore; CallBarButton { icon: win.newControls ? "nmc-more" : "call-more"; label: qsTr("More"); tip: qsTr("More actions"); checked: moreMenu.visible || newMore.visible; dropTarget: win.dragZone === "more"; enabled: win.transferState !== "transferring"; onClicked: win.runControl("MoreButton") } }
+    /// Teams' Camera disabled reasons as their tooltips (ubar
+    /// CameraReason, first match wins).
+    function cameraReasonText(r) {
+        return ({
+            InUse: qsTr("Your camera is being used by another application. Close the other application, then rejoin the call to share video."),
+            NoCamera: qsTr("No available camera found"),
+            Admin: qsTr("Video sharing is disabled by the administrator"),
+            RestrictedStaging: qsTr("Unavailable until the meeting starts"),
+            Restricted: qsTr("Only select participants can share video"),
+            General: qsTr("Video call is disabled")
+        })[r] || ""
+    }
+    /// Teams' Mic disabled reasons (ubar MicReason).
+    function micReasonText(r) {
+        return ({
+            RestrictedStaging: qsTr("Unavailable until the meeting starts"),
+            Restricted: qsTr("Only select participants can unmute"),
+            NoDevices: qsTr("No audio devices available"),
+            NoDeviceSelected: qsTr("No Device Selected"),
+            Policy: qsTr("Microphone disabled due to policy.")
+        })[r] || ""
+    }
     Component {
         id: cCamera
-        BarButton {
+        CallBarButton {
             id: camB
-            // The new controls draw the regular glyphs in #424242.
-            icon: win.newControls ? (win.cameraOn ? "nmc-camera" : "nmc-camera-off") : win.cameraOn ? "call-camera-filled" : "call-camera-off-filled"
-            label: qsTr("Camera"); strong: !win.newControls
+            // Teams' VideoButton: the glyph of the state it's heading for
+            // (on while it turns on), Video Prohibited when attendee video
+            // is off; the new controls draw the regular glyphs in #424242.
+            readonly property bool on: host.cameraOn || host.cameraPending
+            icon: host.videoRestricted ? (host.newControls ? "video-prohibited-20" : "video-prohibited-20-filled")
+                : host.newControls ? (on ? "nmc-camera" : "nmc-camera-off") : on ? "call-camera-filled" : "call-camera-off-filled"
+            label: qsTr("Camera"); strong: !host.newControls
             // Teams' disabled reasons, first match wins (§3).
-            readonly property string disabledReason: !win.canVideo ? qsTr("No available camera found")
-                : win.videoRestricted ? qsTr("Only select participants can share video") : ""
-            tip: disabledReason.length > 0 ? disabledReason : win.cameraOn ? qsTr("Turn camera off") : qsTr("Turn camera on")
-            shortcut: disabledReason.length > 0 ? "" : "Ctrl+Shift+O"
-            enabled: win.controlEnabled("VideoButton") && !win.videoRestricted
+            readonly property string disabledReason: host.cameraReasonText(host.ubar.cameraReason || "")
+            tip: host.cameraPending ? qsTr("Turning on camera…") : host.cameraOn ? qsTr("Turn camera off") : qsTr("Turn camera on")
+            shortcut: "Ctrl+Shift+O"
             // Teams' Camera ▾ (video-button-configure, "Open video options").
             split: true; chevronLabel: qsTr("Open video options")
             chevronChecked: videoFlyout.visible && videoFlyout.parent === camB
-            onClicked: win.runControl("VideoButton")
+            onClicked: host.runControl("VideoButton")
             onChevronClicked: { videoFlyout.parent = camB; videoFlyout.open() }
         }
     }
     Component {
         id: cMic
-        BarButton {
+        CallBarButton {
             id: micB
-            // Teams' getIconTitle: "speaker-mute" while the audio is off.
-            icon: !win.hasAudio ? (win.newControls ? "speaker-mute-20" : "speaker-mute-20-filled")
-                : win.newControls ? (win.muted ? "nmc-mic-off" : "nmc-mic") : win.muted ? "call-mic-off-filled" : "call-mic-filled"
-            label: qsTr("Mic"); strong: !win.newControls
-            tip: win.micRestricted ? qsTr("Only select participants can unmute")
-                : !win.hasAudio ? qsTr("Turn audio on") : win.muted ? qsTr("Unmute mic") : qsTr("Mute mic")
-            shortcut: win.micRestricted ? "" : "Ctrl+Shift+M"
-            enabled: win.controlEnabled("MicrophoneButton") && !win.micRestricted
+            // Teams' getIconTitle: "speaker-mute" while the audio is off,
+            // Mic Prohibited for a restricted attendee, and while the mic
+            // is on its level in the glyph (enableMicVolumeIndicatorInUbarMicIcon).
+            icon: !host.hasAudio ? (host.newControls ? "speaker-mute-20" : "speaker-mute-20-filled")
+                : host.muted && host.micRestricted ? (host.newControls ? "mic-prohibited-20" : "mic-prohibited-20-filled")
+                : host.newControls ? (host.muted ? "nmc-mic-off" : "nmc-mic") : host.muted ? "call-mic-off-filled" : "call-mic-filled"
+            label: qsTr("Mic"); strong: !host.newControls
+            readonly property string disabledReason: host.micReasonText(host.ubar.micReason || "")
+            tip: !host.hasAudio ? qsTr("Turn audio on")
+                : host.muted ? qsTr("Unmute mic")
+                : host.speakerMutedIndication && host.speakerMuted ? qsTr("Mute mic (speaker is muted)") : qsTr("Mute mic")
+            shortcut: "Ctrl+Shift+M"
             split: true; chevronLabel: qsTr("Open audio options")
             chevronChecked: audioFlyout.visible && audioFlyout.parent === micB
-            onClicked: win.runControl("MicrophoneButton")
-            onChevronClicked: win.openAudioOptions(micB)
+            onClicked: host.runControl("MicrophoneButton")
+            onChevronClicked: host.openAudioOptions(micB)
         }
     }
     // Teams' ScreensharingControlButton (someone else presents and their
@@ -7105,7 +7981,7 @@ Window {
     // Stop control.
     Component {
         id: cTakeControl
-        BarButton {
+        CallBarButton {
             readonly property string st: win.controlState.state || "none"
             icon: "take-control-20"
             label: st === "controlling" ? qsTr("Stop control") : st === "requested" ? qsTr("Waiting for approval") : qsTr("Take control")
@@ -7118,7 +7994,7 @@ Window {
     }
     Component {
         id: cShare
-        BarButton {
+        CallBarButton {
             icon: win.newControls ? (win.sharing ? "nmc-share-stop" : "nmc-share") : win.sharing ? "call-share-stop-filled" : "call-share-filled"
             label: win.sharing ? qsTr("Stop sharing") : qsTr("Share"); strong: !win.newControls
             iconColor: win.sharing ? theme.hc("#B10E1C", "#FFFFFF") : win.newControls && !hovered ? theme.textStrong : theme.text
@@ -7162,9 +8038,68 @@ Window {
             }
         }
     }
-    component BarButton: Item {
+    // A meeting app's side panel (its tab in the meeting's side pane,
+    // frameContext sidePanel), under Teams' header: the app's icon and
+    // name, Close.
+    component AppSidePanel: Item {
+        id: ap
+        anchors.fill: parent
+        property var th
+        property var tab
+        property string picture: ""
+        property string thread: ""
+        property string teamThread: ""
+        property string peer: ""
+        /// The meeting's id for a channel meeting's panel ("" for a chat's).
+        property string meetingId: ""
+        signal closeRequested()
+        Item {
+            id: appHead
+            width: parent.width; height: 60
+            Image { x: 16; anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20; fillMode: Image.PreserveAspectFit
+                source: ap.picture
+            }
+            Text {
+                x: 44; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 44 - 56; elide: Text.ElideRight
+                textFormat: Text.PlainText; text: ap.tab.name
+                font.family: ap.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: ap.th.text
+                Accessible.role: Accessible.Heading; Accessible.name: text
+            }
+            Rectangle {
+                x: parent.width - 13 - width; anchors.verticalCenter: parent.verticalCenter; width: 32; height: 32; radius: 4
+                color: appCloseHover.hovered ? ap.th.rowHover : "transparent"
+                FluentIcon { anchors.centerIn: parent; name: appCloseHover.hovered ? "dismiss-20-filled" : "dismiss-20"; size: 20; color: ap.th.textStrong }
+                HoverHandler { id: appCloseHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: ap.closeRequested() }
+                Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
+            }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: ap.th.divider }
+        }
+        WebApp {
+            anchors { top: appHead.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
+            showHeader: false; teamsHost: true; validFirst: true
+            frameContext: "sidePanel"
+            appName: ap.tab.name; appId: ap.tab.app_id
+            // (A channel meeting's id is the meeting's (channelMeetingId); a
+            // chat's the app host fills itself.)
+            hostContext: ap.meetingId ? { entityId: ap.tab.entity_id || "", subEntityId: "", meetingId: ap.meetingId } : { entityId: ap.tab.entity_id || "", subEntityId: "" }
+            // (A channel meeting's: its channel, as the app host knows
+            // channels; the meeting is in meetingId.)
+            hostThread: ap.thread.split(";messageid=")[0]; hostTeamThread: ap.teamThread; hostTabId: ap.tab.id
+            location: ap.peer
+            homeTemplate: ap.tab.content_template
+        }
+    }
+    component CallBarButton: Item {
         id: bb
+        // The window and its theme, read once (the component's own scope
+        // doesn't see the window's ids).
+        readonly property var host: win
+        readonly property var skin: theme
         property string icon
+        /// An image in place of the glyph (a meeting app's icon: its
+        /// picture's URL).
+        property string iconSource: ""
         property string label
         property bool checked: false
         /// Camera, Mic, Share and Leave: #242424 at rest.
@@ -7174,7 +8109,7 @@ Window {
         /// More while a dragged control would be unpinned into it.
         property bool dropTarget: false
         readonly property bool hovered: bbHover.hovered
-        property color iconColor: bb.strong || bbHover.hovered ? theme.text : theme.textStrong
+        property color iconColor: bb.strong || bbHover.hovered ? bb.skin.text : bb.skin.textStrong
         /// A count beside the icon (People: how many are in the meeting).
         property int badge: 0
         /// Show the count as Teams' red alert badge (raised hands, lobby).
@@ -7188,9 +8123,38 @@ Window {
         property bool split: false
         property string chevronLabel: ""
         property bool chevronChecked: false
+        /// The chevron is usable with the button (Teams' split buttons),
+        /// except where a control says otherwise (the Mic's stays usable
+        /// while there is any audio device: subControlDisabled).
+        property bool chevronEnabled: bb.control === "MicrophoneButton" ? bb.host.ubar.micReason !== "NoDevices" && bb.host.holdOk("MicrophoneButton")
+            // Camera ▾ picks another camera (one another app holds) or an
+            // avatar; without a camera only for avatars.
+            : bb.control === "VideoButton" ? bb.host.canVideo && bb.host.holdOk("VideoButton") && (bb.host.ubar.cameraReason !== "NoCamera" || bb.host.avatarsOffered)
+            : bb.usable
+        /// The Mic's glyph with the voice's level in it (MicLevelIcon)
+        /// while the mic is on (Teams' volume renderer).
+        readonly property bool levelIcon: control === "MicrophoneButton" && bb.host.hasAudio && !bb.host.muted
+        readonly property int level: levelIcon ? bb.host.micLevelNow : 0
         /// Teams' tooltip and its keyboard shortcut ("{tip} ({shortcut})").
         property string tip: ""
         property string shortcut: ""
+        /// The control's name in Teams' layout (set where the bar loads it).
+        property string control: ""
+        // Controls that don't set their own: off where Teams forces them off.
+        enabled: control.length === 0 || bb.host.holdOk(control)
+        /// The button itself is usable. A split button whose chevron stays
+        /// usable without it (Mic with no mic selected: Teams' Audio
+        /// settings ▾) sets this rather than enabled, which would take the
+        /// pointer from the chevron too (a disabled item's children get no
+        /// taps).
+        readonly property bool mainEnabled: !split || control.length === 0 || bb.host.controlEnabled(control) && bb.disabledTip.length === 0
+        readonly property bool usable: enabled && mainEnabled
+        /// Disabled: the reason in place of the tooltip, without the
+        /// shortcut (Teams' disabledTooltip; the shortcut only shows on an
+        /// enabled control). Teams' forced reasons by default.
+        property string disabledTip: control.length > 0 ? bb.host.disabledTipFor(control) : ""
+        readonly property string shownTip: !bb.usable && disabledTip.length > 0 ? disabledTip
+            : tip + (shortcut.length > 0 && bb.usable ? " (" + shortcut + ")" : "")
         signal clicked()
         signal chevronClicked()
         /// Right-click (the new controls' Move / Pin / Unpin menu), at the
@@ -7198,14 +8162,17 @@ Window {
         signal contextMenu(point p)
         /// The new controls' compact bar (under 480 px): a 32 px button in
         /// a 36 px slot without its label, the chevron 20 wide (slot 54).
-        readonly property bool compact: win.compactBar
+        readonly property bool compact: bb.host.compactBar
         // 48 wide, or wider for a long label (Teams' "Leave room").
         property real labelPad: 8
-        readonly property real bw: compact ? 32 : Math.max(48, Math.ceil(bbLabelMetrics.advanceWidth) + labelPad)
+        /// The widest the button grows for its label (an app tab's name
+        /// is cut short instead).
+        property real maxWidth: 1e9
+        readonly property real bw: compact ? 32 : Math.min(maxWidth, Math.max(48, Math.ceil(bbLabelMetrics.advanceWidth) + labelPad))
         readonly property real bx: compact ? 2 : 4
         readonly property real by: compact ? 3.7 : 6
         readonly property real cw: compact ? 20 : 22
-        TextMetrics { id: bbLabelMetrics; font.family: theme.font; font.pixelSize: 11; text: bb.label }
+        TextMetrics { id: bbLabelMetrics; font.family: bb.skin.font; font.pixelSize: 11; text: bb.label }
         width: split ? bx + bw + cw : bw + 2 * bx; height: compact ? 40 : 60
         // Teams' bar tooltip (Fluent Tooltip, measured on winpc): 10 below
         // the button, its left edge on the button's (or its right edge on
@@ -7218,7 +8185,7 @@ Window {
             parent: bb
             // Not over the screens that replace the bar once the call ends
             // (the test call's results, the call quality survey).
-            visible: bb.tip.length > 0 && bbHover.hovered && !win.barCovered
+            visible: bb.shownTip.length > 0 && bbHover.hovered && !bb.host.barCovered
             delay: 250
             topPadding: 4; bottomPadding: 6; leftPadding: 11; rightPadding: 11
             // Fluent's tooltip is at most 240 wide; longer text wraps
@@ -7229,18 +8196,18 @@ Window {
             y: bb.by + (bb.compact ? 32 : 48) + 10
             contentItem: Text {
                 textFormat: Text.PlainText
-                text: bb.tip + (bb.shortcut.length > 0 ? " (" + bb.shortcut + ")" : "")
-                font.family: theme.font; font.pixelSize: 12
+                text: bb.shownTip
+                font.family: bb.skin.font; font.pixelSize: 12
                 lineHeight: 16; lineHeightMode: Text.FixedHeight
-                color: theme.text
+                color: bb.skin.text
                 wrapMode: Text.Wrap
                 width: Math.min(implicitWidth, 218)
             }
             background: Item {
-                FluentSurface { anchors.fill: parent; depth: 8; radius: 4; color: theme.surface }
+                FluentSurface { anchors.fill: parent; depth: 8; radius: 4; color: bb.skin.surface }
                 Rectangle {
                     width: 8.48; height: 8.48; rotation: 45
-                    color: theme.surface
+                    color: bb.skin.surface
                     x: (bbTip.flip ? bbTip.width - 24 : 24) - width / 2 - 0.67
                     y: -width / 2
                 }
@@ -7253,15 +8220,15 @@ Window {
             topRightRadius: 4; bottomRightRadius: 4
             // The new controls: the hovered half in Teams' bar hover, the
             // other half a shade lighter (Leave in its red tints).
-            color: !win.newControls ? ((chevHover.hovered || bb.chevronChecked) ? theme.rowHover : "transparent")
-                 : (chevHover.hovered || bb.chevronChecked) ? (bb.danger ? theme.nmcLeaveHover : theme.nmcHover)
-                 : bbHover.hovered && bb.enabled ? (bb.danger ? theme.nmcLeaveHoverOther : theme.nmcHoverOther) : "transparent"
+            color: !bb.host.newControls ? ((chevHover.hovered && bb.chevronEnabled || bb.chevronChecked) ? bb.skin.rowHover : "transparent")
+                 : (chevHover.hovered && bb.chevronEnabled || bb.chevronChecked) ? (bb.danger ? bb.skin.nmcLeaveHover : bb.skin.nmcHover)
+                 : bbHover.hovered && bb.usable ? (bb.danger ? bb.skin.nmcLeaveHoverOther : bb.skin.nmcHoverOther) : "transparent"
             // Disabled together with the button (Teams' split buttons).
-            opacity: bb.enabled ? 1 : 0.45
+            opacity: bb.chevronEnabled ? 1 : 0.45
             FluentIcon { x: bb.compact ? 4 : 3; y: bb.compact ? 10 : 16; name: "call-chevron"; size: bb.compact ? 12 : 16
-                         color: theme.onFill(hcFill14, !win.newControls || bb.strong || chevHover.hovered || bb.chevronChecked ? theme.text : theme.textStrong) }
-            HoverHandler { id: chevHover; cursorShape: bb.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
-            TapHandler { enabled: bb.enabled; onTapped: bb.chevronClicked() }
+                         color: bb.skin.onFill(hcFill14, !bb.host.newControls || bb.strong || chevHover.hovered || bb.chevronChecked ? bb.skin.text : bb.skin.textStrong) }
+            HoverHandler { id: chevHover; cursorShape: bb.chevronEnabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
+            TapHandler { enabled: bb.chevronEnabled; onTapped: if (!bb.host.barClickSuppressed()) bb.chevronClicked() }
             Accessible.role: Accessible.Button
             Accessible.name: bb.chevronLabel
         }
@@ -7270,16 +8237,35 @@ Window {
             x: bb.bx; y: bb.by; width: bb.bw; height: bb.compact ? 32 : 48
             radius: 4
             topRightRadius: bb.split ? 0 : 4; bottomRightRadius: bb.split ? 0 : 4
-            color: !win.newControls ? (bbHover.hovered && bb.enabled ? theme.rowHover : "transparent")
-                 : bb.dropTarget ? theme.nmcDropTarget
-                 : bbHover.hovered && bb.enabled ? (bb.danger ? theme.nmcLeaveHover : theme.nmcHover)
-                 : bb.split && chevHover.hovered && bb.enabled ? (bb.danger ? theme.nmcLeaveHoverOther : theme.nmcHoverOther) : "transparent"
-            opacity: bb.enabled ? 1 : 0.45
+            color: !bb.host.newControls ? (bbHover.hovered && bb.usable ? bb.skin.rowHover : "transparent")
+                 : bb.dropTarget ? bb.skin.nmcDropTarget
+                 : bbHover.hovered && bb.usable ? (bb.danger ? bb.skin.nmcLeaveHover : bb.skin.nmcHover)
+                 : bb.split && chevHover.hovered && bb.usable ? (bb.danger ? bb.skin.nmcLeaveHoverOther : bb.skin.nmcHoverOther) : "transparent"
+            opacity: bb.usable ? 1 : 0.45
+            // A meeting app's button (PlatformTabSection): the app's own
+            // colour icon, 20 px, where the glyph goes.
+            Image {
+                visible: !!bb.iconSource
+                x: bb.compact ? 6 : (bb.bw - 20) / 2; y: bb.compact ? 6 : 6
+                width: 20; height: 20; fillMode: Image.PreserveAspectFit; asynchronous: true
+                source: bb.iconSource
+            }
+            MicLevelIcon {
+                visible: bb.levelIcon
+                x: bb.compact ? 6 : (bb.bw - 25) / 2; y: bb.compact ? 6 : 3.5
+                size: bb.compact ? 20 : 25; level: bb.level
+                // Teams' --volumeColor (light, dark, High contrast), and its
+                // hover colour.
+                fill: bb.skin.pick(bbHover.hovered ? "#FFFFFF" : "#C5CBFA", bbHover.hovered ? "#3D3E78" : "#5B5FC7",
+                                 bbHover.hovered ? bb.skin.text : bb.skin.brand)
+                color: bb.skin.onFill(hcFill15, bb.iconColor)
+            }
             FluentIcon {
+                visible: !bb.levelIcon && !bb.iconSource
                 x: bb.compact ? 6 : (bb.bw - 25) / 2; y: bb.compact ? 6 : 3.5
                 // The new controls draw a checked control's glyph in brand
                 // (white in High contrast).
-                name: bb.icon; size: bb.compact ? 20 : 25; color: theme.onFill(hcFill15, win.newControls && (bb.checked || bb.dropTarget) ? theme.nmcChecked : bb.iconColor)
+                name: bb.icon; size: bb.compact ? 20 : 25; color: bb.skin.onFill(hcFill15, bb.host.newControls && (bb.checked || bb.dropTarget) ? bb.skin.nmcChecked : bb.iconColor)
                 // Teams' alert badge (roster-button-badge): 18 px with a
                 // 2 px white ring, #C50F1F, 10/700 white, 16 px right of
                 // and 1.8 px above the glyph's corner.
@@ -7287,30 +8273,30 @@ Window {
                     visible: bb.badge > 0 && bb.badgeAlert
                     x: 16; y: -1.8
                     width: Math.max(18, bbAlert.implicitWidth + 8); height: 18; radius: 10
-                    color: theme.hc("#C50F1F", "#000000")
+                    color: bb.skin.hc("#C50F1F", "#000000")
                     border.color: "white"; border.width: 2
                     Text {
                         id: bbAlert
                         anchors.centerIn: parent
                         textFormat: Text.PlainText
                         text: bb.badge
-                        font.family: theme.font; font.pixelSize: 10; font.weight: Font.Bold
+                        font.family: bb.skin.font; font.pixelSize: 10; font.weight: Font.Bold
                         color: "white"
                     }
                 }
                 Rectangle {
                     visible: bb.premium
                     x: -4; y: -3; width: 14; height: 14; radius: 7
-                    color: theme.pick("#E8EBFA", "#3D3E66", "#000000")
-                    FluentIcon { anchors.centerIn: parent; name: "premium-16"; size: 10; color: theme.onFill(hcFill15, theme.brand) }
+                    color: bb.skin.pick("#E8EBFA", "#3D3E66", "#000000")
+                    FluentIcon { anchors.centerIn: parent; name: "premium-16"; size: 10; color: bb.skin.onFill(hcFill15, bb.skin.brand) }
                 }
                 Text {
                     visible: bb.badge > 0 && !bb.badgeAlert
                     x: parent.width - 2; y: -1
                     textFormat: Text.PlainText
                     text: bb.badge
-                    font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold
-                    color: theme.onFill(hcFill15, bb.iconColor)
+                    font.family: bb.skin.font; font.pixelSize: 10; font.weight: Font.DemiBold
+                    color: bb.skin.onFill(hcFill15, bb.iconColor)
                 }
             }
             Text {
@@ -7320,16 +8306,19 @@ Window {
                 textFormat: Text.PlainText
                 text: bb.label
                 elide: Text.ElideRight
-                color: theme.onFill(hcFill15, bb.strong || bbHover.hovered || (win.newControls && bb.checked) ? theme.text : theme.textStrong)
-                font.family: theme.font; font.pixelSize: 11
+                color: bb.skin.onFill(hcFill15, bb.strong || bbHover.hovered || (bb.host.newControls && bb.checked) ? bb.skin.text : bb.skin.textStrong)
+                font.family: bb.skin.font; font.pixelSize: 11
             }
+            // Teams' open-panel bar: 2 px, 66 % of the button, 5 px under it
+                // (the compact bar keeps it inside its 40 px).
             Rectangle {
                 visible: bb.checked
-                x: 0.7; y: bb.compact ? 34.3 : 50.3; width: bb.bw - 1.3; height: 2; radius: 1
-                color: win.newControls ? theme.nmcChecked : theme.brand
+                x: bb.compact ? 0.7 : bb.bw * 0.17; y: bb.compact ? 34.3 : 53
+                width: bb.compact ? bb.bw - 1.3 : bb.bw * 0.66; height: 2; radius: 1
+                color: bb.host.newControls ? bb.skin.nmcChecked : bb.skin.brand
             }
-            HoverHandler { id: bbHover; cursorShape: bb.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
-            TapHandler { onTapped: if (bb.enabled) bb.clicked() }
+            HoverHandler { id: bbHover; cursorShape: bb.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
+            TapHandler { onTapped: if (bb.usable && !bb.host.barClickSuppressed()) bb.clicked() }
             TapHandler {
                 acceptedButtons: Qt.RightButton
                 onTapped: (ev) => bb.contextMenu(hcFill15.mapToItem(bb, ev.position.x, ev.position.y))
@@ -7338,12 +8327,103 @@ Window {
         Accessible.role: Accessible.Button
         Accessible.name: bb.label
     }
+    // Teams' network reconnect (TASK-0628; pluginless reconnectTimeLimit
+    // 90 s, calling screen Reconnecting / 2pReconnecting): once the media
+    // path stops answering ICE consent for 10 s the stage says "Hold on"
+    // while the call waits for it to come back; back within 90 s, the call
+    // goes on; otherwise it's ended and the window says it dropped, with
+    // Call back (a call) or Rejoin (a meeting).
+    property bool reconnecting: false
+    property real reconnectingSince: 0
+    // Who to call back once it dropped (the call's peer goes with it).
+    property string dropPeer: ""
+    property string dropPeerId: ""
+    // A dropped group chat's call is joined again by its thread.
+    property string dropThread: ""
+    signal callBack(string mri, string name)
+    readonly property int reconnectAfterMs: 10000
+    readonly property int reconnectLimitMs: 90000
+    Timer {
+        interval: 1000; repeat: true
+        // (a call with our audio: a town hall's stream or "Don't use audio"
+        // has no media path of ours to watch)
+        running: win.state === "connected" && !win.testCall && win.hasAudio && !win.streaming
+        onRunningChanged: if (!running) win.reconnecting = false
+        onTriggered: {
+            var age = callBackend.callMediaPathAgeMs()
+            // No path watched (none yet, or the call back from a waiting
+            // or consult call): nothing to hold on for.
+            if (age < 0) { win.reconnecting = false; return }
+            if (!win.reconnecting && age >= win.reconnectAfterMs) {
+                console.info("RECONNECT: media path silent for", age, "ms")
+                win.reconnecting = true
+                win.reconnectingSince = Date.now()
+                win.contentItem.Accessible.announce(qsTr("Hold on"))
+            } else if (win.reconnecting && age < win.reconnectAfterMs) {
+                console.info("RECONNECT: media path back")
+                win.reconnecting = false
+            } else if (win.reconnecting && Date.now() - win.reconnectingSince >= win.reconnectLimitMs) {
+                console.info("RECONNECT: gave up; the call dropped")
+                win.reconnecting = false
+                win.dropPeer = win.peer
+                win.dropPeerId = callBackend.callPeerId
+                win.dropThread = callBackend.callThreadId
+                win.retryReason = win.meeting ? "networkReconnectMeeting" : "networkReconnect"
+                callBackend.hangUp()
+            }
+        }
+    }
+    Rectangle {
+        visible: win.reconnecting && win.state === "connected"
+        anchors.fill: stage
+        z: 50
+        radius: stage.radius
+        color: theme.callBackground
+        Column {
+            anchors.centerIn: parent
+            width: Math.min(parent.width - 40, 520)
+            spacing: 15
+            Row {
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: 15
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "call-missed-20"; size: 24; color: theme.text }
+                Text {
+                    textFormat: Text.PlainText
+                    text: qsTr("Hold on")
+                    font.family: theme.font; font.pixelSize: 18; font.weight: Font.DemiBold
+                    lineHeight: 25.7; lineHeightMode: Text.FixedHeight
+                    color: theme.text
+                    Accessible.role: Accessible.Heading
+                    Accessible.name: text
+                }
+            }
+            Text {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                text: win.meeting ? qsTr("Looks like something went wrong. We're trying to get you back into the meeting.")
+                                  : qsTr("Looks like something went wrong. We're trying to get you back on the call.")
+                font.family: theme.font; font.pixelSize: 14
+                lineHeight: 20; lineHeightMode: Text.FixedHeight
+                color: theme.text
+            }
+        }
+    }
     RetryScreen {
         anchors.fill: parent; anchors.topMargin: titleRow.height
         z: 100
         visible: win.retryReason !== ""
         reason: win.retryReason
-        onRetry: { win.retryReason = ""; win.rejoin() }
+        // A dropped 1:1 call is called back; anything else rejoined.
+        onRetry: {
+            var r = win.retryReason
+            win.retryReason = ""
+            if ((r === "networkReconnect" || r === "callDropped") && win.dropPeerId) win.callBack(win.dropPeerId, win.dropPeer)
+            // a dropped group chat's call: that chat's call again
+            else if (r === "networkReconnectMeeting" && win.dropThread) win.rejoinCall(win.dropThread, win.dropPeer)
+            else win.rejoin()
+        }
         onDismiss: win.retryReason = ""
     }
     signal handoffDone()
@@ -7392,7 +8472,7 @@ Window {
         cameraOn: win.cameraOn
         mode: win.presentingState.mode || "ContentOnly"
         backgroundId: win.presentingState.background ? win.presentingState.background.id : ""
-        onShare: kind => { close(); win.shareKind = kind; win.startShare(kind) }
+        onShare: kind => { close(); win.startShare(kind) }
         onPickMode: m => win.setPresenterMode(m)
         onPickBackground: b => win.setPresenterBackground(JSON.stringify(b))
         onContentCamera: type => contentCameraDialog.openFor(type)
@@ -7418,7 +8498,7 @@ Window {
     // content, as the screen does.
     ContentCameraDialog {
         id: contentCameraDialog
-        onShare: device => { win.shareKind = "camera"; callBackend.startContentCamera(device) }
+        onShare: device => callBackend.startContentCamera(device)
     }
     function contentCameraDialogForTest() { return contentCameraDialog }
     function sharingBarForTest() { return sharingBarLoader.item }
@@ -7463,6 +8543,8 @@ Window {
     }
     property int eventFailures: 0
     function startEventForTest() { startEventDialog.close(); callBackend.setEventLive(true) }
+    function restartEventForTest() { restartEventAsk.open(); return { title: restartEventAsk.title, body: restartEventAsk.body, confirm: restartEventAsk.confirmText } }
+    function confirmRestartForTest() { restartEventAsk.close(); restartEventAsk.confirmed() }
     function streamForTest() { return { playing: streamPlayer.playing, waiting: streamPlayer.waiting, error: streamPlayer.error, staging: stagingScreen.visible } }
     function endEventForTest() { endEventDialog.close(); callBackend.setEventLive(false) }
     function leaveSplitForTest() { return leaveButton.split }
@@ -7590,14 +8672,48 @@ Window {
         // A chat's group call isn't a meeting (Teams' CQF call types).
         return scheduled || adhocMeeting ? "meeting" : "group"
     }
+    // You hung up (Leave, Ctrl+Shift+H): Teams' short-call prompt asks why
+    // when that was soon after connecting (TASK-0628); when the call
+    // began, for its "Call ended: <seconds>".
+    property bool leftByMe: false
+    property real startedAt: 0
+    // (connectedAt is cleared as the call ends; this one is kept for it)
+    property real connectedMark: 0
+    // A held call's clock given back before its "connected" (see
+    // onCallConnectedAtMsChanged): its mark then.
+    property real nextConnectedMark: 0
     Connections {
         target: win
         function onStateChanged() {
-            if (win.state === "connected") { win.qualitySurvey = null; return }
+            if (win.state === "calling" || win.state === "connecting") { if (!win.startedAt) win.startedAt = Date.now(); win.leftByMe = false; win.nextConnectedMark = 0 }
+            if (win.state === "connected") {
+                win.qualitySurvey = null
+                if (!win.startedAt) win.startedAt = Date.now()
+                // Counted from when you connected: the window's clock,
+                // except a meeting's, which runs from the meeting's start
+                // (joined late, yours is now, once per meeting).
+                var meetingClock = win.meetingStartedAt > 0 && win.connectedAt === win.meetingStartedAt
+                if (win.nextConnectedMark > 0) { win.connectedMark = win.nextConnectedMark; win.nextConnectedMark = 0 }
+                else if (!meetingClock) win.connectedMark = win.connectedAt || Date.now()
+                else if (!win.connectedMark) win.connectedMark = Date.now()
+                return
+            }
+            if (win.state === "") { win.startedAt = 0; win.connectedMark = 0; win.leftByMe = false }
             if (win.state !== "ended" || win.testCall || win.qualitySurvey || win.retryReason || win.handoff) return
-            const kind = win.qualityCallKind()
-            if (win.seconds < (kind === "meeting" ? 8 : 5)) return
-            const json = callBackend.callQualitySurvey(kind, win.canVideo)
+            var kind = win.qualityCallKind()
+            var connectedMs = win.connectedMark > 0 ? Date.now() - win.connectedMark : 0
+            if (connectedMs < (kind === "meeting" ? 8000 : 5000)) {
+                // Only for a call that connected and that you ended.
+                if (!win.leftByMe || win.connectedMark <= 0) return
+                var sinceStart = Math.floor((Date.now() - (win.startedAt || win.connectedMark)) / 1000)
+                var shortJson = callBackend.callShortSurvey(kind, connectedMs, sinceStart)
+                if (!shortJson) return
+                win.qualityKind = kind
+                win.qualitySeconds = Math.floor(connectedMs / 1000)
+                win.qualitySurvey = JSON.parse(shortJson)
+                return
+            }
+            var json = callBackend.callQualitySurvey(kind, win.canVideo)
             if (!json) return
             win.qualityKind = kind
             win.qualitySeconds = win.seconds
@@ -7612,9 +8728,9 @@ Window {
         visible: win.state === "ended" && !!win.qualitySurvey
         survey: win.qualitySurvey || ({})
         onSendFeedback: reasons => {
-            const all = (win.qualitySurvey.categories || []).reduce((a, c) => a.concat(c.items), [])
-            const labels = reasons.map(r => (all.find(i => i.id === r) || {}).label).filter(l => !!l)
-            const text = "The call quality had issues" + (labels.length ? ": " + labels.join("; ") : ".")
+            var all = (win.qualitySurvey.categories || []).reduce((a, c) => a.concat(c.items), [])
+            var labels = reasons.map(r => r.indexOf("other: ") === 0 ? r.slice(7) : (all.find(i => i.id === r) || {}).label).filter(l => !!l)
+            var text = (win.qualitySurvey["short"] ? "The call was short" : "The call quality had issues") + (labels.length ? ": " + labels.join("; ") : ".")
             win.qualityFeedback(text, callBackend.callQualityDetails(win.qualityKind, win.qualitySeconds, JSON.stringify(reasons)))
         }
         onFinished: { win.qualitySurvey = null; win.qualitySurveyDone() }

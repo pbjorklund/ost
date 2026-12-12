@@ -129,6 +129,7 @@ fn call() -> OutgoingCall {
         stream: None,
         preheated: false,
         joined_details: None,
+        join_checks: Default::default(),
         ops: Default::default(),
     }
 }
@@ -565,7 +566,10 @@ async fn transfer_names_the_target_and_the_consult_call_it_replaces() {
     let c = call();
     c.transfer(
         target,
-        Some("https://api.flightproxy.teams.microsoft.com/r/1"),
+        &crate::calling::incoming::TransferHow {
+            replaces: Some("https://api.flightproxy.teams.microsoft.com/r/1".into()),
+            ..Default::default()
+        },
     )
     .await
     .unwrap();
@@ -587,10 +591,16 @@ async fn transfer_names_the_target_and_the_consult_call_it_replaces() {
     );
 
     // Only a person can be the target, and only a call with the link.
-    assert!(c.transfer("4:+15551234567", None).await.is_err());
+    assert!(
+        c.transfer("4:+15551234567", &Default::default())
+            .await
+            .is_err()
+    );
     let mut c = call();
     c.transfer_link = None;
-    assert!(err_text(c.transfer(target, None).await).contains("can't be transferred"));
+    assert!(
+        err_text(c.transfer(target, &Default::default()).await).contains("can't be transferred")
+    );
     assert!(err_text(c.park().await).contains("can't be parked"));
 }
 
@@ -2020,6 +2030,17 @@ async fn an_events_live_state_and_layout_are_kept_and_sent() {
     assert_eq!(c.layout_seq, 7);
     // A live state update without a layout keeps the layout.
     assert!(!c.apply_event(&live));
+    assert_eq!(c.event().layout.kind, "SPEAKER");
+    // The start time and breakout managers come on updates of their own
+    // (no meeting capability) and keep the rest.
+    assert!(c.apply_event(&json!({ "body": { "conversationStartTime": "2026-12-08T10:00:01Z" } })));
+    assert_eq!(c.event().conversation_start, "2026-12-08T10:00:01Z");
+    let managers = json!({ "meetingDetails": { "breakoutDetails": { "mainMeetingProperties":
+        { "breakoutRoomManagers": [{ "id": "8:orgid:m" }] } } } });
+    assert!(c.apply_event(&managers));
+    assert_eq!(c.event().breakout_managers, ["8:orgid:m"]);
+    assert_eq!(c.event().conversation_start, "2026-12-08T10:00:01Z");
+    assert_eq!(c.event().phase, "staging");
     assert_eq!(c.event().layout.kind, "SPEAKER");
 
     c.update_live_state(true).await.unwrap();

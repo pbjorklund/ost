@@ -97,9 +97,11 @@ test("the default ~/.local install starts the binary by its full path, with a sp
         const entry = readFileSync(file, "utf8");
         assert.ok(entry.includes(`\nExec="${installed}" %u\n`), entry);
         assert.deepEqual(execBinary(entry), { bin: installed, rest: " %u" });
-        // Everything else as packaged.
+        // Everything else as packaged (the jump list actions' Exec lines
+        // start the same binary).
         const packaged = readFileSync(join(packaging, ID), "utf8");
-        assert.equal(entry.replace(/^Exec=.*$/m, "Exec=ost-desktop %u"), packaged);
+        assert.equal(entry.split(`Exec="${installed}"`).join("Exec=ost-desktop"), packaged);
+        assert.ok(entry.includes(`\nExec="${installed}" msteams:/l/meeting/new\n`), entry);
         validate(file);
         const g = gio(w, join(home, ".local/share"));
         if (g) {

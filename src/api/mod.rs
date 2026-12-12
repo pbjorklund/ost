@@ -65,6 +65,7 @@ pub mod live_share;
 pub mod loop_page;
 pub mod manage_apps;
 mod me;
+pub mod meeting_branding;
 pub mod meeting_copilot;
 pub mod meeting_notes;
 pub mod meeting_options;
@@ -110,6 +111,7 @@ pub mod updates;
 pub mod url_preview;
 pub mod versions;
 pub mod video_clips;
+pub mod voicemail;
 pub mod zip_download;
 
 use anyhow::Result;
@@ -119,7 +121,10 @@ pub use chat::{
     ChatInfo, ChatRefused, MessageInfo, bot_chat, cfet_threads, is_chat_refused,
     known_one_on_one_thread, set_messaging_disabled,
 };
-pub use chat_sync::{Community, engage_communities, known_communities, mark_community_read};
+pub use chat_sync::{
+    Community, community_link, community_link_text, community_unfollow_or_leave,
+    engage_communities, known_communities, mark_community_read,
+};
 pub use me::UserInfo;
 pub use presence::PresenceInfo;
 pub use teams::TeamInfo;
@@ -131,12 +136,12 @@ pub use teams::ChannelInfo;
 
 // Re-export data-returning functions for TUI integration
 pub use chat::{
-    CallParticipant, CallRecord, LiveCall, Member, ThreadMeeting, call_history, call_time_ms,
-    chat_meeting, chat_members, create_group_chat, ensure_one_on_one_chat, ensure_unique_chat,
-    forget_kept_names, known_member_ids, list_chats_data, listed_chats, notes_name,
-    read_messages_data, remove_call, report_call, send_html_with_client, send_message_with_client,
-    send_typing, start_external_chat, strip_html, thread_live_call, thread_meeting,
-    thread_member_ids, user_display_name,
+    CallParticipant, CallRecord, CallVoicemail, LiveCall, Member, ThreadMeeting, call_history,
+    call_history_service, call_time_ms, chat_meeting, chat_members, create_group_chat,
+    ensure_one_on_one_chat, ensure_unique_chat, forget_kept_names, known_member_ids,
+    list_chats_data, listed_chats, notes_name, read_messages_data, remove_call, report_call,
+    send_html_with_client, send_message_with_client, send_typing, start_external_chat, strip_html,
+    thread_live_call, thread_meeting, thread_member_ids, user_display_name,
 };
 pub use me::whoami_data;
 pub use presence::get_presence_data;

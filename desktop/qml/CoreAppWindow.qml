@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import "calendar_place.mjs" as CalPlace
@@ -231,6 +232,11 @@ Window {
                 // More Settings, Device settings and the delegation pane's
                 // links: Settings in the main window, at Teams' section id.
                 onOpenSettings: id => win.openInMain("settings", { id: id })
+                // Speed dial: your contacts' speed dial tag, kept by the
+                // main window's People (TASK-0630).
+                contacts: chatBackend.contactsJson ? (JSON.parse(chatBackend.contactsJson).contacts || []) : []
+                onAddSpeedDial: p => win.openInMain("addSpeedDial", { person: p })
+                onRemoveSpeedDial: c => win.openInMain("removeSpeedDial", { contact: c })
             }
         }
         Loader {

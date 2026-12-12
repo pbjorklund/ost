@@ -37,6 +37,8 @@ Popup {
     readonly property bool avatarOn: avatarsOffered && cameraOn && videoEffects.avatarCamera && !!videoEffects.avatarId
     /// "effects" or "avatars".
     property string tab: "effects"
+    /// Your video effects (read through this, qualified).
+    readonly property var fx: videoEffects
     width: 359.3
     height: col.implicitHeight + 27.4
     padding: 0
@@ -285,28 +287,30 @@ Popup {
             spacing: 6
             height: 50
             EffectTile {
+                visible: root.fx.showNone
                 width: 77; height: 48
                 kind: "none"; label: qsTr("None"); accessibleName: qsTr("No background effect")
-                selected: videoEffects.background === "none"
-                onPicked: videoEffects.setBackground("none")
+                selected: root.fx.applied === "none"
+                onPicked: root.fx.setBackground("none")
             }
             EffectTile {
+                visible: root.fx.showOps
                 width: 77; height: 48
-                kind: "blur"; label: videoEffects.blurLabel
-                blurKind: videoEffects.blurKind
-                selected: videoEffects.background === "blur"
-                onPicked: videoEffects.setBackground("blur")
-                onBlurPicked: kind => videoEffects.setBlur(kind)
+                kind: "blur"; label: root.fx.blurLabel
+                blurKind: root.fx.blurKind
+                selected: root.fx.applied === "blur"
+                onPicked: root.fx.setBackground("blur")
+                onBlurPicked: kind => root.fx.setBlur(kind)
             }
             Repeater {
-                model: videoEffects.catalog.slice(0, 2)
+                model: root.fx.quickImages(2)
                 EffectTile {
                     required property var modelData
                     width: 77; height: 48
                     thumb: modelData.thumb; animated: modelData.animated
                     label: modelData.name; accessibleName: qsTr("%1 background effect").arg(modelData.name)
-                    selected: videoEffects.background === modelData.id
-                    onPicked: videoEffects.setBackground(modelData.id)
+                    selected: root.fx.applied === modelData.id
+                    onPicked: root.fx.setBackground(modelData.id)
                 }
             }
         }

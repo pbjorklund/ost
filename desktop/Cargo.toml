@@ -51,10 +51,11 @@ test-harness = ["teams-cli/dev-hooks"]
 
 [build-dependencies]
 cxx-qt-build = "0.10"
-# Qt WebEngine from its own prefix (the Flatpak BaseApp), see build.rs.
-pkg-config = "0.3"
 
 [dev-dependencies]
+# The engine's local HTTPS test server and signed-in test configuration
+# (teams_cli::test_support) for the backend's network tests; tests only.
+teams-cli = { path = "..", features = ["test-support"] }
 # Paused-clock tests (`#[tokio::test(start_paused = true)]`).
 tokio = { version = "1", features = ["test-util"] }
 # Peer-to-peer D-Bus connections over a socket pair (hfp_calls_bus_tests.rs):

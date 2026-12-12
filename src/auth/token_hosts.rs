@@ -316,7 +316,7 @@ fn token_builder() -> reqwest::ClientBuilder {
 /// before needs no new handshake. A server that goes quiet for
 /// [`READ_TIMEOUT`] fails the request; uploads use [`transfer_client`].
 pub fn http_client() -> reqwest::Client {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if let Some(c) = test_route::client(token_builder().read_timeout(READ_TIMEOUT)) {
         return c;
     }
@@ -336,7 +336,7 @@ pub fn http_client() -> reqwest::Client {
 /// and answers that take a while to start. A dead connection still ends
 /// (TCP keepalive).
 pub fn transfer_client() -> reqwest::Client {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if let Some(c) = test_route::client(token_builder()) {
         return c;
     }
@@ -354,7 +354,7 @@ pub fn transfer_client() -> reqwest::Client {
 /// stock content, pre-authorised download addresses): kept connections and
 /// the connect and read timeouts, with reqwest's usual redirects.
 pub fn plain_client() -> reqwest::Client {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if let Some(c) = test_route::client(plain_builder()) {
         return c;
     }
@@ -387,7 +387,7 @@ fn plain_builder() -> reqwest::ClientBuilder {
 /// (video effects' backgrounds, the clip recorder's music), each body read
 /// with [`crate::net::read_capped`].
 pub fn https_plain_client() -> reqwest::Client {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if let Some(c) = test_route::client(plain_builder().https_only(true)) {
         return c;
     }
@@ -412,7 +412,7 @@ fn redirect_keeps_https(was_https: bool, scheme: &str) -> bool {
 /// the shared clients keep their settings (https only, the redirect
 /// policy, the timeouts) but resolve every host to the test's local HTTPS
 /// server and trust only its certificate authority.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) mod test_route {
     use std::cell::RefCell;
     use std::net::SocketAddr;

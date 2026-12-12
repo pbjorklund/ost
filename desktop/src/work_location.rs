@@ -493,3 +493,8 @@ mod tests {
 #[cfg(test)]
 #[path = "work_location_more_tests.rs"]
 mod more_tests;
+
+// Its network handling against the engine's test server.
+#[cfg(test)]
+#[path = "work_location_net_tests.rs"]
+mod net_tests;

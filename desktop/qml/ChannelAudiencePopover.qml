@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -18,6 +19,7 @@ import QtQuick.Controls.Basic
 //   at 26, its text at 61), which opens the Store's Add agents.
 Popup {
     id: root
+    onAboutToShow: inside.active = true
     property string teamId: ""
     property string teamThread: ""
     property string channelId: ""
@@ -80,79 +82,86 @@ Popup {
         TapHandler { onTapped: r45.tapped() }
     }
 
-    contentItem: Item {
-        implicitHeight: addAgentsRow.y + addAgentsRow.height + 3
-        Heading { id: peopleHead; y: 14; text: qsTr("People") }
-        Row {
-            id: faces
-            x: 19; y: 46; spacing: 9.5
-            Repeater {
-                model: root.people.slice(0, 6)
-                Avatar {
-                    required property var modelData
-                    size: 28; name: modelData.name || "?"; photoId: modelData.mri || ""
-                    presence: root.presences[modelData.mri || ""] || ""
-                    opensProfile: true
+    // What it shows, made when it first opens (TASK-0492).
+    contentItem: Loader {
+        id: inside
+        active: false
+        sourceComponent: Component {
+            Item {
+                implicitHeight: addAgentsRow.y + addAgentsRow.height + 3
+                Heading { id: peopleHead; y: 14; text: qsTr("People") }
+                Row {
+                    id: faces
+                    x: 19; y: 46; spacing: 9.5
+                    Repeater {
+                        model: root.people.slice(0, 6)
+                        Avatar {
+                            required property var modelData
+                            size: 28; name: modelData.name || "?"; photoId: modelData.mri || ""
+                            presence: root.presences[modelData.mri || ""] || ""
+                            opensProfile: true
+                        }
+                    }
                 }
-            }
-        }
-        Text {
-            id: seeAllLink
-            x: 20; y: 95; height: 20
-            text: qsTr("See all")
-            font.family: theme.font; font.pixelSize: 14
-            color: seeAllHover.hovered ? theme.brandHover : theme.brand
-            font.underline: seeAllHover.hovered
-            HoverHandler { id: seeAllHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: { root.close(); root.seeAll() } }
-            Accessible.role: Accessible.Button
-            Accessible.name: text
-        }
-        Heading { id: botsHead; y: 125; textFormat: Text.PlainText; text: qsTr("Agents and bots (%1)").arg(root.bots.length) }
-        Column {
-            id: botRows
-            y: 145
-            Repeater {
-                model: root.bots
+                Text {
+                    id: seeAllLink
+                    x: 20; y: 95; height: 20
+                    text: qsTr("See all")
+                    font.family: theme.font; font.pixelSize: 14
+                    color: seeAllHover.hovered ? theme.brandHover : theme.brand
+                    font.underline: seeAllHover.hovered
+                    HoverHandler { id: seeAllHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: { root.close(); root.seeAll() } }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: text
+                }
+                Heading { id: botsHead; y: 125; textFormat: Text.PlainText; text: qsTr("Agents and bots (%1)").arg(root.bots.length) }
+                Column {
+                    id: botRows
+                    y: 145
+                    Repeater {
+                        model: root.bots
+                        Row45 {
+                            id: botRow
+                            required property var modelData
+                            onTapped: { root.close(); root.openBot(modelData.id) }
+                            Image { x: 12; y: 7; width: 32; height: 32; sourceSize: Qt.size(64, 64); source: { backend.emoticonsVersion; return backend.appPicture(botRow.modelData.icon || "") }
+                                asynchronous: true; fillMode: Image.PreserveAspectFit }
+                            Text { x: 54; y: 13; width: 176; elide: Text.ElideRight; textFormat: Text.PlainText; text: botRow.modelData.name || ""; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.textStrong }
+                            Accessible.role: Accessible.MenuItem
+                            Accessible.name: modelData.name || ""
+                        }
+                    }
+                }
+                Heading { id: teamsHead; y: botRows.y + botRows.height + 4; textFormat: Text.PlainText; text: qsTr("Teams (%1)").arg(1) }
                 Row45 {
-                    id: botRow
-                    required property var modelData
-                    onTapped: { root.close(); root.openBot(modelData.id) }
-                    Image { x: 12; y: 7; width: 32; height: 32; sourceSize: Qt.size(64, 64); source: { backend.emoticonsVersion; return backend.appPicture(botRow.modelData.icon || "") }
-                        asynchronous: true; fillMode: Image.PreserveAspectFit }
-                    Text { x: 54; y: 13; width: 176; elide: Text.ElideRight; textFormat: Text.PlainText; text: botRow.modelData.name || ""; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.textStrong }
+                    id: teamRow
+                    y: teamsHead.y + 20
+                    onTapped: { root.close(); root.seeAll() }
+                    Avatar { x: 12; y: 7; size: 32; square: true; squareRadius: 4; name: root.teamName; photoId: root.teamId ? "team:" + root.teamId : "" }
+                    Text { x: 54; y: 7; width: 176; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.teamName; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.textStrong }
+                    Row {
+                        x: 54; y: 25; spacing: 5
+                        Text { id: membersText; textFormat: Text.PlainText; text: qsTr("%n members", "", root.teamPeople); font.family: theme.font; font.pixelSize: 10; lineHeight: 14; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+                        Rectangle { anchors.verticalCenter: membersText.verticalCenter; width: 1; height: 10; color: theme.divider }
+                        FluentIcon { anchors.verticalCenter: membersText.verticalCenter; name: "home-20"; size: 12; color: theme.textSecondary }
+                    }
                     Accessible.role: Accessible.MenuItem
-                    Accessible.name: modelData.name || ""
+                    Accessible.name: root.teamName
+                }
+                Rectangle { id: line; x: 17; y: teamRow.y + teamRow.height + 7; width: 221; height: 1; color: theme.divider }
+                Rectangle {
+                    id: addAgentsRow
+                    x: 3; y: line.y + 6; width: 249; height: 32; radius: 4
+                    color: addHover.hovered ? theme.menuHover : "transparent"
+                    FluentIcon { x: 23; anchors.verticalCenter: parent.verticalCenter; name: "bot-add-20"; size: 16; color: theme.onFill(addAgentsRow, theme.textStrong) }
+                    Text { x: 58; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Add agents"); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(addAgentsRow, theme.textStrong) }
+                    HoverHandler { id: addHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: { root.close(); root.addAgents() } }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Add agents")
                 }
             }
-        }
-        Heading { id: teamsHead; y: botRows.y + botRows.height + 4; textFormat: Text.PlainText; text: qsTr("Teams (%1)").arg(1) }
-        Row45 {
-            id: teamRow
-            y: teamsHead.y + 20
-            onTapped: { root.close(); root.seeAll() }
-            Avatar { x: 12; y: 7; size: 32; square: true; squareRadius: 4; name: root.teamName; photoId: root.teamId ? "team:" + root.teamId : "" }
-            Text { x: 54; y: 7; width: 176; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.teamName; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.textStrong }
-            Row {
-                x: 54; y: 25; spacing: 5
-                Text { id: membersText; textFormat: Text.PlainText; text: qsTr("%n members", "", root.teamPeople); font.family: theme.font; font.pixelSize: 10; lineHeight: 14; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
-                Rectangle { anchors.verticalCenter: membersText.verticalCenter; width: 1; height: 10; color: theme.divider }
-                FluentIcon { anchors.verticalCenter: membersText.verticalCenter; name: "home-20"; size: 12; color: theme.textSecondary }
-            }
-            Accessible.role: Accessible.MenuItem
-            Accessible.name: root.teamName
-        }
-        Rectangle { id: line; x: 17; y: teamRow.y + teamRow.height + 7; width: 221; height: 1; color: theme.divider }
-        Rectangle {
-            id: addAgentsRow
-            x: 3; y: line.y + 6; width: 249; height: 32; radius: 4
-            color: addHover.hovered ? theme.menuHover : "transparent"
-            FluentIcon { x: 23; anchors.verticalCenter: parent.verticalCenter; name: "bot-add-20"; size: 16; color: theme.onFill(addAgentsRow, theme.textStrong) }
-            Text { x: 58; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Add agents"); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(addAgentsRow, theme.textStrong) }
-            HoverHandler { id: addHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: { root.close(); root.addAgents() } }
-            Accessible.role: Accessible.Button
-            Accessible.name: qsTr("Add agents")
         }
     }
 }

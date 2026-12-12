@@ -252,9 +252,95 @@ impl LossCounter {
     }
 }
 
+/// Teams' QualityLevel for a strength (1 good, 2 poor, 3 bad).
+pub fn quality_level(s: Strength) -> u8 {
+    match s {
+        Strength::Good => 1,
+        Strength::Poor => 2,
+        Strength::Bad => 3,
+    }
+}
+
+/// How long Teams waits between telling the meeting your network strength
+/// (its reportToRemote debounce, 10 s).
+pub const REPORT_INTERVAL_MS: i64 = 10_000;
+
+/// Teams' reportToRemote rules for publishing your network strength to the
+/// meeting (the `clientMediaUfd` state others' clients draw your bars
+/// from; TASK-0646): a change is told at most every 10 s; Good is told only
+/// once something else was; and in a big meeting (100 people or more) a
+/// first report is skipped.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Reporter {
+    /// The level last told (0: none yet).
+    pub reported: u8,
+    pub last_ms: Option<i64>,
+}
+
+impl Reporter {
+    /// The level to publish now, if any, given your strength, the time and
+    /// how many are in the meeting.
+    pub fn due(&mut self, s: Strength, now_ms: i64, participants: usize) -> Option<u8> {
+        let level = quality_level(s);
+        if level == self.reported || (self.reported == 0 && level == 1) {
+            return None;
+        }
+        if self.reported == 0 && participants >= 100 {
+            return None;
+        }
+        if self
+            .last_ms
+            .is_some_and(|t| now_ms - t < REPORT_INTERVAL_MS)
+        {
+            return None;
+        }
+        self.reported = level;
+        self.last_ms = Some(now_ms);
+        Some(level)
+    }
+}
+
+/// The published state's content: Teams' quality event (your participant
+/// id, NetworkStatusIndicator 78, the level, audio, local). Teams hands it
+/// to its media stack as JSON text, but the meeting carries it as an
+/// object: others' clients read `publishedState.content.type` and
+/// `.value` straight off it (`extractEndpointQuality`), so a string
+/// content is never drawn (seen live 2026-12-10: Teams desktop showed no
+/// bars for OST's text content).
+pub fn report_content(participant_id: &str, level: u8) -> serde_json::Value {
+    serde_json::json!({
+        "id": participant_id,
+        "type": 78,
+        "value": level,
+        "mediaType": 0,
+        "isLocalSource": true,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn strength_is_told_as_teams_reports_it() {
+        let mut r = Reporter::default();
+        // Good first: nothing to tell.
+        assert_eq!(r.due(Strength::Good, 0, 3), None);
+        assert_eq!(r.due(Strength::Poor, 1_000, 3), Some(2));
+        // Within 10 s: held back.
+        assert_eq!(r.due(Strength::Bad, 5_000, 3), None);
+        assert_eq!(r.due(Strength::Bad, 11_000, 3), Some(3));
+        assert_eq!(r.due(Strength::Bad, 30_000, 3), None);
+        // Back to good, once something else was told.
+        assert_eq!(r.due(Strength::Good, 40_000, 3), Some(1));
+        // A big meeting: no first report.
+        assert_eq!(Reporter::default().due(Strength::Bad, 0, 150), None);
+        let c = report_content("p-1", 3);
+        assert_eq!(
+            (c["type"].as_u64(), c["value"].as_u64(), c["id"].as_str()),
+            (Some(78), Some(3), Some("p-1"))
+        );
+    }
 
     fn s(missing: f64, t: u64) -> Sample {
         Sample {

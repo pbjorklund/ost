@@ -182,9 +182,35 @@ pub struct Media {
     /// The media processor's estimate of what we can receive (bit/s).
     pub receive_estimate: AtomicU64,
     codecs: Mutex<HashMap<Kind, String>>,
+    /// When the media path last proved it works (an ICE check of theirs
+    /// reached us, or one of ours, a consent check every 4 s, was
+    /// answered): Unix ms, 0 before the first.
+    path_ok_ms: AtomicU64,
+}
+
+/// Unix time now, in ms.
+fn now_unix_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or_default()
 }
 
 impl Media {
+    /// The media path works now (see `path_ok_ms`).
+    pub fn path_alive(&self) {
+        self.path_ok_ms.store(now_unix_ms(), Ordering::Relaxed);
+    }
+
+    /// How long ago the media path last worked (ms), or `None` before it
+    /// ever did. Teams' media stack calls a call disconnected once ICE
+    /// consent stops and reconnects for up to 90 s (pluginless
+    /// `reconnectTimeLimit`).
+    pub fn path_age_ms(&self) -> Option<u64> {
+        let at = self.path_ok_ms.load(Ordering::Relaxed);
+        (at != 0).then(|| now_unix_ms().saturating_sub(at))
+    }
+
     /// The stream of `kind` with SSRC `ssrc` (created on first use).
     pub fn stream(&self, kind: Kind, ssrc: u32) -> Arc<Stream> {
         self.streams
@@ -256,9 +282,50 @@ pub fn current() -> Arc<Media> {
     slot().lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-/// A new call: forget the last one's counts.
-pub fn begin_call() {
-    *slot().lock().unwrap_or_else(|e| e.into_inner()) = Arc::default();
+/// A new media session's counts: its own (a held call's packets never
+/// count for the next call). They become the call's, what call health and
+/// the reconnect watch read, once its path works ([`adopt`]), so a session
+/// that fails to start never takes the place of the one running.
+pub fn new_session() -> Arc<Media> {
+    Arc::default()
+}
+
+/// A new media session's path works: its counts are the call's now.
+pub fn adopt(media: Arc<Media>) {
+    adopt_in(slot(), media);
+}
+
+fn adopt_in(slot: &Mutex<Arc<Media>>, media: Arc<Media>) {
+    let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
+    // A media session that replaces one of the same call (the peer's ICE
+    // restart, a re-offer) and hasn't heard from its path yet goes on from
+    // the last one's sign of life, so the reconnect watch keeps counting a
+    // silence the restarts don't end (a call's end forgets it:
+    // [`forget_path`] in the call window's reset).
+    if media.path_ok_ms.load(Ordering::Relaxed) == 0 {
+        media
+            .path_ok_ms
+            .store(slot.path_ok_ms.load(Ordering::Relaxed), Ordering::Relaxed);
+    }
+    *slot = media;
+}
+
+/// The call shown is a held one taken back (call waiting): its media path
+/// is the held session's, not the counts in the slot, so the reconnect
+/// watch stops judging it rather than read a finished call's silence.
+pub fn forget_path() {
+    current().path_ok_ms.store(0, Ordering::Relaxed);
+}
+
+/// The call shown is a held one taken back (call waiting): call health and
+/// the reconnect watch read its own media session's counts again (the one
+/// it was held for keeps its own, so its silence is never this call's).
+pub fn select(media: Arc<Media>) {
+    select_in(slot(), media);
+}
+
+fn select_in(slot: &Mutex<Arc<Media>>, media: Arc<Media>) {
+    *slot.lock().unwrap_or_else(|e| e.into_inner()) = media;
 }
 
 fn slot() -> &'static Mutex<Arc<Media>> {
@@ -716,6 +783,47 @@ pub fn processing_type(codec: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_held_call_taken_back_reads_its_own_media_again() {
+        // (a slot of its own: other tests' sessions use the shared one)
+        let slot = Mutex::<Arc<Media>>::default();
+        let shown = |slot: &Mutex<Arc<Media>>| slot.lock().unwrap().clone();
+        let held = new_session();
+        adopt_in(&slot, held.clone());
+        held.path_alive();
+        let second = new_session();
+        assert!(
+            Arc::ptr_eq(&shown(&slot), &held),
+            "a session not started yet isn't the call's"
+        );
+        adopt_in(&slot, second.clone());
+        assert!(Arc::ptr_eq(&shown(&slot), &second));
+        select_in(&slot, held.clone());
+        assert!(Arc::ptr_eq(&shown(&slot), &held));
+        // The second call's media, silent a minute now, isn't the shown
+        // call's: the reconnect watch reads the held call's live path.
+        second
+            .path_ok_ms
+            .store(now_unix_ms() - 60_000, Ordering::Relaxed);
+        assert!(shown(&slot).path_age_ms().is_some_and(|a| a < 1000));
+    }
+
+    #[test]
+    fn the_media_path_age_starts_when_it_first_works() {
+        let media = Media::default();
+        assert_eq!(media.path_age_ms(), None);
+        media.path_alive();
+        assert!(media.path_age_ms().is_some_and(|a| a < 1000));
+        media
+            .path_ok_ms
+            .store(now_unix_ms() - 12_000, Ordering::Relaxed);
+        assert!(
+            media
+                .path_age_ms()
+                .is_some_and(|a| (12_000..13_000).contains(&a))
+        );
+    }
 
     #[test]
     fn values_are_written_as_teams_writes_them() {

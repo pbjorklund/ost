@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Window
@@ -70,20 +71,23 @@ Item {
     function pinFirstForTest() { const a = hubAccounts[0]; if (a) pinOrg(a, true); return a ? a.upn : "" }
     function unpinAllForTest() { pinned.forEach(p => backend.setOrgPinned(p.upn, false)); refresh() }
     function orgFlyoutForTest(i) { const p = pinned[i || 0]; if (p) showOrg(p); return !!p }
-    function tenantMenuForTest() { tenantMenu.open() }
+    // The flyout's parts (its list, footer and menus), once what it shows
+    // is made; hubParts() makes it first.
+    function hubParts() { flyoutInside.active = true; return flyout.parts }
+    function tenantMenuForTest() { hubParts().tenantMenu.open() }
     function pinStateForTest() {
         return { tiles: pinned.map((p, i) => ({ upn: p.upn, org: p.org, current: !!p.current, missed: p.missed || 0, y: i * 48 })),
                  hubAccounts: hubAccounts.map(a => a.upn), hubMissed: missed, height: root.height,
                  flyout: flyout.opened ? { tenant: flyout.tenant ? flyout.tenant.upn : "", x: Math.round(flyout.x), y: Math.round(flyout.y), w: Math.round(flyout.width), h: Math.round(flyout.height),
-                     items: flyout.tenant ? root.shown(flyout.tenant.items).length : -1, empty: emptyState.visible } : null }
+                     items: flyout.tenant ? root.shown(flyout.tenant.items).length : -1, empty: hubParts().emptyState.visible } : null }
     }
     // (--setj-hub)
-    function filterForTest() { filterMenu.open() }
-    function orgsForTest() { orgsMenu.open() }
-    function orgMenuForTest() { orgMenu.account = hubAccounts[0] || {}; orgMenu.y = 113.33 + 48 + 2; orgMenu.open(); switchMenu.open() }
-    function closeMenusForTest() { switchMenu.close(); orgMenu.close(); orgsMenu.close(); filterMenu.close() }
+    function filterForTest() { hubParts().filterMenu.open() }
+    function orgsForTest() { hubParts().orgsMenu.open() }
+    function orgMenuForTest() { hubParts().orgMenu.account = hubAccounts[0] || {}; hubParts().orgMenu.y = 113.33 + 48 + 2; hubParts().orgMenu.open(); hubParts().switchMenu.open() }
+    function closeMenusForTest() { hubParts().switchMenu.close(); hubParts().orgMenu.close(); hubParts().orgsMenu.close(); hubParts().filterMenu.close() }
     function stateForTest() {
-        return { open: flyout.opened, x: Math.round(flyout.x), y: Math.round(flyout.y), w: Math.round(flyout.width), h: Math.round(flyout.height), missed: missed, footer: footer.visible,
+        return { open: flyout.opened, x: Math.round(flyout.x), y: Math.round(flyout.y), w: Math.round(flyout.width), h: Math.round(flyout.height), missed: missed, footer: hubParts().footer.visible,
             accounts: accounts.map(a => ({ profile: a.profile, upn: a.upn, running: a.running, missed: a.missed, items: (a.items || []).length, shown: shown(a.items).length, first: (a.items || []).slice(0, 4).map(i => (i.unread ? "*" : "") + i.kind + ":" + i.title + " / " + (i.subtitle || "") + " @" + when(i.time)) })) }
     }
     function pickFirstChatForTest() {
@@ -236,11 +240,14 @@ Item {
     function simpleStateForTest() { return { open: simpleFlyout.opened, w: Math.round(simpleFlyout.width), h: Math.round(simpleFlyout.height), rows: hubAccounts.map(a => ({ upn: a.upn, org: a.org, kinds: kinds(a).map(k => k.label) })) } }
     Popup {
         id: simpleFlyout
+        onAboutToShow: simpleInside.active = true
         parent: root.Window.contentItem
         width: 340; padding: 0
         // At most ~0.7 of the window, as the work flyout; more scrolls.
         readonly property real maxHeight: Math.max(200, root.Window.height * 0.702)
-        height: Math.min(simpleCol.implicitHeight, maxHeight)
+        height: Math.min(simpleHeight, maxHeight)
+        // Its column's height, once what it shows is made.
+        property real simpleHeight: 0
         modal: false; focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
         function openBeside() {
@@ -252,92 +259,101 @@ Item {
         }
         onHeightChanged: if (opened) { const p = root.mapToItem(root.Window.contentItem, 0, 0); y = Math.max(0, p.y + root.height - height) }
         background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
-        contentItem: Flickable {
-        implicitHeight: simpleCol.implicitHeight
-        contentHeight: simpleCol.implicitHeight
-        clip: true
-        boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-        Column {
-            id: simpleCol
-            width: 340
-            Item {
-                width: parent.width; height: 54
-                Text { x: 16.67; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Activity in other accounts and orgs"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
-            }
-            Rectangle { width: parent.width; height: 0.67; color: theme.divider }
-            Repeater {
-                model: root.hubAccounts
+        // What it shows, made when it first opens (TASK-0492).
+        contentItem: Loader {
+            id: simpleInside
+            active: false
+            sourceComponent: Component {
+                Flickable {
+                    Binding { target: simpleFlyout; property: "simpleHeight"; value: simpleCol.implicitHeight }
+                implicitHeight: simpleCol.implicitHeight
+                contentHeight: simpleCol.implicitHeight
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
                 Column {
-                    id: sa
-                    required property var modelData
-                    readonly property string orgName: modelData.personal ? qsTr("Personal") : (modelData.org || modelData.upn || "")
-                    width: simpleCol.width
+                    id: simpleCol
+                    width: 340
                     Item {
-                        width: parent.width; height: 64
-                        Avatar {
-                            x: 16; y: 20; size: 32
-                            name: sa.orgName
-                            initialsText: sa.orgName.charAt(0).toUpperCase()
-                            colorful: true; square: true; squareRadius: 4
-                        }
-                        Rectangle {
-                            id: saBadge
-                            visible: (sa.modelData.missed || 0) > 0
-                            x: 36; y: 14
-                            width: Math.max(16, saCount.implicitWidth + 8); height: 16; radius: 8
-                            color: theme.hc("#D13438", "#FFFFFF")
-                            Text { id: saCount; anchors.centerIn: parent; textFormat: Text.PlainText; text: sa.modelData.missed || 0; font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: theme.onFill(saBadge, "#FFFFFF") }
-                        }
-                        Text { x: 64; y: 17; width: 150; elide: Text.ElideRight; textFormat: Text.PlainText; text: sa.orgName; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-                        Text { x: 64; y: 35; width: 150; elide: Text.ElideRight; textFormat: Text.PlainText; text: sa.modelData.upn || ""; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
-                        Rectangle {
-                            id: switchBtn
-                            x: 222; y: 21; width: 56; height: 30; radius: 4
-                            color: swh.hovered ? theme.rowHover : theme.surface
-                            border.color: theme.pick("#D1D1D1", "#5C5C5C", "#FFFFFF"); border.width: 1
-                            Text { anchors.centerIn: parent; text: qsTr("Switch"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.onFill(switchBtn, theme.text) }
-                            HoverHandler { id: swh; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: { simpleFlyout.close(); backend.switchAccount(sa.modelData.profile) } }
-                            Accessible.role: Accessible.Button
-                            Accessible.name: qsTr("Switch to %1").arg(sa.orgName)
-                        }
-                        HubIconButton {
-                            x: 287; y: 20
-                            icon: "pin-20"; label: qsTr("Pin this org")
-                            onClicked: root.pinOrg(sa.modelData, true)
-                        }
+                        width: parent.width; height: 54
+                        Text { x: 16.67; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Activity in other accounts and orgs"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
                     }
+                    Rectangle { width: parent.width; height: 0.67; color: theme.divider }
                     Repeater {
-                        model: root.kinds(sa.modelData)
-                        Rectangle {
-                            id: kindRow
+                        model: root.hubAccounts
+                        Column {
+                            id: sa
                             required property var modelData
-                            x: 9; width: sa.width - 18; height: 42; radius: 4
-                            color: krh.hovered ? theme.rowHover : "transparent"
-                            Rectangle {
-                                x: 11; anchors.verticalCenter: parent.verticalCenter
-                                width: 24; height: 24; radius: 12
-                                color: theme.pick("#EBEBFF", "#2F2F4A", "#000000")
-                                FluentIcon { anchors.centerIn: parent; name: kindRow.modelData.icon; size: 14; color: theme.brand }
+                            readonly property string orgName: modelData.personal ? qsTr("Personal") : (modelData.org || modelData.upn || "")
+                            width: simpleCol.width
+                            Item {
+                                width: parent.width; height: 64
+                                Avatar {
+                                    x: 16; y: 20; size: 32
+                                    name: sa.orgName
+                                    initialsText: sa.orgName.charAt(0).toUpperCase()
+                                    colorful: true; square: true; squareRadius: 4
+                                }
+                                Rectangle {
+                                    id: saBadge
+                                    visible: (sa.modelData.missed || 0) > 0
+                                    x: 36; y: 14
+                                    width: Math.max(16, saCount.implicitWidth + 8); height: 16; radius: 8
+                                    color: theme.hc("#D13438", "#FFFFFF")
+                                    Text { id: saCount; anchors.centerIn: parent; textFormat: Text.PlainText; text: sa.modelData.missed || 0; font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: theme.onFill(saBadge, "#FFFFFF") }
+                                }
+                                Text { x: 64; y: 17; width: 150; elide: Text.ElideRight; textFormat: Text.PlainText; text: sa.orgName; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                                Text { x: 64; y: 35; width: 150; elide: Text.ElideRight; textFormat: Text.PlainText; text: sa.modelData.upn || ""; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                                Rectangle {
+                                    id: switchBtn
+                                    x: 222; y: 21; width: 56; height: 30; radius: 4
+                                    color: swh.hovered ? theme.rowHover : theme.surface
+                                    border.color: theme.pick("#D1D1D1", "#5C5C5C", "#FFFFFF"); border.width: 1
+                                    Text { anchors.centerIn: parent; text: qsTr("Switch"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.onFill(switchBtn, theme.text) }
+                                    HoverHandler { id: swh; cursorShape: Qt.PointingHandCursor }
+                                    TapHandler { onTapped: { simpleFlyout.close(); backend.switchAccount(sa.modelData.profile) } }
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: qsTr("Switch to %1").arg(sa.orgName)
+                                }
+                                HubIconButton {
+                                    x: 287; y: 20
+                                    icon: "pin-20"; label: qsTr("Pin this org")
+                                    onClicked: root.pinOrg(sa.modelData, true)
+                                }
                             }
-                            Text { x: 47; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: kindRow.modelData.label; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(kindRow, theme.text) }
-                            HoverHandler { id: krh; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: { simpleFlyout.close(); backend.switchAccount(sa.modelData.profile) } }
-                            Accessible.role: Accessible.Button
-                            Accessible.name: kindRow.modelData.label
+                            Repeater {
+                                model: root.kinds(sa.modelData)
+                                Rectangle {
+                                    id: kindRow
+                                    required property var modelData
+                                    x: 9; width: sa.width - 18; height: 42; radius: 4
+                                    color: krh.hovered ? theme.rowHover : "transparent"
+                                    Rectangle {
+                                        x: 11; anchors.verticalCenter: parent.verticalCenter
+                                        width: 24; height: 24; radius: 12
+                                        color: theme.pick("#EBEBFF", "#2F2F4A", "#000000")
+                                        FluentIcon { anchors.centerIn: parent; name: kindRow.modelData.icon; size: 14; color: theme.brand }
+                                    }
+                                    Text { x: 47; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: kindRow.modelData.label; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(kindRow, theme.text) }
+                                    HoverHandler { id: krh; cursorShape: Qt.PointingHandCursor }
+                                    TapHandler { onTapped: { simpleFlyout.close(); backend.switchAccount(sa.modelData.profile) } }
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: kindRow.modelData.label
+                                }
+                            }
+                            Item { width: 1; height: 6 }
                         }
                     }
-                    Item { width: 1; height: 6 }
+                }
                 }
             }
-        }
         }
     }
 
     // ---- the flyout ----
     Popup {
         id: flyout
+        onAboutToShow: flyoutInside.active = true
         /// A pinned org's flyout (its account's entry), else the hub's.
         property var tenant: null
         // The hub's title (rule at 56.67) or the org's header (72.67, a
@@ -348,17 +364,21 @@ Item {
         width: 380; padding: 0
         // At most ~0.7 of the window; taller content scrolls over a footer.
         readonly property real maxHeight: Math.max(200, root.Window.height * 0.702)
-        readonly property real contentH: emptyState.visible ? 362.67 : list.contentHeight
+        // The list's height (or the empty state's), once what it shows is
+        // made, and its parts (parts.list, …).
+        property real contentH: 0
+        property var parts: ({})
         readonly property bool scrolls: listTop + contentH > maxHeight
         height: scrolls ? maxHeight : listTop + contentH
-        onClosed: { tenantMenu.close(); tenant = null }
-        onTenantChanged: tenantMenu.close()
+        onClosed: { if (parts.tenantMenu) parts.tenantMenu.close(); tenant = null }
+        onTenantChanged: if (parts.tenantMenu) parts.tenantMenu.close()
         modal: false; focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
         // (Its rows are made the first time it opens: TASK-0484.)
         property bool built: false
         function openBeside() {
-            if (!built) { built = true; list.forceLayout() }
+            flyoutInside.active = true
+            if (!built) { built = true; parts.list.forceLayout() }
             const p = root.mapToItem(root.Window.contentItem, 0, 0)
             x = p.x + root.width + 2
             open()
@@ -366,301 +386,311 @@ Item {
         }
         onHeightChanged: if (opened) { const p = root.mapToItem(root.Window.contentItem, 0, 0); y = Math.max(0, p.y + root.height - height) }
         background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
-        contentItem: Item {
-            id: body
-            // The title, a rule under it.
-            Text {
-                visible: !flyout.tenant
-                x: 16.67; y: 16.67; height: 24
-                verticalAlignment: Text.AlignVCenter
-                text: qsTr("Activity in other accounts and orgs")
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
-                Accessible.role: Accessible.Heading
-            }
-            // A pinned org's header (Teams' hub-tenant-header, measured on
-            // winpc 2026-11-22: padding 16; the org's 32 px square initial
-            // with its count at 20, 0; the name 14/600 and the address
-            // 12/20 NeutralForeground3 at 60; Tenant settings ···).
-            Item {
-                visible: !!flyout.tenant
-                width: parent.width; height: 72.67
-                readonly property var t: flyout.tenant || ({})
-                readonly property string orgName: t.org || t.upn || ""
-                Avatar {
-                    x: 16; y: 20; size: 32
-                    name: parent.orgName
-                    initialsText: parent.orgName.charAt(0).toUpperCase()
-                    colorful: true; square: true; squareRadius: 4
-                }
-                Rectangle {
-                    id: orgBadge
-                    visible: (parent.t.missed || 0) > 0
-                    x: 36; y: 16
-                    width: Math.max(16, orgCount.implicitWidth + 8); height: 16; radius: 8
-                    color: theme.hc("#D13438", "#FFFFFF")
-                    Text { id: orgCount; anchors.centerIn: parent; textFormat: Text.PlainText; text: orgBadge.parent.t.missed || 0; font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: theme.onFill(orgBadge, "#FFFFFF") }
-                }
-                Text { x: 60; y: 16; width: 258.67; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.orgName; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading }
-                Text { x: 60; y: 36; width: 258.67; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.t.upn || ""; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
-                HubIconButton {
-                    id: tenantSettings
-                    x: 338.67; y: 24.67
-                    icon: "more-horizontal-20"; label: qsTr("Tenant settings")
-                    down: tenantMenu.opened
-                    onClicked: tenantMenu.opened ? tenantMenu.close() : tenantMenu.open()
-                }
-            }
-            Rectangle { y: flyout.top; width: parent.width; height: 0.67; color: flyout.tenant ? theme.stroke : theme.divider }
-            // The pills and Filter.
-            Row {
-                x: 16.67; y: flyout.top + 16.67
-                spacing: 8
-                Repeater {
-                    model: [{ key: "unread", label: qsTr("Unread") }, { key: "channels", label: qsTr("Channels") }, { key: "chats", label: qsTr("Chats") }]
-                    Rectangle {
-                        id: pillBox
-                        required property var modelData
-                        readonly property bool on: root.pill === modelData.key
-                        width: pillText.implicitWidth + 17.33; height: 24; radius: 12
-                        color: on ? theme.pick("#4F52B2", "#4F52B2", "#1AEBFF") : pillHover.hovered ? theme.menuHover : "transparent"
-                        border.width: 0.67; border.color: on ? "transparent" : theme.stroke
-                        Text { id: pillText; anchors.centerIn: parent; textFormat: Text.PlainText; text: pillBox.modelData.label; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(pillBox, pillBox.on ? "#FFFFFF" : theme.text) }
-                        HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: root.pill = pillBox.on ? "" : pillBox.modelData.key }
-                        Accessible.role: Accessible.Button
-                        Accessible.name: modelData.label
-                        Accessible.checked: on
-                    }
-                }
-            }
-            HubIconButton {
-                id: filterButton
-                x: 339.33; y: flyout.top + 16.67
-                icon: "filter-20"; label: qsTr("Filter")
-                down: filterMenu.opened
-                onClicked: filterMenu.opened ? filterMenu.close() : filterMenu.open()
-            }
-            // The accounts and their activity.
-            ListView {
-                id: list
-                x: 0; y: flyout.listTop
-                width: parent.width; height: flyout.height - y - (flyout.scrolls ? 36.67 : 0)
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-                model: !flyout.built ? [] : flyout.tenant ? [flyout.tenant] : root.hubAccounts.filter(a => root.hiddenOrgs.indexOf(a.profile) < 0)
-                delegate: Column {
-                    id: acct
-                    required property var modelData
-                    readonly property bool closed: !flyout.tenant && root.collapsed.indexOf(modelData.profile) >= 0
-                    readonly property var items: root.shown(modelData.items)
-                    width: list.width
-                    // The accordion header, Account settings beside it.
-                    Item {
+        // What it shows, made when it first opens (TASK-0492).
+        contentItem: Loader {
+            id: flyoutInside
+            active: false
+            sourceComponent: Component {
+                Item {
+                    Binding { target: flyout; property: "contentH"; value: emptyState.visible ? 362.67 : list.contentHeight }
+                    Component.onCompleted: flyout.parts = { list: list, emptyState: emptyState, footer: footer, tenantMenu: tenantMenu, filterMenu: filterMenu,
+                                                            orgsMenu: orgsMenu, orgMenu: orgMenu, switchMenu: switchMenu }
+                    id: body
+                    // The title, a rule under it.
+                    Text {
                         visible: !flyout.tenant
-                        width: parent.width; height: visible ? 48 : 0
+                        x: 16.67; y: 16.67; height: 24
+                        verticalAlignment: Text.AlignVCenter
+                        text: qsTr("Activity in other accounts and orgs")
+                        font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
+                        Accessible.role: Accessible.Heading
+                    }
+                    // A pinned org's header (Teams' hub-tenant-header, measured on
+                    // winpc 2026-11-22: padding 16; the org's 32 px square initial
+                    // with its count at 20, 0; the name 14/600 and the address
+                    // 12/20 NeutralForeground3 at 60; Tenant settings ···).
                     Item {
-                        x: 12.67; width: 320.67; height: 48
-                        FluentIcon { x: 4; anchors.verticalCenter: parent.verticalCenter; size: 14; name: acct.closed ? "chevron-right-16" : "chevron-down-16"; color: theme.text }
-                        Avatar { x: 22; y: 8; size: 32; name: acct.modelData.name || acct.modelData.upn; photoId: acct.modelData.objectId || "" }
-                        Rectangle {
-                            id: acctBadge
-                            visible: (acct.modelData.missed || 0) > 0
-                            x: 40.4; y: 4
-                            width: Math.max(16, acctCount.implicitWidth + 8); height: 16; radius: 8
-                            color: theme.hc("#D13438", "#FFFFFF")
-                            Text { id: acctCount; anchors.centerIn: parent; textFormat: Text.PlainText; text: acct.modelData.missed || 0; font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: theme.onFill(acctBadge, "#FFFFFF") }
+                        visible: !!flyout.tenant
+                        width: parent.width; height: 72.67
+                        readonly property var t: flyout.tenant || ({})
+                        readonly property string orgName: t.org || t.upn || ""
+                        Avatar {
+                            x: 16; y: 20; size: 32
+                            name: parent.orgName
+                            initialsText: parent.orgName.charAt(0).toUpperCase()
+                            colorful: true; square: true; squareRadius: 4
                         }
-                        Text { x: 66; y: 4; width: 250.67; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: acct.modelData.name || acct.modelData.upn; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-                        Text { x: 66; y: 24; width: 250.67; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: acct.modelData.upn; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
-                        TapHandler {
-                            onTapped: {
-                                const l = root.collapsed.filter(p => p !== acct.modelData.profile)
-                                if (!acct.closed) l.push(acct.modelData.profile)
-                                root.collapsed = l
+                        Rectangle {
+                            id: orgBadge
+                            visible: (parent.t.missed || 0) > 0
+                            x: 36; y: 16
+                            width: Math.max(16, orgCount.implicitWidth + 8); height: 16; radius: 8
+                            color: theme.hc("#D13438", "#FFFFFF")
+                            Text { id: orgCount; anchors.centerIn: parent; textFormat: Text.PlainText; text: orgBadge.parent.t.missed || 0; font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: theme.onFill(orgBadge, "#FFFFFF") }
+                        }
+                        Text { x: 60; y: 16; width: 258.67; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.orgName; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading }
+                        Text { x: 60; y: 36; width: 258.67; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.t.upn || ""; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                        HubIconButton {
+                            id: tenantSettings
+                            x: 338.67; y: 24.67
+                            icon: "more-horizontal-20"; label: qsTr("Tenant settings")
+                            down: tenantMenu.opened
+                            onClicked: tenantMenu.opened ? tenantMenu.close() : tenantMenu.open()
+                        }
+                    }
+                    Rectangle { y: flyout.top; width: parent.width; height: 0.67; color: flyout.tenant ? theme.stroke : theme.divider }
+                    // The pills and Filter.
+                    Row {
+                        x: 16.67; y: flyout.top + 16.67
+                        spacing: 8
+                        Repeater {
+                            model: [{ key: "unread", label: qsTr("Unread") }, { key: "channels", label: qsTr("Channels") }, { key: "chats", label: qsTr("Chats") }]
+                            Rectangle {
+                                id: pillBox
+                                required property var modelData
+                                readonly property bool on: root.pill === modelData.key
+                                width: pillText.implicitWidth + 17.33; height: 24; radius: 12
+                                color: on ? theme.pick("#4F52B2", "#4F52B2", "#1AEBFF") : pillHover.hovered ? theme.menuHover : "transparent"
+                                border.width: 0.67; border.color: on ? "transparent" : theme.stroke
+                                Text { id: pillText; anchors.centerIn: parent; textFormat: Text.PlainText; text: pillBox.modelData.label; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(pillBox, pillBox.on ? "#FFFFFF" : theme.text) }
+                                HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: root.pill = pillBox.on ? "" : pillBox.modelData.key }
+                                Accessible.role: Accessible.Button
+                                Accessible.name: modelData.label
+                                Accessible.checked: on
                             }
                         }
-                        Accessible.role: Accessible.Button
-                        Accessible.name: (acct.modelData.name || "") + ", " + (acct.modelData.upn || "")
                     }
                     HubIconButton {
-                        id: acctSettings
-                        x: 333.33; y: 16.8
-                        icon: "more-horizontal-20"; label: qsTr("Account settings")
-                        down: orgMenu.opened && orgMenu.account === acct.modelData
-                        onClicked: {
-                            orgMenu.account = acct.modelData
-                            const p = acctSettings.mapToItem(body, 0, acctSettings.height)
-                            orgMenu.y = p.y + 2
-                            orgMenu.open()
-                        }
+                        id: filterButton
+                        x: 339.33; y: flyout.top + 16.67
+                        icon: "filter-20"; label: qsTr("Filter")
+                        down: filterMenu.opened
+                        onClicked: filterMenu.opened ? filterMenu.close() : filterMenu.open()
                     }
-                    }
-                    // Its activity and chats.
-                    Repeater {
-                        model: acct.closed ? [] : acct.items
-                        HubEntry {
+                    // The accounts and their activity.
+                    ListView {
+                        id: list
+                        x: 0; y: flyout.listTop
+                        width: parent.width; height: flyout.height - y - (flyout.scrolls ? 36.67 : 0)
+                        clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                        model: !flyout.built ? [] : flyout.tenant ? [flyout.tenant] : root.hubAccounts.filter(a => root.hiddenOrgs.indexOf(a.profile) < 0)
+                        delegate: Column {
+                            id: acct
                             required property var modelData
-                            x: 12.67; width: 352.67
-                            entry: modelData
-                            onPicked: root.pick(acct.modelData, modelData)
-                            onCallBack: { flyout.close(); backend.openInAccount(acct.modelData.profile, "callback:" + modelData.actorOid, modelData.actorName || "") }
-                            onChatWith: { flyout.close(); backend.openInAccount(acct.modelData.profile, "chatwith:" + modelData.actorOid, modelData.actorName || "") }
+                            readonly property bool closed: !flyout.tenant && root.collapsed.indexOf(modelData.profile) >= 0
+                            readonly property var items: root.shown(modelData.items)
+                            width: list.width
+                            // The accordion header, Account settings beside it.
+                            Item {
+                                visible: !flyout.tenant
+                                width: parent.width; height: visible ? 48 : 0
+                            Item {
+                                x: 12.67; width: 320.67; height: 48
+                                FluentIcon { x: 4; anchors.verticalCenter: parent.verticalCenter; size: 14; name: acct.closed ? "chevron-right-16" : "chevron-down-16"; color: theme.text }
+                                Avatar { x: 22; y: 8; size: 32; name: acct.modelData.name || acct.modelData.upn; photoId: acct.modelData.objectId || "" }
+                                Rectangle {
+                                    id: acctBadge
+                                    visible: (acct.modelData.missed || 0) > 0
+                                    x: 40.4; y: 4
+                                    width: Math.max(16, acctCount.implicitWidth + 8); height: 16; radius: 8
+                                    color: theme.hc("#D13438", "#FFFFFF")
+                                    Text { id: acctCount; anchors.centerIn: parent; textFormat: Text.PlainText; text: acct.modelData.missed || 0; font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: theme.onFill(acctBadge, "#FFFFFF") }
+                                }
+                                Text { x: 66; y: 4; width: 250.67; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: acct.modelData.name || acct.modelData.upn; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                                Text { x: 66; y: 24; width: 250.67; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: acct.modelData.upn; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                                TapHandler {
+                                    onTapped: {
+                                        const l = root.collapsed.filter(p => p !== acct.modelData.profile)
+                                        if (!acct.closed) l.push(acct.modelData.profile)
+                                        root.collapsed = l
+                                    }
+                                }
+                                Accessible.role: Accessible.Button
+                                Accessible.name: (acct.modelData.name || "") + ", " + (acct.modelData.upn || "")
+                            }
+                            HubIconButton {
+                                id: acctSettings
+                                x: 333.33; y: 16.8
+                                icon: "more-horizontal-20"; label: qsTr("Account settings")
+                                down: orgMenu.opened && orgMenu.account === acct.modelData
+                                onClicked: {
+                                    orgMenu.account = acct.modelData
+                                    const p = acctSettings.mapToItem(body, 0, acctSettings.height)
+                                    orgMenu.y = p.y + 2
+                                    orgMenu.open()
+                                }
+                            }
+                            }
+                            // Its activity and chats.
+                            Repeater {
+                                model: acct.closed ? [] : acct.items
+                                HubEntry {
+                                    required property var modelData
+                                    x: 12.67; width: 352.67
+                                    entry: modelData
+                                    onPicked: root.pick(acct.modelData, modelData)
+                                    onCallBack: { flyout.close(); backend.openInAccount(acct.modelData.profile, "callback:" + modelData.actorOid, modelData.actorName || "") }
+                                    onChatWith: { flyout.close(); backend.openInAccount(acct.modelData.profile, "chatwith:" + modelData.actorOid, modelData.actorName || "") }
+                                }
+                            }
+                            Text {
+                                visible: !acct.closed && acct.items.length === 0
+                                x: 12.67; width: 352.67; height: 40
+                                verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter
+                                text: qsTr("You're all caught up!")
+                                font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
+                            }
                         }
                     }
-                    Text {
-                        visible: !acct.closed && acct.items.length === 0
-                        x: 12.67; width: 352.67; height: 40
-                        verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignHCenter
-                        text: qsTr("You're all caught up!")
-                        font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
+                    // "Scroll to see more" while there is more below.
+                    Item {
+                        id: footer
+                        visible: flyout.scrolls
+                        y: parent.height - 36.67; width: parent.width; height: 36.67
+                        Rectangle { width: parent.width; height: 0.67; color: theme.divider }
+                        Row {
+                            visible: !list.atYEnd
+                            x: 16; anchors.verticalCenter: parent.verticalCenter
+                            spacing: 4
+                            Text { text: qsTr("Scroll to see more"); font.family: theme.font; font.pixelSize: 12; color: theme.brandForeground1; font.underline: moreHover.hovered }
+                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 16; name: "arrow-down-16"; color: theme.brandForeground1 }
+                            HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: list.contentY = Math.min(list.contentHeight - list.height, list.contentY + list.height * 0.8) }
+                            Accessible.role: Accessible.Link
+                            Accessible.name: qsTr("Scroll to see more")
+                        }
                     }
-                }
-            }
-            // "Scroll to see more" while there is more below.
-            Item {
-                id: footer
-                visible: flyout.scrolls
-                y: parent.height - 36.67; width: parent.width; height: 36.67
-                Rectangle { width: parent.width; height: 0.67; color: theme.divider }
-                Row {
-                    visible: !list.atYEnd
-                    x: 16; anchors.verticalCenter: parent.verticalCenter
-                    spacing: 4
-                    Text { text: qsTr("Scroll to see more"); font.family: theme.font; font.pixelSize: 12; color: theme.brandForeground1; font.underline: moreHover.hovered }
-                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 16; name: "arrow-down-16"; color: theme.brandForeground1 }
-                    HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: list.contentY = Math.min(list.contentHeight - list.height, list.contentY + list.height * 0.8) }
-                    Accessible.role: Accessible.Link
-                    Accessible.name: qsTr("Scroll to see more")
-                }
-            }
 
-            // Filter: Teams' "Filter by" popover (240 wide, at the flyout's
-            // right edge under the button).
-            Popup {
-                id: filterMenu
-                x: body.width - 240; y: filterButton.y + filterButton.height + 1.33
-                width: 240; padding: 0
-                background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
-                contentItem: Column {
-                    Text { x: 12; height: 52; verticalAlignment: Text.AlignVCenter; text: qsTr("Filter by"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading }
-                    Repeater {
-                        model: [{ key: "mention", label: qsTr("Mentions") }, { key: "tagMention", label: qsTr("Tag mentions") }, { key: "followed", label: qsTr("Followed threads") }]
-                        HubMenuRow {
-                            required property var modelData
-                            label: modelData.label; checkable: true; checked: root.filter === modelData.key
-                            onClicked: { root.filter = checked ? "" : modelData.key; filterMenu.close() }
-                        }
-                    }
-                    HubMenuRow {
-                        id: orgsRow
-                        label: qsTr("Orgs"); submenu: true; checkable: true
-                        onClicked: orgsMenu.opened ? orgsMenu.close() : orgsMenu.open()
-                        Popup {
-                            id: orgsMenu
-                            x: orgsRow.width + 2; y: 0
-                            width: 240; padding: 4
-                            background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
-                            contentItem: Column {
-                                Repeater {
-                                    model: root.accounts
-                                    HubMenuRow {
-                                        required property var modelData
-                                        width: 232
-                                        label: modelData.personal ? qsTr("Personal") : (modelData.org || modelData.upn); checkable: true
-                                        checked: root.hiddenOrgs.indexOf(modelData.profile) < 0
-                                        onClicked: {
-                                            const l = root.hiddenOrgs.filter(p => p !== modelData.profile)
-                                            if (checked) l.push(modelData.profile)
-                                            root.hiddenOrgs = l
+                    // Filter: Teams' "Filter by" popover (240 wide, at the flyout's
+                    // right edge under the button).
+                    Popup {
+                        id: filterMenu
+                        x: body.width - 240; y: filterButton.y + filterButton.height + 1.33
+                        width: 240; padding: 0
+                        background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+                        contentItem: Column {
+                            Text { x: 12; height: 52; verticalAlignment: Text.AlignVCenter; text: qsTr("Filter by"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading }
+                            Repeater {
+                                model: [{ key: "mention", label: qsTr("Mentions") }, { key: "tagMention", label: qsTr("Tag mentions") }, { key: "followed", label: qsTr("Followed threads") }]
+                                HubMenuRow {
+                                    required property var modelData
+                                    label: modelData.label; checkable: true; checked: root.filter === modelData.key
+                                    onClicked: { root.filter = checked ? "" : modelData.key; filterMenu.close() }
+                                }
+                            }
+                            HubMenuRow {
+                                id: orgsRow
+                                label: qsTr("Orgs"); submenu: true; checkable: true
+                                onClicked: orgsMenu.opened ? orgsMenu.close() : orgsMenu.open()
+                                Popup {
+                                    id: orgsMenu
+                                    x: orgsRow.width + 2; y: 0
+                                    width: 240; padding: 4
+                                    background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+                                    contentItem: Column {
+                                        Repeater {
+                                            model: root.accounts
+                                            HubMenuRow {
+                                                required property var modelData
+                                                width: 232
+                                                label: modelData.personal ? qsTr("Personal") : (modelData.org || modelData.upn); checkable: true
+                                                checked: root.hiddenOrgs.indexOf(modelData.profile) < 0
+                                                onClicked: {
+                                                    const l = root.hiddenOrgs.filter(p => p !== modelData.profile)
+                                                    if (checked) l.push(modelData.profile)
+                                                    root.hiddenOrgs = l
+                                                }
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
                     }
-                }
-            }
-            // Nothing left to list (every other account's org pinned):
-            // Teams' no-results state.
-            Item {
-                id: emptyState
-                visible: !flyout.tenant && list.count === 0
-                y: flyout.listTop; width: parent.width; height: 362.67
-                Image {
-                    asynchronous: true
-                    x: (parent.width - 100) / 2; y: 53.33; width: 100; height: 100; sourceSize: Qt.size(200, 200)
-                    source: visible ? "../assets/illustrations/search-exclamation-l-standard.svg" : ""
-                }
-                Text {
-                    y: 180; width: parent.width; horizontalAlignment: Text.AlignHCenter
-                    text: qsTr("We couldn't find any results.")
-                    lineHeight: 20; lineHeightMode: Text.FixedHeight
-                    font.family: theme.font; font.pixelSize: 14; color: theme.text
-                }
-            }
-            // A pinned org's Tenant settings: Switch and Unpin this org
-            // (240 wide at the flyout's right edge, under the button).
-            Popup {
-                id: tenantMenu
-                x: body.width - 240; y: 24.67 + 23.33 + 2
-                width: 240; padding: 0.67
-                background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
-                contentItem: Column {
-                    HubMenuRow {
-                        width: 238.67; icon: "arrow-right-20"; label: qsTr("Switch")
-                        disabled: !!flyout.tenant && !!flyout.tenant.current
-                        onClicked: { const p = flyout.tenant.profile; tenantMenu.close(); flyout.close(); backend.switchAccount(p) }
-                    }
-                    HubMenuRow {
-                        width: 238.67; icon: "pin-off-20"; label: qsTr("Unpin this org", "nova:k7lm8c4le")
-                        onClicked: { const t = flyout.tenant; tenantMenu.close(); flyout.close(); root.pinOrg(t, false) }
-                    }
-                }
-            }
-            // Account settings: the account's organisations, each with
-            // Switch and Pin this org.
-            Popup {
-                id: orgMenu
-                property var account: ({})
-                x: body.width - 240
-                width: 240; padding: 0.67
-                background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
-                contentItem: Column {
-                    Rectangle {
-                        id: orgRow
-                        width: 238.67; height: 48; radius: 4
-                        color: orgHover.hovered || switchMenu.opened ? theme.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
-                        Avatar {
-                            x: 8.67; anchors.verticalCenter: parent.verticalCenter
-                            size: 20
-                            name: orgMenu.account.org || orgMenu.account.upn || "?"
-                            initialsText: name.charAt(0).toUpperCase()
-                            colorful: true; square: true; squareRadius: 2
+                    // Nothing left to list (every other account's org pinned):
+                    // Teams' no-results state.
+                    Item {
+                        id: emptyState
+                        visible: !flyout.tenant && list.count === 0
+                        y: flyout.listTop; width: parent.width; height: 362.67
+                        Image {
+                            asynchronous: true
+                            x: (parent.width - 100) / 2; y: 53.33; width: 100; height: 100; sourceSize: Qt.size(200, 200)
+                            source: visible ? "../assets/illustrations/search-exclamation-l-standard.svg" : ""
                         }
-                        Text { x: 40.67; width: 157.33; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: orgMenu.account.org || orgMenu.account.upn || ""; font.family: theme.font; font.pixelSize: 14; color: orgHover.hovered ? theme.brand : theme.textStrong }
-                        FluentIcon { x: 210; anchors.verticalCenter: parent.verticalCenter; size: 20; name: "chevron-right-20"; color: orgHover.hovered ? theme.brand : theme.textStrong }
-                        HoverHandler { id: orgHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: switchMenu.opened ? switchMenu.close() : switchMenu.open() }
-                        Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("More actions for %1").arg(orgMenu.account.org || "")
-                        Popup {
-                            id: switchMenu
-                            x: orgRow.width + 2; y: 0
-                            width: 240; padding: 0.67
-                            background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
-                            contentItem: Column {
-                                HubMenuRow {
-                                    width: 238.67; icon: "arrow-right-20"; label: qsTr("Switch")
-                                    onClicked: { switchMenu.close(); orgMenu.close(); flyout.close(); backend.switchAccount(orgMenu.account.profile) }
+                        Text {
+                            y: 180; width: parent.width; horizontalAlignment: Text.AlignHCenter
+                            text: qsTr("We couldn't find any results.")
+                            lineHeight: 20; lineHeightMode: Text.FixedHeight
+                            font.family: theme.font; font.pixelSize: 14; color: theme.text
+                        }
+                    }
+                    // A pinned org's Tenant settings: Switch and Unpin this org
+                    // (240 wide at the flyout's right edge, under the button).
+                    Popup {
+                        id: tenantMenu
+                        x: body.width - 240; y: 24.67 + 23.33 + 2
+                        width: 240; padding: 0.67
+                        background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+                        contentItem: Column {
+                            HubMenuRow {
+                                width: 238.67; icon: "arrow-right-20"; label: qsTr("Switch")
+                                disabled: !!flyout.tenant && !!flyout.tenant.current
+                                onClicked: { const p = flyout.tenant.profile; tenantMenu.close(); flyout.close(); backend.switchAccount(p) }
+                            }
+                            HubMenuRow {
+                                width: 238.67; icon: "pin-off-20"; label: qsTr("Unpin this org", "nova:k7lm8c4le")
+                                onClicked: { const t = flyout.tenant; tenantMenu.close(); flyout.close(); root.pinOrg(t, false) }
+                            }
+                        }
+                    }
+                    // Account settings: the account's organisations, each with
+                    // Switch and Pin this org.
+                    Popup {
+                        id: orgMenu
+                        property var account: ({})
+                        x: body.width - 240
+                        width: 240; padding: 0.67
+                        background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+                        contentItem: Column {
+                            Rectangle {
+                                id: orgRow
+                                width: 238.67; height: 48; radius: 4
+                                color: orgHover.hovered || switchMenu.opened ? theme.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
+                                Avatar {
+                                    x: 8.67; anchors.verticalCenter: parent.verticalCenter
+                                    size: 20
+                                    name: orgMenu.account.org || orgMenu.account.upn || "?"
+                                    initialsText: name.charAt(0).toUpperCase()
+                                    colorful: true; square: true; squareRadius: 2
                                 }
-                                // Its own app bar tile; off at two pinned orgs.
-                                HubMenuRow {
-                                    width: 238.67; icon: "pin-20"; label: qsTr("Pin this org", "nova:k1e9r4gnf")
-                                    disabled: root.pinned.length >= 2
-                                    disabledTip: qsTr("Maximum tenants are pinned. Unpin one to add another.")
-                                    onClicked: { switchMenu.close(); orgMenu.close(); root.pinOrg(orgMenu.account, true) }
+                                Text { x: 40.67; width: 157.33; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: orgMenu.account.org || orgMenu.account.upn || ""; font.family: theme.font; font.pixelSize: 14; color: orgHover.hovered ? theme.brand : theme.textStrong }
+                                FluentIcon { x: 210; anchors.verticalCenter: parent.verticalCenter; size: 20; name: "chevron-right-20"; color: orgHover.hovered ? theme.brand : theme.textStrong }
+                                HoverHandler { id: orgHover; cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: switchMenu.opened ? switchMenu.close() : switchMenu.open() }
+                                Accessible.role: Accessible.Button
+                                Accessible.name: qsTr("More actions for %1").arg(orgMenu.account.org || "")
+                                Popup {
+                                    id: switchMenu
+                                    x: orgRow.width + 2; y: 0
+                                    width: 240; padding: 0.67
+                                    background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+                                    contentItem: Column {
+                                        HubMenuRow {
+                                            width: 238.67; icon: "arrow-right-20"; label: qsTr("Switch")
+                                            onClicked: { switchMenu.close(); orgMenu.close(); flyout.close(); backend.switchAccount(orgMenu.account.profile) }
+                                        }
+                                        // Its own app bar tile; off at two pinned orgs.
+                                        HubMenuRow {
+                                            width: 238.67; icon: "pin-20"; label: qsTr("Pin this org", "nova:k1e9r4gnf")
+                                            disabled: root.pinned.length >= 2
+                                            disabledTip: qsTr("Maximum tenants are pinned. Unpin one to add another.")
+                                            onClicked: { switchMenu.close(); orgMenu.close(); root.pinOrg(orgMenu.account, true) }
+                                        }
+                                    }
                                 }
                             }
                         }

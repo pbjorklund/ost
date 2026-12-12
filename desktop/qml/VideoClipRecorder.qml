@@ -453,6 +453,7 @@ Popup {
         ToolTip.visible: hbHover.hovered; ToolTip.delay: 500; ToolTip.text: hb.label
         Accessible.role: Accessible.Button
         Accessible.name: hb.label
+        Accessible.onPressAction: hb.clicked()
     }
     HeadButton {
         visible: rec.stage === "review"
@@ -753,6 +754,7 @@ Popup {
         TapHandler { onTapped: rec.startRecording() }
         Accessible.role: Accessible.Button
         Accessible.name: rec.screenMode ? qsTr("Start screen recording") : qsTr("Start recording")
+        Accessible.onPressAction: rec.startRecording()
     }
     // The recording pill.
     component PillButton: Rectangle {
@@ -769,6 +771,7 @@ Popup {
         ToolTip.visible: pbHover.hovered; ToolTip.delay: 300; ToolTip.text: pb.label
         Accessible.role: Accessible.Button
         Accessible.name: pb.label
+        Accessible.onPressAction: pb.clicked()
     }
     Rectangle {
         id: hcFill2
@@ -828,6 +831,7 @@ Popup {
         TapHandler { onTapped: if (tl.enabledTool) tl.clicked() }
         Accessible.role: Accessible.Button
         Accessible.name: tl.spoken
+        Accessible.onPressAction: if (tl.enabledTool) tl.clicked()
     }
     component Chevron: Rectangle {
         id: cv
@@ -842,6 +846,7 @@ Popup {
         TapHandler { onTapped: if (cv.enabledTool) cv.clicked() }
         Accessible.role: Accessible.ButtonMenu
         Accessible.name: cv.label
+        Accessible.onPressAction: if (cv.enabledTool) cv.clicked()
     }
     readonly property bool live: stage === "recording" || stage === "paused"
     Row {
@@ -962,6 +967,7 @@ Popup {
         ToolTip.visible: sqHover.hovered; ToolTip.delay: 500; ToolTip.text: sq.label
         Accessible.role: Accessible.Button
         Accessible.name: sq.label
+        Accessible.onPressAction: sq.clicked()
     }
     SquareButton { visible: rec.live; x: 16; y: 500.3; icon: "arrow-counterclockwise-20"; label: qsTr("Record again"); onClicked: rec.recordAgain() }
     SquareButton { visible: rec.live; x: 752; y: 500.3; primary: true; icon: "chevron-right-20"; label: qsTr("Next. Continue to review step."); onClicked: rec.stopAndReview() }
@@ -1261,16 +1267,18 @@ Popup {
                     }
                 }
                 Rectangle { anchors.fill: parent; radius: 10; color: "transparent"; border.width: 2.67; border.color: part.chosen || reviewUi.trimSeg ? theme.pick("#242424", "#FFFFFF", "#FFFFFF") : theme.pick("#8A8886", "#8A8886", "#FFFFFF") }
-                TapHandler {
-                    onTapped: ev => {
-                        if (reviewUi.trimSeg) { player.position = reviewUi.trimSeg.length * ev.position.x / part.width; return }
-                        rec.selected = part.index
-                        const len = part.modelData.end - part.modelData.start
-                        rec.seekTimeline(rec.segStartAt(part.index) + len * ev.position.x / part.width)
-                    }
+                // (A click picks the segment at its point; an assistive
+                // technology's press, at its start.)
+                function selectAt(px) {
+                    if (reviewUi.trimSeg) { player.position = reviewUi.trimSeg.length * px / part.width; return }
+                    rec.selected = part.index
+                    var len = part.modelData.end - part.modelData.start
+                    rec.seekTimeline(rec.segStartAt(part.index) + len * px / part.width)
                 }
+                TapHandler { onTapped: ev => part.selectAt(ev.position.x) }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Video segment")
+                Accessible.onPressAction: part.selectAt(0)
             }
         }
         // Trim: brand handles at the kept part's ends.
@@ -1436,15 +1444,18 @@ Popup {
             Repeater {
                 model: rec.library
                 Item {
+                    id: musicTab
                     required property var modelData
                     required property int index
                     width: tabText.implicitWidth + 12 + (index < rec.library.length - 1 ? 30 : 0); height: 32
                     Text { id: tabText; x: 6; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData.name; font.family: theme.font; font.pixelSize: 14; font.weight: musicList.section === parent.index ? Font.DemiBold : Font.Normal; color: theme.text }
                     Rectangle { visible: musicList.section === parent.index; x: 6; y: 30; width: tabText.implicitWidth; height: 2; radius: 1; color: theme.brand }
-                    TapHandler { onTapped: musicList.contentY = musicList.sectionY[parent.index] }
+                    function show() { musicList.contentY = musicList.sectionY[musicTab.index] }
+                    TapHandler { onTapped: musicTab.show() }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     Accessible.role: Accessible.PageTab
                     Accessible.name: modelData.name
+                    Accessible.onPressAction: musicTab.show()
                 }
             }
         }
@@ -1482,18 +1493,19 @@ Popup {
                                     readonly property string url: rec.musicBase + "audio/" + modelData[2] + ".aac"
                                     width: 207.3; height: 55
                                     Rectangle {
+                                        id: songPlay
                                         x: 4; y: 4; width: 46; height: 46; radius: 4
                                         clip: true
                                         Image { anchors.fill: parent; source: { backend.emoticonsVersion; return backend.picture(rec.musicBase + catCol.modelData.cover) }
                                             fillMode: Image.PreserveAspectCrop; asynchronous: true }
                                         FluentIcon { anchors.centerIn: parent; name: songPreview.url === song.url && songPreview.playbackState === MediaPlayer.PlayingState ? "pause-20-filled" : "play-20-filled"; size: 20; color: "white" }
-                                        TapHandler {
-                                            onTapped: {
-                                                if (songPreview.url === song.url && songPreview.playbackState === MediaPlayer.PlayingState) { songPreview.stop(); return }
-                                                songPreview.url = song.url; songPreview.source = song.url; songPreview.play()
-                                            }
+                                        function playOrStop() {
+                                            if (songPreview.url === song.url && songPreview.playbackState === MediaPlayer.PlayingState) { songPreview.stop(); return }
+                                            songPreview.url = song.url; songPreview.source = song.url; songPreview.play()
                                         }
+                                        TapHandler { onTapped: songPlay.playOrStop() }
                                         HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                        Accessible.onPressAction: songPlay.playOrStop()
                                         Accessible.role: Accessible.Button
                                         Accessible.name: song.modelData[1] ? qsTr("Play %1 by %2").arg(song.modelData[0]).arg(song.modelData[1]) : qsTr("Play %1").arg(song.modelData[0])
                                     }
@@ -1509,9 +1521,11 @@ Popup {
                                         border.color: song.chosen ? "transparent" : theme.stroke; border.width: 0.67
                                         FluentIcon { anchors.centerIn: parent; name: song.chosen ? "data-bar-vertical-20" : "add-20"; size: 20; color: theme.onFill(hcFill3, theme.text) }
                                         HoverHandler { id: addHover; cursorShape: Qt.PointingHandCursor }
-                                        TapHandler { enabled: !song.chosen; onTapped: rec.pickSong(catCol.modelData, song.modelData) }
+                                        function pick() { if (!song.chosen) rec.pickSong(catCol.modelData, song.modelData) }
+                                        TapHandler { onTapped: hcFill3.pick() }
                                         Accessible.role: Accessible.Button
                                         Accessible.name: qsTr("Download %1").arg(song.modelData[0])
+                                        Accessible.onPressAction: hcFill3.pick()
                                     }
                                 }
                             }
@@ -1565,9 +1579,11 @@ Popup {
                     color: closeRecHover.hovered ? theme.brandHover : theme.brand
                     Text { id: closeText; anchors.centerIn: parent; text: qsTr("Close recording"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill5, "white") }
                     HoverHandler { id: closeRecHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { backend.removeRecorderFile(String(rec.clipPath)); rec.reset(); rec.close() } }
+                    function closeRecording() { backend.removeRecorderFile(String(rec.clipPath)); rec.reset(); rec.close() }
+                    TapHandler { onTapped: hcFill5.closeRecording() }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Close recording")
+                    Accessible.onPressAction: hcFill5.closeRecording()
                 }
                 Rectangle {
                     id: hcFill6
@@ -1579,6 +1595,7 @@ Popup {
                     TapHandler { onTapped: rec.confirmClose = false }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Cancel")
+                    Accessible.onPressAction: rec.confirmClose = false
                 }
             }
         }

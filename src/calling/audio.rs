@@ -28,8 +28,10 @@ fn device_name(d: &cpal::Device) -> Option<String> {
 /// Bumped whenever the chosen devices change: running calls move their
 /// capture and playback to the new devices (Teams' in-call device picker).
 static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-/// The call's speaker volume, 0-100 (Teams' in-call volume slider).
-static SPEAKER_VOLUME: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(100);
+/// The call's speaker volume, 0-100 (Teams' in-call volume slider, which
+/// starts at 50): 50 plays the call as it comes, below is quieter, above
+/// louder (up to twice, held within range).
+static SPEAKER_VOLUME: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(50);
 /// The microphone's current level, 0-100 (peak of the last frame), for
 /// Teams' in-call mic meter.
 static MIC_LEVEL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -52,6 +54,11 @@ pub fn set_preferred_devices(input: Option<String>, output: Option<String>) {
 /// The devices chosen for calls: (microphone, speaker); `None` = default.
 pub fn preferred_devices() -> (Option<String>, Option<String>) {
     PREFERRED.read().unwrap().clone()
+}
+
+/// A sample at the speaker volume (0-100; 50 leaves it as it is).
+fn playout_scale(sample: i32, volume: i32) -> i16 {
+    (sample * volume / 50).clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16
 }
 
 /// Set the call's playback volume (0-100).
@@ -1036,7 +1043,7 @@ fn open_playback(
             // Left and right on the first two channels, their mix on a mono
             // speaker's one and on the rest.
             for (frame, &[l, rr]) in data.chunks_mut(usize::from(channels.max(1))).zip(&next) {
-                let scale = |v: i32| (v * volume / 100) as i16;
+                let scale = |v: i32| playout_scale(v, volume);
                 let mid = scale((i32::from(l) + i32::from(rr)) / 2);
                 match frame {
                     [only] => *only = mid,
@@ -1348,7 +1355,13 @@ mod tests {
         set_preferred_devices(before.0.clone(), before.1.clone());
         assert_eq!(preferred_devices(), before);
 
-        // The in-call volume slider: 0-100, more is 100.
+        // The in-call volume slider: 0-100, more is 100; 50 plays the call
+        // as it is, 100 twice as loud, held within range.
+        assert_eq!(playout_scale(1000, 50), 1000);
+        assert_eq!(playout_scale(1000, 25), 500);
+        assert_eq!(playout_scale(20000, 100), i16::MAX);
+        assert_eq!(playout_scale(-20000, 100), i16::MIN);
+        assert_eq!(playout_scale(1000, 0), 0);
         let volume = speaker_volume();
         set_speaker_volume(250);
         assert_eq!(speaker_volume(), 100);

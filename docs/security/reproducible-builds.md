@@ -15,7 +15,8 @@ This is the evidence for the OpenSSF Best Practices criteria
 
 [`.github/workflows/reproducible.yml`](../../.github/workflows/reproducible.yml)
 builds the Ubuntu 26.04 release files twice, every Monday and whenever the
-release workflow, itself or the package scripts change:
+release workflow, itself, the package scripts, how the binaries are compiled
+and linked, or the crates compiled in (`Cargo.lock`, `vendor/`) change:
 
 - `ost-desktop_<version>-1~ubuntu26.04_amd64.deb` and
   `teams-cli_<version>-1~ubuntu26.04_amd64.deb`,
@@ -71,7 +72,8 @@ docker run --rm -it -v "$PWD:/src" -w /src -e V -e SOURCE_DATE_EPOCH -e SNAPSHOT
   echo "APT::Snapshot \"$SNAPSHOT\";" > /etc/apt/apt.conf.d/50snapshot &&
   sh desktop/packaging/build-deb.sh --deps-only &&
   apt-get install -y -q --no-install-recommends liblayershellqtinterface-dev layer-shell-qt curl file \
-    patchelf nlohmann-json3-dev cimg-dev libpng-dev libjpeg-dev &&
+    patchelf nlohmann-json3-dev cimg-dev libpng-dev libjpeg-dev \
+    nasm libx264-dev libdav1d-dev libva-dev libdrm-dev libssl-dev zlib1g-dev libffmpeg-nvenc-dev &&
   CARGO_TARGET_DIR=$PWD/target sh desktop/packaging/build-deb.sh "$V" out &&
   apt-get install -y -q ./out/ost-desktop_*.deb ./out/teams-cli_*.deb &&
   sh desktop/packaging/build-appimage.sh "$V" "$PWD/appimage" &&

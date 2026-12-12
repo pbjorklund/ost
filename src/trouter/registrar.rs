@@ -81,8 +81,13 @@ pub fn calling_registration_id() -> &'static str {
 /// Where the calling registration id is kept: the profile's
 /// `calling-endpoint-id`.
 fn calling_id_path() -> Option<std::path::PathBuf> {
-    // Tests never read or write the user's profile.
+    // Tests never read or write the user's profile (the desktop's tests
+    // either, while one has signed its thread in).
     if cfg!(test) {
+        return None;
+    }
+    #[cfg(feature = "test-support")]
+    if crate::config::test_config::isolated() {
         return None;
     }
     crate::config::Config::config_dir()

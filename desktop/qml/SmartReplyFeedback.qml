@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -19,18 +20,24 @@ import QtQuick.Controls.Basic
 // the checkbox is ticked, as in Teams.
 Popup {
     id: pop
+    onAboutToShow: inside.active = true
     /// The kinds of suggestions shown ("reply", "file_sharing", "meeting").
     property var kinds: []
     signal submitted(var categories, string comment, bool attach)
     property Item anchorItem: null
     function openFor(item) {
         anchorItem = item
-        picked = []; comment.text = ""; attachBox.checked = false
+        inside.active = true
+        picked = []; commentRef.text = ""; attachRef.checked = false
         open()
     }
     property var picked: []
-    readonly property var categories: JSON.parse(backend.smartReplyFeedbackCategories(JSON.stringify(kinds)))
-    readonly property bool canSend: picked.length > 0 || comment.text.trim().length > 0
+    // (Read once the form is made.)
+    readonly property var categories: inside.active ? JSON.parse(backend.smartReplyFeedbackCategories(JSON.stringify(kinds))) : []
+    // Its comment box and attach checkbox, once the form is made.
+    property var commentRef: null
+    property var attachRef: null
+    readonly property bool canSend: picked.length > 0 || (!!commentRef && commentRef.text.trim().length > 0)
     parent: Overlay.overlay
     x: anchorItem ? Math.max(8, anchorItem.mapToItem(Overlay.overlay, anchorItem.width, 0).x - width) : 0
     y: anchorItem ? Math.max(8, anchorItem.mapToItem(Overlay.overlay, 0, 0).y - height - 4) : 0
@@ -80,103 +87,111 @@ Popup {
         Accessible.checked: rc.checked
     }
 
-    contentItem: Column {
-        width: pop.availableWidth
-        Text {
-            width: parent.width
-            text: qsTr("Help us improve our suggestions")
-            wrapMode: Text.Wrap
-            font.family: theme.font; font.pixelSize: 14
-            lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: theme.text
-        }
-        Item { width: 1; height: 8 }
-        Text {
-            width: Math.min(250, parent.width)
-            text: qsTr("How would you describe the suggestions we provided?")
-            wrapMode: Text.Wrap
-            font.family: theme.font; font.pixelSize: 12
-            lineHeight: 16; lineHeightMode: Text.FixedHeight
-            color: theme.text
-        }
-        Item { width: 1; height: 8 }
-        Column {
-            width: parent.width
-            Accessible.role: Accessible.Grouping
-            Accessible.name: qsTr("How would you describe the suggestions we provided?")
-            Repeater {
-                model: pop.categories
+    // What it shows, made when it first opens (TASK-0492).
+    contentItem: Loader {
+        id: inside
+        active: false
+        sourceComponent: Component {
+            Column {
+                Component.onCompleted: { pop.commentRef = comment; pop.attachRef = attachBox }
+                width: pop.availableWidth
+                Text {
+                    width: parent.width
+                    text: qsTr("Help us improve our suggestions")
+                    wrapMode: Text.Wrap
+                    font.family: theme.font; font.pixelSize: 14
+                    lineHeight: 20; lineHeightMode: Text.FixedHeight
+                    color: theme.text
+                }
+                Item { width: 1; height: 8 }
+                Text {
+                    width: Math.min(250, parent.width)
+                    text: qsTr("How would you describe the suggestions we provided?")
+                    wrapMode: Text.Wrap
+                    font.family: theme.font; font.pixelSize: 12
+                    lineHeight: 16; lineHeightMode: Text.FixedHeight
+                    color: theme.text
+                }
+                Item { width: 1; height: 8 }
+                Column {
+                    width: parent.width
+                    Accessible.role: Accessible.Grouping
+                    Accessible.name: qsTr("How would you describe the suggestions we provided?")
+                    Repeater {
+                        model: pop.categories
+                        RoundCheck {
+                            required property var modelData
+                            label: modelData
+                            checked: pop.picked.indexOf(modelData) >= 0
+                            onToggled: pop.picked = pop.picked.indexOf(modelData) >= 0 ? pop.picked.filter(c => c !== modelData) : [modelData].concat(pop.picked)
+                        }
+                    }
+                }
+                Item { width: 1; height: 14 }
+                Rectangle {
+                    width: parent.width; height: Math.max(74, comment.contentHeight + 12)
+                    radius: 4
+                    color: theme.surface
+                    border.width: 1; border.color: comment.activeFocus ? theme.stroke : theme.stroke
+                    Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: comment.activeFocus ? 2 : 1; color: comment.activeFocus ? theme.brand : theme.textSecondary }
+                    TextEdit {
+                        id: comment
+                        x: 12; y: 6; width: parent.width - 24
+                        wrapMode: TextEdit.Wrap
+                        font.family: theme.font; font.pixelSize: 14
+                        color: theme.text
+                        selectByMouse: true
+                        Text {
+                            visible: !comment.text && !comment.preeditText
+                            text: qsTr("What else can you tell us?")
+                            font: comment.font
+                            color: theme.textSecondary
+                        }
+                        Accessible.role: Accessible.EditableText
+                        Accessible.name: qsTr("What else can you tell us?")
+                    }
+                }
+                Item { width: 1; height: 14 }
+                Text {
+                    width: parent.width
+                    textFormat: Text.PlainText
+                    text: qsTr("Send opens a public issue form on GitHub (%1) in your browser with what you picked and typed. GitHub receives it as soon as the page opens, even if you never select Create.").arg(backend.feedbackRepo())
+                    wrapMode: Text.Wrap
+                    font.family: theme.font; font.pixelSize: 12
+                    lineHeight: 16; lineHeightMode: Text.FixedHeight
+                    color: theme.text
+                }
                 RoundCheck {
-                    required property var modelData
-                    label: modelData
-                    checked: pop.picked.indexOf(modelData) >= 0
-                    onToggled: pop.picked = pop.picked.indexOf(modelData) >= 0 ? pop.picked.filter(c => c !== modelData) : [modelData].concat(pop.picked)
+                    id: attachBox
+                    round: false
+                    fontSize: 12
+                    label: qsTr("Attach my last message to help OST analyze my feedback. It will be public.")
                 }
-            }
-        }
-        Item { width: 1; height: 14 }
-        Rectangle {
-            width: parent.width; height: Math.max(74, comment.contentHeight + 12)
-            radius: 4
-            color: theme.surface
-            border.width: 1; border.color: comment.activeFocus ? theme.stroke : theme.stroke
-            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: comment.activeFocus ? 2 : 1; color: comment.activeFocus ? theme.brand : theme.textSecondary }
-            TextEdit {
-                id: comment
-                x: 12; y: 6; width: parent.width - 24
-                wrapMode: TextEdit.Wrap
-                font.family: theme.font; font.pixelSize: 14
-                color: theme.text
-                selectByMouse: true
-                Text {
-                    visible: !comment.text && !comment.preeditText
-                    text: qsTr("What else can you tell us?")
-                    font: comment.font
-                    color: theme.textSecondary
+                Item { width: 1; height: 16 }
+                Item {
+                    width: parent.width; height: 24
+                    Rectangle {
+                        id: sendBtn
+                        anchors.right: parent.right
+                        width: Math.max(64, sendText.implicitWidth + 16); height: 24; radius: 4
+                        color: !pop.canSend ? theme.pick("#F0F0F0", "#141414", "#000000") : sendHover.hovered ? theme.brandHover : theme.brandFill
+                        border.width: pop.canSend ? 0 : 1; border.color: theme.pick("#E0E0E0", "#424242", "#3FF23F")
+                        Text {
+                            id: sendText
+                            anchors.centerIn: parent
+                            text: qsTr("Send")
+                            font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
+                            color: !pop.canSend ? theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : theme.onFill(sendBtn, theme.textOnBrand)
+                        }
+                        HoverHandler { id: sendHover; enabled: pop.canSend; cursorShape: Qt.PointingHandCursor }
+                        TapHandler {
+                            enabled: pop.canSend
+                            onTapped: { pop.submitted(pop.picked, comment.text, attachBox.checked); pop.close() }
+                        }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("Send")
+                    }
                 }
-                Accessible.role: Accessible.EditableText
-                Accessible.name: qsTr("What else can you tell us?")
-            }
-        }
-        Item { width: 1; height: 14 }
-        Text {
-            width: parent.width
-            textFormat: Text.PlainText
-            text: qsTr("Send opens a public issue form on GitHub (%1) in your browser with what you picked and typed. GitHub receives it as soon as the page opens, even if you never select Create.").arg(backend.feedbackRepo())
-            wrapMode: Text.Wrap
-            font.family: theme.font; font.pixelSize: 12
-            lineHeight: 16; lineHeightMode: Text.FixedHeight
-            color: theme.text
-        }
-        RoundCheck {
-            id: attachBox
-            round: false
-            fontSize: 12
-            label: qsTr("Attach my last message to help OST analyze my feedback. It will be public.")
-        }
-        Item { width: 1; height: 16 }
-        Item {
-            width: parent.width; height: 24
-            Rectangle {
-                id: sendBtn
-                anchors.right: parent.right
-                width: Math.max(64, sendText.implicitWidth + 16); height: 24; radius: 4
-                color: !pop.canSend ? theme.pick("#F0F0F0", "#141414", "#000000") : sendHover.hovered ? theme.brandHover : theme.brandFill
-                border.width: pop.canSend ? 0 : 1; border.color: theme.pick("#E0E0E0", "#424242", "#3FF23F")
-                Text {
-                    id: sendText
-                    anchors.centerIn: parent
-                    text: qsTr("Send")
-                    font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
-                    color: !pop.canSend ? theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : theme.onFill(sendBtn, theme.textOnBrand)
-                }
-                HoverHandler { id: sendHover; enabled: pop.canSend; cursorShape: Qt.PointingHandCursor }
-                TapHandler {
-                    enabled: pop.canSend
-                    onTapped: { pop.submitted(pop.picked, comment.text, attachBox.checked); pop.close() }
-                }
-                Accessible.role: Accessible.Button
-                Accessible.name: qsTr("Send")
             }
         }
     }

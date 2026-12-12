@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import "profile_card.mjs" as ProfileCardJs
@@ -26,11 +27,12 @@ import "profile_card.mjs" as ProfileCardJs
 // Not in OST yet: the LinkedIn button and tab.
 Popup {
     id: root
+    onAboutToShow: inside.active = true
     parent: Overlay.overlay
     modal: false; focus: false
     padding: 0
     width: 340
-    height: Math.min(446, body.implicitHeight)
+    height: Math.min(446, bodyHeight)
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     background: FluentSurface { depth: 16; radius: 0; color: theme.surface }
 
@@ -50,11 +52,16 @@ Popup {
     // it), else what the hovered item showed.
     readonly property bool loaded: !!card.id && Mri.work(card.id) === who
     readonly property var p: (loaded && card.presence) || (fallbackPresence ? { availability: fallbackPresence } : ({}))
-    readonly property bool hovered: cardHover.hovered
+    readonly property bool hovered: cardHovered
+    // What it shows, made while the pointer rests on a person (the card
+    // opens 640 ms later) or when it first opens (TASK-0492), sets these.
+    property real bodyHeight: 0
+    property bool cardHovered: false
+    property var quickRef: null
     /// The availability box's bottom: what's under it moves with its
     /// height (Profile › 16 under it, the email row 30 under that, Show
     /// more 36 under that, the org sections 64 under that).
-    readonly property real below: availBox.y + availBox.height
+    property real below: 0
     /// Their direct reports (Loki's org chart, else Graph's) and whether
     /// there's an org chart to show.
     readonly property var directs: loaded ? ((card.org && card.org.directs && card.org.directs.length ? card.org.directs : card.reports) || []).map(d => ({ name: d.name || d.displayName || "", mri: d.mri || (d.id ? Mri.work(d.id) : "") })) : []
@@ -71,16 +78,18 @@ Popup {
         if (!id || id.indexOf("8:orgid:") !== 0) return
         closeTimer.stop()
         if (opened && id === who) return
+        inside.active = true
         pendingWho = id; pendingItem = item; pendingName = name || ""; pendingPresence = presence || ""
         openTimer.restart()
     }
     /// It left it.
     function hoverLeave() {
         openTimer.stop()
-        if (opened && !cardHover.hovered) closeTimer.restart()
+        if (opened && !cardHovered) closeTimer.restart()
     }
     function showFor(id, item) {
-        who = id; quick.text = ""; fallbackName = pendingName; fallbackPresence = pendingPresence
+        inside.active = true
+        who = id; quickRef.text = ""; fallbackName = pendingName; fallbackPresence = pendingPresence
         backend.loadProfileCard(id)
         const p = item.mapToItem(Overlay.overlay, 0, item.height)
         x = Math.max(8, Math.min(Overlay.overlay.width - width - 8, p.x))
@@ -94,7 +103,7 @@ Popup {
         fullCard.tab = tab
     }
     Timer { id: openTimer; interval: 640; onTriggered: if (root.pendingItem) root.showFor(root.pendingWho, root.pendingItem) }
-    Timer { id: closeTimer; interval: 500; onTriggered: if (!cardHover.hovered) root.close() }
+    Timer { id: closeTimer; interval: 500; onTriggered: if (!root.cardHovered) root.close() }
 
     // The box's lines, worded as the full card words them (ProfileCard's
     // Teams logic) with the compact card's short units ("Last seen 2 h ago
@@ -103,184 +112,195 @@ Popup {
     readonly property string workHours: loaded && fullCard ? fullCard.workHoursOf(card.schedule) : ""
     readonly property string localTime: loaded && fullCard ? fullCard.localTimeOf(card.schedule) : ""
 
-    contentItem: Flickable {
-        clip: true
-        contentHeight: body.implicitHeight
-        boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-        HoverHandler { id: cardHover; onHoveredChanged: if (hovered) closeTimer.stop(); else closeTimer.restart() }
-        Item {
-            id: body
-            width: 340
-            implicitHeight: orgSection.visible ? orgSection.y + orgSection.height + 16 : root.below + 82 + 32 + 16
-            Avatar {
-                x: 24; y: 29; size: 72
-                name: root.displayName
-                photoId: root.who
-                presence: root.p.availability || ""
-            }
-            Text {
-                x: 116; y: 52.5; width: 340 - 116 - 16; height: 20; elide: Text.ElideRight
-                textFormat: Text.PlainText
-                text: root.displayName
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text
-                Accessible.role: Accessible.Heading
-                Accessible.name: text
-            }
-            Row {
-                x: 24; y: 106; spacing: 8
-                Repeater {
-                    model: [
-                        { icon: "chat-20", label: qsTr("Start a chat with %1"), act: "chat" },
-                        { icon: "org-20", label: qsTr("Navigate to %1's org chart"), act: "org" },
-                        { icon: "video-20", label: qsTr("Start a video call with %1"), act: "video" },
-                        { icon: "call-20", label: qsTr("Start an audio call with %1"), act: "call" },
-                        // LinkedIn's logo, as the full card's: its people search.
-                        { icon: "linkedin-logo", label: qsTr("Find LinkedIn profile for %1"), act: "linkedin" }
-                    ]
-                    Rectangle {
-                        id: hcFill1
-                        required property var modelData
-                        width: 44; height: 32; radius: 4
-                        color: hah.hovered ? theme.menuHover : "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: modelData.icon; size: 16; color: theme.onFill(hcFill1, modelData.act === "linkedin" ? theme.hc("#1177B3", "#FFFF00") : hah.hovered ? theme.brand : theme.textStrong) }
-                        HoverHandler { id: hah; cursorShape: Qt.PointingHandCursor }
-                        TapHandler {
-                            onTapped: {
-                                const n = root.displayName
-                                if (modelData.act === "chat") { root.close(); root.startChat(root.mri, n) }
-                                else if (modelData.act === "org") root.full("organization")
-                                else if (modelData.act === "linkedin") backend.openExternal("https://www.linkedin.com/search/results/people/?keywords=" + encodeURIComponent(n))
-                                else { root.close(); root.startCall(root.mri, n, modelData.act === "video") }
+    // What it shows, made when it first opens (TASK-0492).
+    contentItem: Loader {
+        id: inside
+        active: false
+        sourceComponent: Component {
+            Flickable {
+                Binding { target: root; property: "bodyHeight"; value: body.implicitHeight }
+                Binding { target: root; property: "cardHovered"; value: cardHover.hovered }
+                Binding { target: root; property: "below"; value: availBox.y + availBox.height }
+                Component.onCompleted: root.quickRef = quick
+                clip: true
+                contentHeight: body.implicitHeight
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                HoverHandler { id: cardHover; onHoveredChanged: if (hovered) closeTimer.stop(); else closeTimer.restart() }
+                Item {
+                    id: body
+                    width: 340
+                    implicitHeight: orgSection.visible ? orgSection.y + orgSection.height + 16 : root.below + 82 + 32 + 16
+                    Avatar {
+                        x: 24; y: 29; size: 72
+                        name: root.displayName
+                        photoId: root.who
+                        presence: root.p.availability || ""
+                    }
+                    Text {
+                        x: 116; y: 52.5; width: 340 - 116 - 16; height: 20; elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                        text: root.displayName
+                        font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text
+                        Accessible.role: Accessible.Heading
+                        Accessible.name: text
+                    }
+                    Row {
+                        x: 24; y: 106; spacing: 8
+                        Repeater {
+                            model: [
+                                { icon: "chat-20", label: qsTr("Start a chat with %1"), act: "chat" },
+                                { icon: "org-20", label: qsTr("Navigate to %1's org chart"), act: "org" },
+                                { icon: "video-20", label: qsTr("Start a video call with %1"), act: "video" },
+                                { icon: "call-20", label: qsTr("Start an audio call with %1"), act: "call" },
+                                // LinkedIn's logo, as the full card's: its people search.
+                                { icon: "linkedin-logo", label: qsTr("Find LinkedIn profile for %1"), act: "linkedin" }
+                            ]
+                            Rectangle {
+                                id: hcFill1
+                                required property var modelData
+                                width: 44; height: 32; radius: 4
+                                color: hah.hovered ? theme.menuHover : "transparent"
+                                FluentIcon { anchors.centerIn: parent; name: modelData.icon; size: 16; color: theme.onFill(hcFill1, modelData.act === "linkedin" ? theme.hc("#1177B3", "#FFFF00") : hah.hovered ? theme.brand : theme.textStrong) }
+                                HoverHandler { id: hah; cursorShape: Qt.PointingHandCursor }
+                                TapHandler {
+                                    onTapped: {
+                                        const n = root.displayName
+                                        if (modelData.act === "chat") { root.close(); root.startChat(root.mri, n) }
+                                        else if (modelData.act === "org") root.full("organization")
+                                        else if (modelData.act === "linkedin") backend.openExternal("https://www.linkedin.com/search/results/people/?keywords=" + encodeURIComponent(n))
+                                        else { root.close(); root.startCall(root.mri, n, modelData.act === "video") }
+                                    }
+                                }
+                                ToolTip.visible: hah.hovered; ToolTip.delay: 500; ToolTip.text: modelData.label.arg(root.displayName)
+                                Accessible.role: Accessible.Button
+                                Accessible.name: modelData.label.arg(root.displayName)
                             }
                         }
-                        ToolTip.visible: hah.hovered; ToolTip.delay: 500; ToolTip.text: modelData.label.arg(root.displayName)
-                        Accessible.role: Accessible.Button
-                        Accessible.name: modelData.label.arg(root.displayName)
                     }
-                }
-            }
-            Rectangle {
-                x: 13.7; y: 163.3; width: 255.3; height: 32; radius: 4
-                color: theme.pick("#F3F2F1", "#3B3A39", "#000000")
-                TextInput {
-                    id: quick
-                    x: 10; width: parent.width - 20; anchors.verticalCenter: parent.verticalCenter
-                    clip: true; font.family: theme.font; font.pixelSize: 14; color: theme.text
-                    Text { visible: !quick.text; text: qsTr("Send a quick message"); font: quick.font; color: theme.textSecondary }
-                    Keys.onReturnPressed: send.go()
-                    Accessible.role: Accessible.EditableText
-                    Accessible.name: qsTr("Send a quick message")
-                }
-            }
-            Rectangle {
-                id: send
-                x: 273.7; y: 162.7; width: 44; height: 32; radius: 4
-                color: sh.hovered ? theme.menuHover : "transparent"
-                function go() { if (!quick.text.trim()) return; const t = quick.text.trim(); root.close(); root.quickMessage(root.mri, root.displayName, t) }
-                FluentIcon { anchors.centerIn: parent; name: "send-20"; size: 16; color: theme.onFill(send, quick.text.trim() ? theme.brand : theme.textStrong) }
-                HoverHandler { id: sh; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: send.go() }
-                Accessible.role: Accessible.Button
-                Accessible.name: qsTr("Send")
-            }
-            AvailabilityBox {
-                id: availBox
-                x: 13; y: 206.7; width: 304.7
-                presence: root.p.availability || ""
-                line: root.availability
-                workHours: root.workHours
-                localTime: root.localTime
-            }
-            Row {
-                x: 25; y: root.below + 16; height: 22; spacing: 6
-                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Profile"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.Bold; color: theme.text }
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-12"; size: 12; color: theme.text }
-                HoverHandler { cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: root.full("profile") }
-                Accessible.role: Accessible.Button
-                Accessible.name: qsTr("Profile")
-            }
-            Rectangle {
-                id: hcFill2
-                readonly property string mail: root.loaded ? (root.card.mail || "") : ""
-                visible: !!mail
-                x: 1; y: root.below + 46; width: 312.7; height: 32
-                color: mh.hovered ? theme.menuHover : "transparent"
-                FluentIcon { x: 25; anchors.verticalCenter: parent.verticalCenter; name: "mail-20"; size: 16; color: theme.onFill(hcFill2, theme.textStrong) }
-                Text { x: 57; width: 290.7 - 57 - 8; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.mail; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill2, theme.brand) }
-                HoverHandler { id: mh; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: backend.openExternal("mailto:" + parent.mail) }
-                Rectangle {
-                    id: hcFill3
-                    x: 290.7 - 5; anchors.verticalCenter: parent.verticalCenter; width: 24; height: 24; radius: 4
-                    color: ch.hovered ? theme.menuHover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: "copy-16"; size: 14; color: theme.onFill(hcFill3, theme.textSecondary) }
-                    HoverHandler { id: ch; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: backend.copyText(parent.parent.mail) }
-                    Accessible.role: Accessible.Button
-                    Accessible.name: qsTr("Copy email")
-                }
-                Accessible.role: Accessible.Link
-                Accessible.name: mail
-            }
-            Rectangle {
-                id: hcFill4
-                x: 9; y: root.below + 82; width: 92; height: 32; radius: 4
-                color: smh.hovered ? theme.menuHover : "transparent"
-                Text { x: 16; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Show more"); font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill4, theme.brand) }
-                HoverHandler { id: smh; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: root.full("profile") }
-                Accessible.role: Accessible.Link
-                Accessible.name: qsTr("Show more")
-            }
-            // Under Show more (measured on winpc 2026-11-20, OST Test 2's
-            // card): "Direct reports (n) ›" (12/16 bold) at 24, 392, their
-            // 40 px pictures from 24, 422 (one opens that person's card),
-            // then "Show organization" (12 px brand, 131 x 32) at 8, 466;
-            // the heading and the link open Organization.
-            Item {
-                id: orgSection
-                y: root.below + 146; width: parent.width
-                visible: root.directs.length > 0 || root.hasOrg
-                height: (root.directs.length > 0 ? 74 : 0) + 32
-                Row {
-                    id: directsHead
-                    visible: root.directs.length > 0
-                    x: 24; height: 22; spacing: 2
-                    Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Direct reports (%1)").arg(root.directs.length); font.family: theme.font; font.pixelSize: 12; font.weight: Font.Bold; color: theme.text }
-                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-12"; size: 12; color: theme.text }
-                    HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: root.full("organization") }
-                    Accessible.role: Accessible.Link
-                    Accessible.name: qsTr("Direct reports (%1)").arg(root.directs.length)
-                }
-                Row {
-                    visible: root.directs.length > 0
-                    x: 24; y: 30; spacing: 8
-                    Repeater {
-                        model: root.directs.slice(0, 6)
-                        Avatar {
-                            required property var modelData
-                            size: 40
-                            name: modelData.name || ""
-                            photoId: modelData.mri || ""
-                            HoverHandler { cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: { const m = parent.modelData.mri; root.close(); if (root.fullCard && m) root.fullCard.show(m) } }
-                            Accessible.role: Accessible.Button
-                            Accessible.name: modelData.name || ""
+                    Rectangle {
+                        x: 13.7; y: 163.3; width: 255.3; height: 32; radius: 4
+                        color: theme.pick("#F3F2F1", "#3B3A39", "#000000")
+                        TextInput {
+                            id: quick
+                            x: 10; width: parent.width - 20; anchors.verticalCenter: parent.verticalCenter
+                            clip: true; font.family: theme.font; font.pixelSize: 14; color: theme.text
+                            Text { visible: !quick.text; text: qsTr("Send a quick message"); font: quick.font; color: theme.textSecondary }
+                            Keys.onReturnPressed: send.go()
+                            Accessible.role: Accessible.EditableText
+                            Accessible.name: qsTr("Send a quick message")
                         }
                     }
-                }
-                Rectangle {
-                    id: showOrg
-                    x: 8; y: root.directs.length > 0 ? 74 : 0; width: 131; height: 32; radius: 4
-                    color: soh.hovered ? theme.menuHover : "transparent"
-                    Text { x: 16; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Show organization"); font.family: theme.font; font.pixelSize: 12; color: theme.onFill(showOrg, theme.brand) }
-                    HoverHandler { id: soh; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: root.full("organization") }
-                    Accessible.role: Accessible.Link
-                    Accessible.name: qsTr("Show organization")
+                    Rectangle {
+                        id: send
+                        x: 273.7; y: 162.7; width: 44; height: 32; radius: 4
+                        color: sh.hovered ? theme.menuHover : "transparent"
+                        function go() { if (!quick.text.trim()) return; const t = quick.text.trim(); root.close(); root.quickMessage(root.mri, root.displayName, t) }
+                        FluentIcon { anchors.centerIn: parent; name: "send-20"; size: 16; color: theme.onFill(send, quick.text.trim() ? theme.brand : theme.textStrong) }
+                        HoverHandler { id: sh; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: send.go() }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("Send")
+                    }
+                    AvailabilityBox {
+                        id: availBox
+                        x: 13; y: 206.7; width: 304.7
+                        presence: root.p.availability || ""
+                        line: root.availability
+                        workHours: root.workHours
+                        localTime: root.localTime
+                    }
+                    Row {
+                        x: 25; y: root.below + 16; height: 22; spacing: 6
+                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Profile"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.Bold; color: theme.text }
+                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-12"; size: 12; color: theme.text }
+                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: root.full("profile") }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("Profile")
+                    }
+                    Rectangle {
+                        id: hcFill2
+                        readonly property string mail: root.loaded ? (root.card.mail || "") : ""
+                        visible: !!mail
+                        x: 1; y: root.below + 46; width: 312.7; height: 32
+                        color: mh.hovered ? theme.menuHover : "transparent"
+                        FluentIcon { x: 25; anchors.verticalCenter: parent.verticalCenter; name: "mail-20"; size: 16; color: theme.onFill(hcFill2, theme.textStrong) }
+                        Text { x: 57; width: 290.7 - 57 - 8; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.mail; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill2, theme.brand) }
+                        HoverHandler { id: mh; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: backend.openExternal("mailto:" + parent.mail) }
+                        Rectangle {
+                            id: hcFill3
+                            x: 290.7 - 5; anchors.verticalCenter: parent.verticalCenter; width: 24; height: 24; radius: 4
+                            color: ch.hovered ? theme.menuHover : "transparent"
+                            FluentIcon { anchors.centerIn: parent; name: "copy-16"; size: 14; color: theme.onFill(hcFill3, theme.textSecondary) }
+                            HoverHandler { id: ch; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: backend.copyText(parent.parent.mail) }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: qsTr("Copy email")
+                        }
+                        Accessible.role: Accessible.Link
+                        Accessible.name: mail
+                    }
+                    Rectangle {
+                        id: hcFill4
+                        x: 9; y: root.below + 82; width: 92; height: 32; radius: 4
+                        color: smh.hovered ? theme.menuHover : "transparent"
+                        Text { x: 16; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Show more"); font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill4, theme.brand) }
+                        HoverHandler { id: smh; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: root.full("profile") }
+                        Accessible.role: Accessible.Link
+                        Accessible.name: qsTr("Show more")
+                    }
+                    // Under Show more (measured on winpc 2026-11-20, OST Test 2's
+                    // card): "Direct reports (n) ›" (12/16 bold) at 24, 392, their
+                    // 40 px pictures from 24, 422 (one opens that person's card),
+                    // then "Show organization" (12 px brand, 131 x 32) at 8, 466;
+                    // the heading and the link open Organization.
+                    Item {
+                        id: orgSection
+                        y: root.below + 146; width: parent.width
+                        visible: root.directs.length > 0 || root.hasOrg
+                        height: (root.directs.length > 0 ? 74 : 0) + 32
+                        Row {
+                            id: directsHead
+                            visible: root.directs.length > 0
+                            x: 24; height: 22; spacing: 2
+                            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Direct reports (%1)").arg(root.directs.length); font.family: theme.font; font.pixelSize: 12; font.weight: Font.Bold; color: theme.text }
+                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-12"; size: 12; color: theme.text }
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: root.full("organization") }
+                            Accessible.role: Accessible.Link
+                            Accessible.name: qsTr("Direct reports (%1)").arg(root.directs.length)
+                        }
+                        Row {
+                            visible: root.directs.length > 0
+                            x: 24; y: 30; spacing: 8
+                            Repeater {
+                                model: root.directs.slice(0, 6)
+                                Avatar {
+                                    required property var modelData
+                                    size: 40
+                                    name: modelData.name || ""
+                                    photoId: modelData.mri || ""
+                                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                    TapHandler { onTapped: { const m = parent.modelData.mri; root.close(); if (root.fullCard && m) root.fullCard.show(m) } }
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: modelData.name || ""
+                                }
+                            }
+                        }
+                        Rectangle {
+                            id: showOrg
+                            x: 8; y: root.directs.length > 0 ? 74 : 0; width: 131; height: 32; radius: 4
+                            color: soh.hovered ? theme.menuHover : "transparent"
+                            Text { x: 16; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Show organization"); font.family: theme.font; font.pixelSize: 12; color: theme.onFill(showOrg, theme.brand) }
+                            HoverHandler { id: soh; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: root.full("organization") }
+                            Accessible.role: Accessible.Link
+                            Accessible.name: qsTr("Show organization")
+                        }
+                    }
                 }
             }
         }

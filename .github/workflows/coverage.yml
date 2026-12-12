@@ -34,9 +34,12 @@ permissions:
 
 concurrency:
   # The nightly branch run has a group of its own, so a push to main and
-  # the nightly schedule don't cancel each other.
+  # the nightly schedule don't cancel each other. A pull request's newer push
+  # cancels its older run; on main a run in progress finishes and only the
+  # newest waiting run is kept (one pending run per group), so the floor is
+  # checked on main however often it moves (TASK-0668).
   group: coverage-${{ github.event.pull_request.number || github.ref_name }}-${{ github.event.schedule == '23 1 * * *' && 'branch' || 'line' }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -57,7 +60,7 @@ env:
   # or the Qt thread with a signed-in account, each listed with its size
   # and reason in docs/testing/coverage.md. The run reports the figure
   # with nothing left out too.
-  COVERAGE_IGNORE: '(desktop/src/(backend_qobject|backend_app_host|backend_calendar|backend_calling|backend_chat|backend_files|backend_settings|call_waiting|camera_feed|clip_mask|content_share|key_typer|lock_watch|other_device|presenting|video_item|window_tool)|src/calling/(audio|audio_test|call_test|camera|camera_controls|camera_pw|content_camera|hfp|hid_telephony|pw_defaults|remote_input|ringtone|screencast|system_sound))\.rs$'
+  COVERAGE_IGNORE: '(desktop/src/(backend_qobject|backend_app_host|backend_calendar|backend_calling|backend_chat|backend_files|backend_settings|call_waiting|camera_feed|clip_mask|content_share|hfp_calls|key_typer|lock_watch|other_device|presenting|room_ble|video_item|window_tool)|src/calling/(audio|audio_test|call_test|camera|camera_controls|camera_pw|content_camera|hfp|hid_telephony|pw_defaults|remote_input|ringtone|screencast|system_sound))\.rs$'
   # Branch coverage's nightly, dated so a run is reproducible and a new
   # nightly can't break it unnoticed; move it forward by hand with
   # sanitizers.yml's and fuzz.yml's.

@@ -58,14 +58,33 @@ Popup {
     background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
     Overlay.modal: Rectangle { color: theme.hc("#66000000", "#000000") }
 
-    readonly property var store: { const s = appHostBackend.agentStoreJson ? JSON.parse(appHostBackend.agentStoreJson) : null; return s && s.conversation === conversationId && (s.mode || "agent") === mode ? s : null }
+    /// The store answer for this picker (its conversation, mode and kind),
+    /// kept once it comes: the call window's Apps pane asks the same
+    /// backend for another kind, and its answers don't replace this one.
+    property var store: null
+    function takeStore() {
+        var j = appHostBackend.agentStoreJson
+        var s = j ? JSON.parse(j) : null
+        if (s && s.conversation === root.conversationId && (s.mode || "agent") === root.mode && (!root.tabs || s.kind === root.kind)) root.store = s
+    }
     readonly property var collections: store && store.collections ? store.collections : []
     readonly property var installed: store && store.installed ? store.installed : []
     /// The collection shown by See all, or null for the overview.
     property var seeAll: null
     /// The search shown (Teams' "Search results for" view).
     readonly property string query: search.text.trim()
-    readonly property var found: { const r = appHostBackend.agentSearchJson ? JSON.parse(appHostBackend.agentSearchJson) : null; return r && r.query === query && (r.mode || "agent") === mode ? r : null }
+    property var found: null
+    function takeFound() {
+        var j = appHostBackend.agentSearchJson
+        var r = j ? JSON.parse(j) : null
+        if (r && r.query === root.query && (r.mode || "agent") === root.mode && (!root.tabs || r.kind === root.kind)) root.found = r
+    }
+    onQueryChanged: { found = null; takeFound() }
+    Connections {
+        target: appHostBackend
+        function onAgentStoreJsonChanged() { root.takeStore() }
+        function onAgentSearchJsonChanged() { root.takeFound() }
+    }
     Timer {
         id: searchDelay; interval: 300
         onTriggered: if (root.query) {
@@ -88,6 +107,7 @@ Popup {
     function show(id, isChannel) {
         mode = "agent"
         conversationId = id; channel = isChannel; seeAll = null; search.text = ""; gridAll = false
+        store = null; found = null
         appHostBackend.agentStoreLoad(id, isChannel)
         open(); search.forceActiveFocus()
     }
@@ -96,6 +116,7 @@ Popup {
     function showTabs(id, k, team) {
         mode = "tab"; kind = k; teamThread = team || ""
         conversationId = id; channel = k === "channel"; seeAll = null; search.text = ""; gridAll = false
+        store = null; found = null
         appHostBackend.tabStoreLoad(id, teamThread, k)
         open(); search.forceActiveFocus()
     }

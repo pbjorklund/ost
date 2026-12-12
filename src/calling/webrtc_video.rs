@@ -1025,13 +1025,21 @@ const CAMERA: SendConfig = SendConfig {
     effects: true,
 };
 
+/// What you share, as sent: the compact view's share preview (Teams'
+/// SharingPreview in its gallery call monitor).
+pub const SHARE_PREVIEW: &str = "myshare";
+
+/// The latest screen share's turn: a share's sending thread, exiting after
+/// the next share started, leaves that one's preview alone.
+static SHARE_PREVIEW_TURN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// A shared screen: up to 1280x720 at 10 fps, sharper (more bits a
 /// frame) than the camera, as text has to stay readable.
 #[cfg(feature = "screencast")]
 const SCREEN: SendConfig = SendConfig {
     fps: 10,
     kbps: 1500,
-    preview: None,
+    preview: Some(SHARE_PREVIEW),
     repeat: Some(std::time::Duration::from_secs(1)),
     health: super::call_health::Kind::ShareSend,
     effects: false,
@@ -1242,6 +1250,7 @@ impl VideoSender {
         let stop = Arc::new(AtomicBool::new(false));
         let keyframe = Arc::new(AtomicBool::new(true));
         let (stop2, key2) = (stop.clone(), keyframe.clone());
+        let turn = SHARE_PREVIEW_TURN.fetch_add(1, Ordering::SeqCst) + 1;
         std::thread::Builder::new()
             .name("ost-share-tx".into())
             .spawn(move || {
@@ -1256,6 +1265,9 @@ impl VideoSender {
                 );
                 // The capture ended (or we were stopped): say so.
                 stop2.store(true, Ordering::Relaxed);
+                if SHARE_PREVIEW_TURN.load(Ordering::SeqCst) == turn {
+                    super::frames::clear(SHARE_PREVIEW);
+                }
             })?;
         Ok(Self {
             stop,

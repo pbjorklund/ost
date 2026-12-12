@@ -1,8 +1,6 @@
 import QtQuick
-import QtCore
 import QtQuick.Window
 import QtQuick.Controls.Basic
-import QtWebEngine
 import QtWebChannel
 import com.ost.desktop
 
@@ -23,7 +21,11 @@ Item {
     /// A channel's Page: show only the Loop page itself (its toolbar and
     /// canvas), as Teams draws it, without the Loop app around it.
     property bool pageOnly: false
-    readonly property alias view: web
+    // The page's view (WebAppWeb.qml), once made.
+    readonly property var view: webLoader.item
+    readonly property var web: webLoader.item
+    /// The surface colour (for the view's pop-up windows).
+    readonly property color surfaceColor: theme.surface
     // ---- Personal apps (docs/spec/app-host.md "Personal apps") ---------
     // An app opened from the app bar (Whiteboard, Shifts, Clipchamp,
     // Copilot, the Office apps): Teams frames the app's personal tab (its
@@ -98,15 +100,8 @@ Item {
     // the app's own pages (its valid domains; Q25), so the app's definition
     // is read before the view's page loads (whenMediaReady).
     function markMedia() {
-        for (const old of web.userScripts.find("ost-media-app")) web.userScripts.remove(old)
-        if (!root.appId || !appHostBackend.appPermission(root.appId, "media")) return
-        const media = WebEngine.script()
-        media.name = "ost-media-app"
-        media.sourceCode = appHostBackend.mediaAllowScript(root.appId)
-        media.injectionPoint = WebEngineScript.DocumentCreation
-        media.worldId = WebEngineScript.MainWorld
-        media.runsOnSubFrames = true
-        web.userScripts.insert(media)
+        if (!web) return
+        web.setMediaScript(root.appId && appHostBackend.appPermission(root.appId, "media") ? appHostBackend.mediaAllowScript(root.appId) : "")
     }
     /// Run `load` once the view's media script can name the app's pages:
     /// at once, or when the app's definition has been read (or failed).
@@ -300,6 +295,8 @@ Item {
     /// outside the app, e.g. a tab made with Graph) and a stage view's.
     property bool validFirst: false
     function loadHostPage(ctx) {
+        // (The view not made yet: when it is.)
+        if (!root.web) { root.pendingCtx = ctx; return }
         // A personal app's context: its tab's entity, full screen or not;
         // the server-rendering host feature for Copilot (measured).
         const personal = root.personalTab ? { entityId: root.personalTab.entity_id, subEntityId: root.personalSubEntity, isFullScreen: root.personalFullScreen } : {}
@@ -639,50 +636,18 @@ Item {
     // The printer's own profile: off the record (no storage name), so
     // nothing it loads carries the apps' sign-in or keeps anything. Made
     // at the view's first print only.
-    Component { id: printProfileMaker; WebEngineProfilePrototype {} }
     // A print that never finished loading doesn't block the next ones.
     Timer { id: printWatchdog; interval: 60000; onTriggered: if (printer) { printer.pending = false; printer.expectLoad = false } }
     // The printing view, made at the first print (TASK-0484).
     readonly property var printer: printerLoader.item
+    // (WebAppPrinter.qml, by its address at the first print: Qt WebEngine
+    // is loaded once a web page is first shown; TASK-0492.)
     Loader {
         id: printerLoader
         active: false
         visible: false
-        sourceComponent: Component {
-            WebEngineView {
-                id: printer
-                property bool pending: false
-                property var ownProfile: null
-                function useOwnProfile() {
-                    if (ownProfile) return
-                    ownProfile = printProfileMaker.createObject(root)
-                    profile = ownProfile.instance()
-                }
-                // The one load printHtml started may begin; nothing after it.
-                property bool expectLoad: false
-                visible: false
-                settings.javascriptEnabled: false
-                settings.javascriptCanOpenWindows: false
-                settings.localContentCanAccessRemoteUrls: false
-                settings.localContentCanAccessFileUrls: false
-                width: 816; height: 1056
-                onLoadingChanged: req => {
-                    if (req.status === WebEngineView.LoadSucceededStatus || req.status === WebEngineView.LoadFailedStatus) expectLoad = false
-                    if (pending && req.status === WebEngineView.LoadSucceededStatus) { pending = false; printToPdf(web.printTo()) }
-                    else if (pending && req.status === WebEngineView.LoadFailedStatus) pending = false
-                }
-                // The snapshot itself only: no refresh to another page, no frames
-                // loading other sites.
-                onNavigationRequested: req => {
-                    if (req.isMainFrame && expectLoad) { expectLoad = false; return }
-                    if (!req.isMainFrame && /^about:(blank|srcdoc)$/.test(req.url.toString())) return
-                    req.reject()
-                }
-                onNewWindowRequested: req => {}
-                onPermissionRequested: p => p.deny()
-                onPdfPrintingFinished: (filePath, success) => root.printed(filePath, success)
-            }
-        }
+        // (Unset when it goes: a Loader's initial properties serve one load.)
+        onActiveChanged: if (active && !item) setSource("WebAppPrinter.qml", { app: root, web: root.web }); else if (!active) source = ""
     }
     // "Saved to Downloads" with Open, after a print (the PDF is never
     // opened without a click).
@@ -727,27 +692,27 @@ Item {
         + " const d = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, 'contentWindow');"
         + " if (d && d.get) Object.defineProperty(HTMLIFrameElement.prototype, 'contentWindow', { configurable: true, enumerable: d.enumerable, get() { const w = d.get.call(this);"
         + "  try { if (w && w.__ostPrint !== w.print) { w.__ostPrint = () => send(w.document); w.print = w.__ostPrint } } catch (e) {} return w } }); })()"
-    Component.onCompleted: {
-        web.profile = webAppsProfile.shared()
-        if (root.teamsHost) {
-            const hook = WebEngine.script()
-            hook.name = "ost-print-hook"
-            hook.sourceCode = root.printHookScript
-            hook.injectionPoint = WebEngineScript.DocumentCreation
-            hook.worldId = WebEngineScript.MainWorld
-            hook.runsOnSubFrames = true
-            web.userScripts.insert(hook)
-        }
+    // The view and the web profile's files, compiled in the background when
+    // this is the first web page (Qt WebEngine loads with them); a hosted
+    // app reads its tab and context over the network meanwhile, which its
+    // page waits for anyway (TASK-0492: a link or command opens an app
+    // with no pointer on it first).
+    property var viewFiles: []
+    property var pendingCtx: null
+    function makeView() {
+        webLoader.setSource("WebAppWeb.qml", { app: root, webProfile: webAppsProfile, appHost: appHostBackend, hostChannel: hostChannel })
+        if (root.teamsHost) web.addScript("ost-print-hook", root.printHookScript)
         markMedia()
-        if (root.frameScript) {
-            const script = WebEngine.script()
-            script.name = "ost-app-frame"
-            script.sourceCode = root.frameScript
-            script.injectionPoint = WebEngineScript.DocumentCreation
-            script.worldId = WebEngineScript.MainWorld
-            script.runsOnSubFrames = true
-            web.userScripts.insert(script)
-        }
+        if (root.frameScript) web.addScript("ost-app-frame", root.frameScript)
+        if (!root.teamsHost) whenMediaReady(() => web.url = root.home)
+        ready = true
+        if (root.pendingCtx) { var ctx = root.pendingCtx; root.pendingCtx = null; root.loadHostPage(ctx) }
+    }
+    Component.onCompleted: {
+        root.viewFiles = ["WebProfile.qml", "WebAppWeb.qml"].map(f => Qt.createComponent(f, Component.Asynchronous))
+        var settled = () => root.viewFiles.every(c => c.status !== Component.Loading)
+        if (settled()) root.makeView()
+        else for (var c of root.viewFiles) c.statusChanged.connect(() => { if (!root.ready && settled()) root.makeView() })
         if (root.teamsHost) {
             // Qt's web channel client, from Qt's own resources.
             const x = new XMLHttpRequest()
@@ -758,8 +723,7 @@ Item {
             }
             x.open("GET", "qrc:///qtwebchannel/qwebchannel.js")
             x.send()
-        } else whenMediaReady(() => web.url = root.home)
-        ready = true
+        }
     }
     // Another page for the same view (a different channel's Page).
     onHomeChanged: if (ready) { if (root.teamsHost) { if (root.channelJs && !root.homeTemplate) root.startHost() } else whenMediaReady(() => web.url = root.home) }
@@ -775,11 +739,11 @@ Item {
         height: root.pageOnly ? 48 : 0; color: theme.surface
         Row {
             x: 20; anchors.verticalCenter: parent.verticalCenter; spacing: 8
-            Image { anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20; source: web.icon; sourceSize: Qt.size(40, 40) }
+            Image { anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20; source: root.web ? root.web.icon : ""; sourceSize: Qt.size(40, 40) }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
-                text: web.title && web.title !== "Microsoft Loop" ? web.title.replace(/ - Loop$/, "") : root.appName
+                text: root.web && root.web.title && root.web.title !== "Microsoft Loop" ? root.web.title.replace(/ - Loop$/, "") : root.appName
                 font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.text
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: backend.openExternal(String(root.home)) }
@@ -810,7 +774,7 @@ Item {
     }
     // Teams' insert row at the foot of a Page.
     Row {
-        visible: root.pageOnly && web.loadProgress === 100
+        visible: root.pageOnly && !!root.web && root.web.loadProgress === 100
         z: 2
         anchors { left: parent.left; leftMargin: 40; bottom: parent.bottom; bottomMargin: 24 }
         spacing: 12
@@ -834,7 +798,7 @@ Item {
         id: refusedView
         visible: root.addressRefused
         z: 2
-        anchors.fill: web
+        anchors.fill: webLoader
         color: theme.surface
         Column {
             anchors.centerIn: parent
@@ -871,98 +835,16 @@ Item {
             }
         }
     }
-    WebEngineView {
-        id: web
-        backgroundColor: root.transparentPage ? "transparent" : "white"
+    // The page's view (WebAppWeb.qml), by its address: Qt WebEngine is
+    // loaded once a web page is first shown (TASK-0492). Made as the app is
+    // (Component.onCompleted, before the rest of its start).
+    Loader {
+        id: webLoader
         anchors { top: pageHeader.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
-        // The profile and first page are set once everything is complete:
-        // the prototype's instance() isn't ready while bindings first run.
-        settings.javascriptCanOpenWindows: true
-        settings.localContentCanAccessRemoteUrls: false
-        settings.localContentCanAccessFileUrls: false
-        // A video app (the Avatars renderer) runs out of sight and never
-        // gets a click: its Web Audio runs without one, as in Teams'
-        // WebView2 (its Unity player's clock stops with a suspended
-        // AudioContext).
-        settings.playbackRequiresUserGesture: !root.videoApp
-        // The host's channel lives in the isolated world its script runs
-        // in; app frames never see it.
-        webChannel: root.teamsHost ? hostChannel : null
-        webChannelWorld: WebEngineScript.ApplicationWorld
-        onLoadingChanged: req => {
-            if (root.pageOnly && req.status === WebEngineView.LoadSucceededStatus) web.runJavaScript(root.pageOnlyScript)
-            if (root.teamsHost && root.hostLoading && req.status === WebEngineView.LoadSucceededStatus) {
-                root.hostLoading = false
-                web.runJavaScript(root.channelJs + "\n" + appHostBackend.appHostScript(), WebEngineScript.ApplicationWorld)
-            }
-        }
-        // https only (and the host page OST itself loads); frames inside a
-        // hosted app may also be about:, blob: or data: documents. Like
-        // Teams desktop (measured 2026-11-27, Teams 26304 on Windows 11: a
-        // script or a clicked link took the app's frame to another site,
-        // in the frame), the app's frame may go to another site; such a
-        // page gets no TeamsJS answers, events or tokens (app_host.js).
-        onNavigationRequested: req => {
-            const u = req.url.toString()
-            if (root.teamsHost && root.hostLoading && req.isMainFrame) return
-            if (root.teamsHost && !req.isMainFrame && /^(about:|blob:|data:)/.test(u)) return
-            if (u.indexOf("https://") !== 0 && u !== "about:blank") req.reject()
-        }
-        // Sign-in and other pop-ups get a window of their own.
-        // A page's Print (window.print(), as Outlook's print dialog calls
-        // it): the page as a PDF in Downloads, opened for printing.
-        property string printPath: ""
-        function printTo() {
-            const dir = String(StandardPaths.writableLocation(StandardPaths.DownloadLocation)).replace(/^file:\/\//, "")
-            printPath = dir + "/" + (root.appName || "Page").replace(/[^A-Za-z0-9 _-]/g, "") + " " + Qt.formatDateTime(new Date(), "yyyy-MM-dd hhmmss") + ".pdf"
-            return printPath
-        }
-        // A print the page asks Chromium for itself (past OST's print hook:
-        // document.execCommand("print"), a frame's own print) goes through
-        // the same gate as the hook's (Q25, TASK-0572): in a hosted app the
-        // frame sends its document to app_host.js, which prints only the
-        // app's own pages (valid domains), a few seconds apart and up to a
-        // size; the host page itself never prints. A plain page prints
-        // itself, or a frame on its own origin, over https, a few seconds
-        // apart.
-        property real lastPrint: -1e15
-        function printAllowed(frame) {
-            const origin = u => { var m = /^https:\/\/[^/?#]+/i.exec(String(u)); return m ? m[0].toLowerCase() : "" }
-            const page = origin(web.url)
-            if (!page || (frame && origin(frame.url) !== page)) return false
-            const t = Date.now()
-            if (t - lastPrint < 3000) return false
-            lastPrint = t
-            return true
-        }
-        onPrintRequested: {
-            if (!root.teamsHost && printAllowed(null)) printToPdf(printTo())
-            else console.info("WEBAPP print refused", root.appName)
-        }
-        onPrintRequestedByFrame: frame => {
-            if (root.teamsHost && !frame.isMainFrame) frame.runJavaScript("(" + root.printSendSource + ")(document)", WebEngineScript.ApplicationWorld)
-            else if (!root.teamsHost && printAllowed(frame)) frame.printToPdf(printTo())
-            else console.info("WEBAPP print refused", root.appName)
-        }
-        onPdfPrintingFinished: (filePath, success) => root.printed(filePath, success)
-        onNewWindowRequested: req => {
-            const w = popup.createObject(null, {})
-            req.openIn(w.view)
-        }
-        // Camera, microphone, location, notifications: as the app's App
-        // permissions allow (Teams' device permissions, kept on this
-        // device), and only for the app's own pages (its valid domains);
-        // anything else, a page from another site, or an app OST doesn't
-        // know, refused.
-        onPermissionRequested: p => root.decidePermission(p)
     }
     property var pendingPermissions: []
     function decidePermission(p) {
-        const kind = ({ [WebEnginePermission.PermissionType.MediaAudioCapture]: "media",
-                        [WebEnginePermission.PermissionType.MediaVideoCapture]: "media",
-                        [WebEnginePermission.PermissionType.MediaAudioVideoCapture]: "media",
-                        [WebEnginePermission.PermissionType.Geolocation]: "geolocation",
-                        [WebEnginePermission.PermissionType.Notifications]: "notifications" })[p.permissionType] || ""
+        const kind = web ? web.permissionKind(p) : ""
         const verdict = root.appId && kind ? appHostBackend.appPermissionFor(root.appId, kind, p.origin.toString()) : "deny"
         console.info("WEBAPP permission", root.appName, kind || p.permissionType, p.origin.toString(), verdict)
         if (verdict === "grant") p.grant()
@@ -979,28 +861,6 @@ Item {
         }
     }
 
-    Component {
-        id: popup
-        Window {
-            id: pw
-            readonly property alias view: pv
-            width: 520; height: 680
-            visible: true
-            title: pv.title || root.appName
-            color: theme.surface
-            WebEngineView {
-                id: pv
-                anchors.fill: parent
-                profile: web.profile
-                onNavigationRequested: req => {
-                    if (req.url.toString().indexOf("https://") !== 0 && req.url.toString() !== "about:blank") req.reject()
-                }
-                onWindowCloseRequested: pw.destroy()
-                onPermissionRequested: p => p.deny()
-            }
-            onClosing: destroy()
-        }
-    }
 
     component PageButton: Rectangle {
         id: pb

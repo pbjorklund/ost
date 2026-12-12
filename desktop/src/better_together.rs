@@ -27,6 +27,12 @@ use teams_cli::api::client::TeamsClient;
 
 use crate::backend::{calling::qobject, runtime};
 
+// Its decisions, apart from the commands sent over the service, the phone
+// scans and the Qt-thread glue below, so they're measured and unit-tested.
+#[path = "better_together_logic.rs"]
+mod logic;
+use logic::*;
+
 type Qt = cxx_qt::CxxQtThread<qobject::CallBackend>;
 
 /// Teams' local storage key for the list.
@@ -67,17 +73,7 @@ fn state() -> std::sync::MutexGuard<'static, State> {
 /// The paired phones for Manage devices: [{endPointId, deviceName,
 /// clientType, clientVersion, connectionType, connectionStatus}].
 pub fn devices_json() -> String {
-    let s = state();
-    let v: Vec<serde_json::Value> = s
-        .devices
-        .iter()
-        .map(|d| {
-            let mut j = serde_json::to_value(d).unwrap_or_default();
-            j["connectionStatus"] = d.connection_status.into();
-            j
-        })
-        .collect();
-    serde_json::Value::Array(v).to_string()
+    devices_json_of(&state().devices)
 }
 
 fn changed() {
@@ -96,13 +92,9 @@ fn changed() {
 }
 
 fn set_status(id: &str, status: u8) -> bool {
-    let mut s = state();
-    let Some(d) = s.devices.iter_mut().find(|d| d.end_point_id == id) else {
+    let Some(was) = set_status_in(&mut state().devices, id, status) else {
         return false;
     };
-    let was = d.connection_status;
-    d.connection_status = status;
-    drop(s);
     if was != status {
         tracing::info!(status, "Better Together: phone status changed");
         changed();
@@ -161,7 +153,12 @@ fn me() -> Option<Endpoint> {
 }
 
 fn response_salt() -> serde_json::Value {
-    serde_json::json!({ "salt": [state().salt] })
+    salt_answer(state().salt, None)
+}
+
+/// The salt answer with an error code.
+fn refusal(code: &str) -> serde_json::Value {
+    salt_answer(state().salt, Some(code))
 }
 
 async fn client() -> Option<(reqwest::Client, String)> {
@@ -195,11 +192,7 @@ async fn send(
     let me = me().ok_or("not connected")?;
     let url = url_of(id).await.ok_or("the phone isn't reachable")?;
     let (http, token) = client().await.ok_or("not signed in")?;
-    let mut details = details;
-    details["targetEndpointId"] = id.into();
-    // Teams' outgoing command classes mark the ones the phone answers.
-    details["companionResponseRequired"] =
-        matches!(name, command::KEEP_ALIVE | command::UNLOCK).into();
+    let details = outgoing_details(details, id, name);
     let seq = {
         let mut s = state();
         s.seq += 1;
@@ -224,13 +217,7 @@ async fn send(
             let r = tokio::time::timeout(w, rx).await;
             state().waiting.remove(msg.cause_id());
             match r {
-                Ok(Ok(v))
-                    if v.get("statusCode").and_then(|c| c.as_u64())
-                        == Some(u64::from(bt::STATUS_OK)) =>
-                {
-                    Ok(v)
-                }
-                Ok(Ok(v)) => Err(v.to_string()),
+                Ok(Ok(v)) => response_result(v),
                 _ => Err("no response".into()),
             }
         }
@@ -264,13 +251,6 @@ async fn respond(to: &Message, ok: bool, result: serde_json::Value) {
         }
         Err(e) => tracing::info!("Better Together: response to {}: {e:#}", to.command),
     }
-}
-
-/// Whether a command's salt shows the phone is near without a scan: it
-/// carries the salt last heard from the phone's beacon. 0 is what the
-/// desktop knows before it has heard one, so it proves nothing.
-fn salt_proves_near(details: &serde_json::Value, current: u16) -> bool {
-    current != 0 && bt::salt_matches(details, current)
 }
 
 /// Teams' checkProximity: hear the phone (the user's beacon matching its
@@ -351,18 +331,17 @@ async fn on_command(m: Message) {
                 r["deviceName"] = bt::os_name().into();
                 respond(&m, true, r).await;
             } else {
-                let mut r = response_salt();
-                r["errorCode"] = bt::ERROR_NOT_IN_PROXIMITY.into();
-                respond(&m, false, r).await;
+                respond(&m, false, refusal(bt::ERROR_NOT_IN_PROXIMITY)).await;
             }
         }
         command::PAIR => on_pair(m, details, signature).await,
         command::UNPAIR => {
             let known = forget(&id);
-            let mut r = response_salt();
-            if !known {
-                r["errorCode"] = bt::ERROR_NOT_PAIRED.into();
-            }
+            let r = if known {
+                response_salt()
+            } else {
+                refusal(bt::ERROR_NOT_PAIRED)
+            };
             respond(&m, known, r).await;
         }
         command::AUTOPAIR => {
@@ -370,22 +349,16 @@ async fn on_command(m: Message) {
                 state().misses.remove(&id);
                 respond(&m, true, response_salt()).await;
             } else {
-                let mut r = response_salt();
-                r["errorCode"] = bt::ERROR_NOT_IN_PROXIMITY.into();
-                respond(&m, false, r).await;
+                respond(&m, false, refusal(bt::ERROR_NOT_IN_PROXIMITY)).await;
             }
         }
         command::LOCKED | command::UNLOCKED => {
-            let status = if m.name() == command::LOCKED {
-                bt::STATUS_LOCKED
+            let ok = set_status(&id, lock_status(m.name() == command::LOCKED));
+            let r = if ok {
+                response_salt()
             } else {
-                bt::STATUS_CONNECTED
+                refusal(bt::ERROR_NOT_PAIRED)
             };
-            let ok = set_status(&id, status);
-            let mut r = response_salt();
-            if !ok {
-                r["errorCode"] = bt::ERROR_NOT_PAIRED.into();
-            }
             respond(&m, ok, r).await;
         }
         command::UPDATE_ENDPOINT => {
@@ -404,38 +377,20 @@ async fn on_command(m: Message) {
             // asks); never onto another paired phone's id.
             let allowed = endpoint_update_allowed(&id, &prev, &new_id)
                 && (prev == id || check_proximity(&id, signature).await);
-            let ok = allowed && {
-                let mut s = state();
-                let taken = new_id != prev && s.devices.iter().any(|d| d.end_point_id == new_id);
-                match s
-                    .devices
-                    .iter_mut()
-                    .find(|d| d.end_point_id == prev)
-                    .filter(|_| !taken)
-                {
-                    Some(d) => {
-                        d.end_point_id = new_id;
-                        if let Some(n) = details.get("newEndpointDetails") {
-                            let fresh = PairedDevice::from_pair(&d.end_point_id, n);
-                            d.device_name = fresh.device_name;
-                            d.client_type = fresh.client_type;
-                            d.client_version = fresh.client_version;
-                            d.endpoint_signature = fresh.endpoint_signature;
-                        }
-                        true
-                    }
-                    None => false,
-                }
-            };
+            let ok = allowed
+                && move_pairing(
+                    &mut state().devices,
+                    &prev,
+                    &new_id,
+                    details.get("newEndpointDetails"),
+                );
             if ok {
                 changed();
             }
             respond(&m, ok, response_salt()).await;
         }
         _ => {
-            let mut r = response_salt();
-            r["errorCode"] = "INVALID_COMMAND".into();
-            respond(&m, false, r).await;
+            respond(&m, false, refusal("INVALID_COMMAND")).await;
         }
     }
 }
@@ -446,9 +401,7 @@ async fn on_pair(m: Message, details: serde_json::Value, signature: Option<i64>)
     let current = state().salt;
     let near = salt_proves_near(&details, current) || check_proximity(&id, signature).await;
     if !near {
-        let mut r = response_salt();
-        r["errorCode"] = bt::ERROR_NOT_IN_PROXIMITY.into();
-        respond(&m, false, r).await;
+        respond(&m, false, refusal(bt::ERROR_NOT_IN_PROXIMITY)).await;
         return;
     }
     let name = details
@@ -466,9 +419,7 @@ async fn on_pair(m: Message, details: serde_json::Value, signature: Option<i64>)
         busy
     };
     if busy {
-        let mut r = response_salt();
-        r["errorCode"] = "Pairing request already pending".into();
-        respond(&m, false, r).await;
+        respond(&m, false, refusal("Pairing request already pending")).await;
         return;
     }
     if let Some(qt) = QT.get() {
@@ -480,11 +431,7 @@ async fn on_pair(m: Message, details: serde_json::Value, signature: Option<i64>)
     }
     let answer = tokio::time::timeout(Duration::from_secs(bt::PAIR_PROMPT_SECS), rx).await;
     state().prompt = None;
-    let outcome = match answer {
-        Ok(Ok(true)) => None,
-        Ok(_) => Some(bt::REJECTED_BY_USER),
-        Err(_) => Some(bt::REJECTED_BY_TIMEOUT),
-    };
+    let outcome = pair_outcome(answer);
     if let Some(qt) = QT.get() {
         let _ = qt.queue(|mut this| {
             this.as_mut()
@@ -495,15 +442,7 @@ async fn on_pair(m: Message, details: serde_json::Value, signature: Option<i64>)
     match outcome {
         None => {
             let device = PairedDevice::from_pair(&id, &details);
-            {
-                let mut s = state();
-                s.devices.retain(|d| d.end_point_id != id);
-                s.devices.push(device);
-                s.misses.remove(&id);
-                if !m.transport_details.url.is_empty() {
-                    s.urls.insert(id.clone(), m.transport_details.url.clone());
-                }
-            }
+            keep_paired(&mut state(), device, &m.transport_details.url);
             tracing::info!("Better Together: phone paired");
             changed();
             r["accepted"] = true.into();
@@ -518,12 +457,6 @@ async fn on_pair(m: Message, details: serde_json::Value, signature: Option<i64>)
     }
 }
 
-/// Whether `sender` may move a pairing from `prev` to `new_id`: it is one
-/// of the two (the phone before or after it re-registered).
-fn endpoint_update_allowed(sender: &str, prev: &str, new_id: &str) -> bool {
-    !sender.is_empty() && (sender == prev || sender == new_id)
-}
-
 /// The user's answer to the pairing prompt (Connect / Cancel).
 pub fn answer(accept: bool) {
     if let Some(tx) = state().prompt.take() {
@@ -533,13 +466,7 @@ pub fn answer(accept: bool) {
 
 /// Teams' onDeviceUnpaired.
 fn forget(id: &str) -> bool {
-    let known = {
-        let mut s = state();
-        let before = s.devices.len();
-        s.devices.retain(|d| d.end_point_id != id);
-        s.misses.remove(id);
-        s.devices.len() != before
-    };
+    let known = forget_in(&mut state(), id);
     if known {
         tracing::info!("Better Together: phone unpaired");
         changed();
@@ -583,39 +510,21 @@ async fn keep_alive_round() {
         // The phone no longer knows this PC (Teams' remove-out-of-sync
         // pairing): forget it here too.
         if let Err(e) = &reply
-            && e.contains("\"NotPaired\"")
+            && not_paired_answer(e)
         {
             forget(&d.end_point_id);
             continue;
         }
         let alive = reply.is_ok();
         if d.connected() {
-            if alive {
-                state().misses.remove(&d.end_point_id);
-                continue;
-            }
-            let misses = {
-                let mut s = state();
-                let n = s.misses.entry(d.end_point_id.clone()).or_insert(0);
-                *n += 1;
-                *n
-            };
-            if misses >= 2 {
+            if keep_alive(&mut state(), &d.end_point_id, alive) == KeepAlive::Lost {
                 tracing::info!("Better Together: proximity lost");
-                state().misses.remove(&d.end_point_id);
                 // Teams' disconnect: a lock command, Locked once the phone
                 // has it.
                 let locked = send(&d.end_point_id, command::LOCK, response_salt(), None)
                     .await
                     .is_ok();
-                set_status(
-                    &d.end_point_id,
-                    if locked {
-                        bt::STATUS_LOCKED
-                    } else {
-                        bt::STATUS_PAIRED_NOT_CONNECTED
-                    },
-                );
+                set_status(&d.end_point_id, lost_status(locked));
             }
         } else if alive
             && send(
@@ -634,33 +543,5 @@ async fn keep_alive_round() {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_a_heard_salt_proves_a_phone_is_near() {
-        let with = |salt: u64| serde_json::json!({ "salt": [salt] });
-        assert!(salt_proves_near(&with(4242), 4242));
-        assert!(!salt_proves_near(&with(4241), 4242));
-        // Before any beacon the desktop's salt is 0: a phone sending 0
-        // proves nothing.
-        assert!(!salt_proves_near(&with(0), 0));
-        assert!(!salt_proves_near(&serde_json::json!({}), 0));
-        // Saying it's wired doesn't either.
-        let wired =
-            |salt: u64| serde_json::json!({ "salt": [salt], "capabilities": ["WIRED_CONNECTION"] });
-        assert_eq!(bt::connection_type(&wired(0)), bt::CONNECTION_WIRED);
-        assert!(!salt_proves_near(&wired(0), 0));
-        assert!(!salt_proves_near(&wired(7), 4242));
-    }
-
-    /// Only the phone itself, before or after it re-registered, moves its
-    /// pairing; a third endpoint can't move another phone's.
-    #[test]
-    fn only_the_phone_moves_its_pairing() {
-        assert!(endpoint_update_allowed("a", "a", "a2"));
-        assert!(endpoint_update_allowed("a2", "a", "a2"));
-        assert!(!endpoint_update_allowed("evil", "a", "a2"));
-        assert!(!endpoint_update_allowed("", "", ""));
-    }
-}
+#[path = "better_together_commands_tests.rs"]
+mod commands_tests;

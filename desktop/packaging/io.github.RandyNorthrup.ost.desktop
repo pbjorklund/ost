@@ -9,3 +9,13 @@ Terminal=false
 Categories=Network;InstantMessaging;Chat;VideoConference;
 MimeType=x-scheme-handler/msteams;x-scheme-handler/web+msteams;
 StartupWMClass=ost-desktop
+Actions=ScheduleMeeting;NewMessage;
+
+# Teams' jump list Tasks (Schedule Meeting, New Message), as Teams links.
+[Desktop Action ScheduleMeeting]
+Name=Schedule Meeting
+Exec=ost-desktop msteams:/l/meeting/new
+
+[Desktop Action NewMessage]
+Name=New Message
+Exec=ost-desktop msteams:/l/chat/0/0

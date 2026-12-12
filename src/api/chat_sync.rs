@@ -549,10 +549,82 @@ pub async fn mark_community_read(client: &TeamsClient, id: &str) -> Result<Vec<C
 }
 
 fn mark_read_url(base: &str, id: &str) -> String {
+    community_url(base, "MarkAsRead", id)
+}
+
+/// `{csa}/v1/teams/users/me/EngageCommunity/{op}?communityId={id}`, as
+/// Teams' CSA transport addresses a community (26304: MarkAsRead,
+/// Unfollow, Leave, Delete, Get).
+fn community_url(base: &str, op: &str, id: &str) -> String {
     format!(
-        "{base}/v1/teams/users/me/EngageCommunity/MarkAsRead?communityId={}",
+        "{base}/v1/teams/users/me/EngageCommunity/{op}?communityId={}",
         url::form_urlencoded::byte_serialize(id.as_bytes()).collect::<String>()
     )
+}
+
+/// A community's ··· Hide or Leave (Teams desktop 26304's
+/// unfollowEngageCommunity and leaveEngageCommunity): `POST {csa}/v1/
+/// teams/users/me/EngageCommunity/Unfollow` (Hide) or `…/Leave`
+/// `?communityId={conversation id}` with no body; Teams then drops the
+/// community from its list (isDeleted), as OST does here. Returns the list
+/// as it now stands.
+pub async fn community_unfollow_or_leave(
+    client: &TeamsClient,
+    id: &str,
+    leave: bool,
+) -> Result<Vec<Community>> {
+    let (base, aad) = super::teams::csa(client).await?;
+    let url = community_url(&base, if leave { "Leave" } else { "Unfollow" }, id);
+    let resp = client
+        .http()
+        .post(&url)
+        .bearer_auth(aad)
+        .header("Content-Type", "application/json")
+        .send()
+        .await?;
+    let status = resp.status();
+    if !status.is_success() {
+        anyhow::bail!(
+            "{} the community failed: HTTP {status}",
+            if leave { "Leaving" } else { "Hiding" }
+        );
+    }
+    with_state(|s| {
+        if let Some(m) = s.communities.as_mut() {
+            m.remove(id);
+        }
+    });
+    Ok(with_state(|s| communities_list(s)))
+}
+
+/// Viva Engage's app in Teams (its entity links).
+const ENGAGE_APP: &str = "683f3525-d193-4a67-8d91-22093beab1ca";
+
+/// A community's link, as its ··· Copy link puts it on the clipboard
+/// (Teams desktop 26304, 2026-12-11): Viva Engage's entity link, its
+/// context naming the conversation and the group's "all" page.
+/// `community_id` is the group id (Community::community_id).
+pub fn community_link(id: &str, community_id: &str) -> String {
+    let q = |s: &str| serde_json::Value::from(s).to_string();
+    let sub = format!(
+        "{{\"deepLinkType\":\"crossapp\",\"path\":{},\"communityId\":{}}}",
+        q(&format!("groups/{community_id}/all")),
+        q(id)
+    );
+    let context = format!(
+        "{{\"contextType\":\"engageCommunity\",\"internalId\":{},\"subEntityId\":{}}}",
+        q(id),
+        q(&sub)
+    );
+    format!(
+        "https://teams.microsoft.com/l/entity/{ENGAGE_APP}?context={}",
+        super::path_segment(&context)
+    )
+}
+
+/// The text of a community's copied link (its HTML's anchor).
+pub fn community_link_text(name: &str) -> String {
+    format!("{name} | Community | Microsoft Teams")
 }
 
 /// The communities as kept now (no sync).
@@ -572,6 +644,34 @@ mod tests {
                 "19:eyJf@EngageCommunity"
             ),
             "https://teams.microsoft.com/api/csa/amer/api/v1/teams/users/me/EngageCommunity/MarkAsRead?communityId=19%3AeyJf%40EngageCommunity"
+        );
+    }
+
+    #[test]
+    fn hide_and_leave_name_the_conversation() {
+        let base = "https://teams.microsoft.com/api/csa/amer/api";
+        assert_eq!(
+            community_url(base, "Unfollow", "19:eyJf@EngageCommunity"),
+            "https://teams.microsoft.com/api/csa/amer/api/v1/teams/users/me/EngageCommunity/Unfollow?communityId=19%3AeyJf%40EngageCommunity"
+        );
+        assert_eq!(
+            community_url(base, "Leave", "19:eyJf@EngageCommunity"),
+            "https://teams.microsoft.com/api/csa/amer/api/v1/teams/users/me/EngageCommunity/Leave?communityId=19%3AeyJf%40EngageCommunity"
+        );
+    }
+
+    #[test]
+    fn a_community_link_is_teams_own() {
+        // OST Test Community's Copy link on Teams desktop 26304
+        // (OST Test 2, 2026-12-11).
+        let g = "eyJfdHlwZSI6Ikdyb3VwIiwiaWQiOiIyMTA0Nzg1Mzg4MTU4OTc2In0";
+        assert_eq!(
+            community_link(&format!("19:{g}@EngageCommunity"), g),
+            "https://teams.microsoft.com/l/entity/683f3525-d193-4a67-8d91-22093beab1ca?context=%7B%22contextType%22%3A%22engageCommunity%22%2C%22internalId%22%3A%2219%3AeyJfdHlwZSI6Ikdyb3VwIiwiaWQiOiIyMTA0Nzg1Mzg4MTU4OTc2In0%40EngageCommunity%22%2C%22subEntityId%22%3A%22%7B%5C%22deepLinkType%5C%22%3A%5C%22crossapp%5C%22%2C%5C%22path%5C%22%3A%5C%22groups%2FeyJfdHlwZSI6Ikdyb3VwIiwiaWQiOiIyMTA0Nzg1Mzg4MTU4OTc2In0%2Fall%5C%22%2C%5C%22communityId%5C%22%3A%5C%2219%3AeyJfdHlwZSI6Ikdyb3VwIiwiaWQiOiIyMTA0Nzg1Mzg4MTU4OTc2In0%40EngageCommunity%5C%22%7D%22%7D"
+        );
+        assert_eq!(
+            community_link_text("OST Test Community"),
+            "OST Test Community | Community | Microsoft Teams"
         );
     }
 

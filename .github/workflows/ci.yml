@@ -19,10 +19,15 @@ permissions:
   contents: read
 
 concurrency:
-  # (Called from Release, github.workflow is "Release": its run never
-  # cancels, or is cancelled by, main's own CI run of the same commit.)
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: true
+  # A pull request: one group per pull request, and a newer push cancels the
+  # older run. main: one group, never cancelled: a run in progress finishes,
+  # and GitHub keeps one pending run per group, the newest (a newer one
+  # replaces it), so a burst of merges queues one run that tests them all,
+  # not one per merge (TASK-0668: eleven queued at once). Called from Release
+  # (github.workflow is "Release"): a group of the Release run's own, never
+  # shared, so it is never cancelled or replaced.
+  group: ${{ github.workflow == 'CI' && format('ci-{0}', github.event.pull_request.number || github.ref) || format('ci-release-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.workflow == 'CI' && github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -42,10 +47,13 @@ jobs:
   # PR's last code commit to have passed. Pushes to main, new PRs and
   # force-pushes (rebases) always run everything. The third-party notices'
   # Markdown counts as code (the audit job checks it against Cargo.lock), and
-  # so do the Help articles in docs/help (build.rs compiles them in).
+  # so do the Help articles in docs/help (build.rs compiles them in), README.md
+  # (the .deb and .rpm install it) and desktop/vendor/fluid-loader/PROVENANCE.md
+  # (a JavaScript test checks the Loop bundle against it).
   changes:
     name: Changed files
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       checks: read
@@ -72,9 +80,11 @@ jobs:
                   | sed -E -e 's#^(desktop/assets/NOTICE|desktop/THIRD-PARTY-NOTICES|THIRD-PARTY-NOTICES-teams-cli|desktop/vendor/fluid-loader/THIRD-PARTY-LICENSES)\.md$#&+notices#' \
                          -e 's#^docs/help/.*#help:&+code#' \
                          -e 's#^docs/(security/(cbom\.cdx\.json|policy\.example\.json|keys/.*|vex/.*\.json)|desktop\.md)$#built:&+code#' \
+                         -e 's#^(README|desktop/vendor/fluid-loader/PROVENANCE)\.md$#built:&+code#' \
                   | grep -qvE '^(backlog|docs)/|\.md$'; then
             # (Docs files that builds, tests or releases read count as code: the CBOM, the
-            # policy example, the release key, the VEX and its triage, docs/desktop.md.)
+            # policy example, the release key, the VEX and its triage, docs/desktop.md,
+            # README.md and the Loop bundle's PROVENANCE.md.)
             # Only skip when the previous head's required checks finished and succeeded (a run
             # still going, failed or cancelled by this push's concurrency group runs everything).
             ok=$(gh api "repos/$REPO/commits/$BEFORE/check-runs?per_page=100" \
@@ -100,6 +110,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       # The third-party notices' generator (desktop/third_party_notices.py
       # pins the same version), pinned to an exact release and checked
@@ -142,6 +153,7 @@ jobs:
     name: DCO
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -158,6 +170,7 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     container: ubuntu:26.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -176,6 +189,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -261,6 +275,8 @@ jobs:
     runs-on: ubuntu-latest
     container: ubuntu:26.04
     timeout-minutes: 120
+    env:
+      OST_SAVE_COMPILER_CACHE: ${{ github.ref == 'refs/heads/main' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -268,10 +284,22 @@ jobs:
       - name: Install build dependencies
         run: |
           sh desktop/packaging/build-deb.sh --deps-only
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends rust-clippy
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends rust-clippy ccache
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      # The build scripts' C++ through ccache (tools/ci/ccache.sh): restored
+      # here, saved from main only.
+      - id: ccache-key
+        run: sh tools/ci/ccache.sh key clippy
+      - id: ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /ccache
+          key: ${{ steps.ccache-key.outputs.key }}
+          restore-keys: ${{ steps.ccache-key.outputs.prefix }}
+      - name: Compiler cache
+        run: sh tools/ci/ccache.sh setup
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       # The desktop test harness (a dev/CI-only feature) is linted too.
       - run: cargo clippy --locked -p ost-desktop --all-targets --features test-harness -- -D warnings
@@ -283,6 +311,14 @@ jobs:
             echo "== teams-cli --features '$f'"
             cargo check --locked -p teams-cli --lib --bins --features "$f"
           done
+      - name: Compiler cache statistics
+        if: ${{ !cancelled() }}
+        run: sh tools/ci/ccache.sh finish
+      - if: env.OST_SAVE_COMPILER_CACHE == 'true' && steps.ccache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /ccache
+          key: ${{ steps.ccache-key.outputs.key }}
 
   build-test:
     name: Build and test
@@ -297,15 +333,30 @@ jobs:
     # with the features ost-desktop turns on anyway.
     env:
       TEST_FEATURES: ost-desktop/test-harness,teams-cli/audio,teams-cli/video,teams-cli/screencast
+      OST_SAVE_COMPILER_CACHE: ${{ github.ref == 'refs/heads/main' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install build dependencies
-        run: sh desktop/packaging/build-deb.sh --deps-only
+        run: |
+          sh desktop/packaging/build-deb.sh --deps-only
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends ccache
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      # The build scripts' C++ through ccache (tools/ci/ccache.sh): restored
+      # here, saved from main only.
+      - id: ccache-key
+        run: sh tools/ci/ccache.sh key build-test
+      - id: ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /ccache
+          key: ${{ steps.ccache-key.outputs.key }}
+          restore-keys: ${{ steps.ccache-key.outputs.prefix }}
+      - name: Compiler cache
+        run: sh tools/ci/ccache.sh setup
       - name: Build ost-desktop and teams-cli
         run: cargo build --locked -p ost-desktop -p teams-cli --features "$TEST_FEATURES"
       # A startup several times slower than before fails here (generous
@@ -341,6 +392,14 @@ jobs:
           [ "$out" = "teams-cli $v" ] || { echo "::error::teams-cli --version printed '$out', expected 'teams-cli $v'"; exit 1; }
       - name: Engine, desktop and video effects tests
         run: cargo test --locked -p teams-cli -p ost-desktop -p ost-vfx --features "$TEST_FEATURES" --lib --bins
+      - name: Compiler cache statistics
+        if: ${{ !cancelled() }}
+        run: sh tools/ci/ccache.sh finish
+      - if: env.OST_SAVE_COMPILER_CACHE == 'true' && steps.ccache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /ccache
+          key: ${{ steps.ccache-key.outputs.key }}
 
   # Release packages build without the test-harness feature: such a build
   # must refuse the harness's launch flags (and the positional capture
@@ -353,15 +412,31 @@ jobs:
     runs-on: ubuntu-latest
     container: ubuntu:26.04
     timeout-minutes: 120
+    env:
+      OST_SAVE_COMPILER_CACHE: ${{ github.ref == 'refs/heads/main' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install build dependencies
-        run: sh desktop/packaging/build-deb.sh --deps-only
+        run: |
+          sh desktop/packaging/build-deb.sh --deps-only
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends ccache
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      # The build scripts' C++ through ccache (tools/ci/ccache.sh): restored
+      # here, saved from main only.
+      - id: ccache-key
+        run: sh tools/ci/ccache.sh key release-harness-off
+      - id: ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /ccache
+          key: ${{ steps.ccache-key.outputs.key }}
+          restore-keys: ${{ steps.ccache-key.outputs.prefix }}
+      - name: Compiler cache
+        run: sh tools/ci/ccache.sh setup
       - name: Build ost-desktop as the release packages do
         run: cargo build --locked --release -p ost-desktop
       - name: Harness flags are refused
@@ -394,6 +469,14 @@ jobs:
             echo "::error::the release binary holds HarnessScript.qml"; exit 1
           fi
           echo "no harness QML in the release build"
+      - name: Compiler cache statistics
+        if: ${{ !cancelled() }}
+        run: sh tools/ci/ccache.sh finish
+      - if: env.OST_SAVE_COMPILER_CACHE == 'true' && steps.ccache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /ccache
+          key: ${{ steps.ccache-key.outputs.key }}
 
   # The Ubuntu 26.10 .deb as the release builds it (desktop/packaging/build-deb.sh
   # in ubuntu:26.10, against its Qt 6.11 and OpenSSL 4), then installed with apt
@@ -409,18 +492,41 @@ jobs:
     timeout-minutes: 120
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      OST_SAVE_COMPILER_CACHE: ${{ github.ref == 'refs/heads/main' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install build dependencies
-        run: sh desktop/packaging/build-deb.sh --deps-only
+        run: |
+          sh desktop/packaging/build-deb.sh --deps-only
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends ccache
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      # The build scripts' C++ through ccache (tools/ci/ccache.sh): restored
+      # here, saved from main only.
+      - id: ccache-key
+        run: sh tools/ci/ccache.sh key deb-ubuntu-2610
+      - id: ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /ccache
+          key: ${{ steps.ccache-key.outputs.key }}
+          restore-keys: ${{ steps.ccache-key.outputs.prefix }}
+      - name: Compiler cache
+        run: sh tools/ci/ccache.sh setup
       - name: Build the .debs
         run: |
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
           sh desktop/packaging/build-deb.sh "$v-ci" out
       - name: Install them and start the app headless
         run: sh desktop/packaging/test-deb-install.sh out
+      - name: Compiler cache statistics
+        if: ${{ !cancelled() }}
+        run: sh tools/ci/ccache.sh finish
+      - if: env.OST_SAVE_COMPILER_CACHE == 'true' && steps.ccache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /ccache
+          key: ${{ steps.ccache-key.outputs.key }}

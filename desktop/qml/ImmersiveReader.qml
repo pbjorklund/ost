@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls.Basic
-import QtWebEngine
 import com.ost.desktop
 
 // Immersive Reader (a message's ··· ▸ More actions ▸ Immersive Reader), as
@@ -72,36 +71,11 @@ Popup {
     // conversation's message host was made at start-up).
     property bool made: false
     readonly property var web: viewLoader.item
+    // The reader's web view (ImmersiveReaderWeb.qml), loaded by its
+    // address the first time the reader opens: Qt WebEngine is loaded only
+    // when something first shows a web page (TASK-0492).
     contentItem: Loader {
         id: viewLoader
-        active: root.made
-        sourceComponent: Component {
-            WebEngineView {
-                id: web
-                Component.onCompleted: profile = webAppsProfile.shared()
-                onLoadingChanged: r => {
-                    if (r.status !== WebEngineView.LoadSucceededStatus || !root.pendingToken) return
-                    const t = root.pendingToken
-                    root.pendingToken = ""
-                    web.runJavaScript(root.launchScript(t, root.chunks), WebEngineScript.ApplicationWorld)
-                }
-                // Only the host page loads in the view itself; its frames (the
-                // reader's) may load https pages only (and empty about: documents).
-                onNavigationRequested: req => {
-                    const u = req.url.toString()
-                    if (!req.isMainFrame) { if (!/^https:\/\//.test(u) && !/^about:(blank|srcdoc)$/.test(u)) req.reject(); return }
-                    if (root.pendingToken || /^(about:|data:)/.test(u)) return
-                    req.reject()
-                    if (/^https:\/\//.test(req.url.toString())) backend.openExternal(String(req.url))
-                }
-                onTitleChanged: {
-                    if (title === "ost-ir-exit") root.close()
-                    else if (title === "ost-ir-launched") root.state_ = "launched"
-                    else if (title === "ost-ir-failed") root.state_ = "failed"
-                }
-                // The reader's own links open in the browser, as elsewhere.
-                onNewWindowRequested: req => backend.openExternal(String(req.requestedUrl))
-            }
-        }
     }
+    onMadeChanged: if (made) viewLoader.setSource("ImmersiveReaderWeb.qml", { reader: root, webProfile: webAppsProfile, backend: backend })
 }

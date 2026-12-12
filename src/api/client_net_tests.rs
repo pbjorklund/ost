@@ -639,3 +639,28 @@ async fn a_throttled_request_is_asked_again_after_the_wait() {
     );
     assert_eq!(server.requests().len(), before + 1);
 }
+
+// Issue #400: Teams' CSA base is the profile's chatSvcAggAfd when it names
+// one, else the chat service host's region as before.
+#[tokio::test]
+async fn the_csa_base_is_the_profiles_when_it_names_one() {
+    let _server = MockServer::start();
+    let mut c = signed_in_config();
+    c.set_region_gtms(json!({
+        "chatService": "https://se.ng.msg.teams.microsoft.com",
+        "chatSvcAggAfd": "https://teams.microsoft.com/api/csa/emea/",
+    }));
+    assert_eq!(
+        TeamsClient::for_tests(c.clone()).csa_base(),
+        "https://teams.microsoft.com/api/csa/emea"
+    );
+    c.set_region_gtms(json!({ "chatService": "https://se.ng.msg.teams.microsoft.com" }));
+    assert_eq!(
+        TeamsClient::for_tests(c).csa_base(),
+        "https://teams.microsoft.com/api/csa/se"
+    );
+    assert_eq!(
+        TeamsClient::for_tests(Config::default()).csa_base(),
+        "https://teams.microsoft.com/api/csa/amer"
+    );
+}

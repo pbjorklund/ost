@@ -763,6 +763,7 @@ pub async fn create_echo_call(
         meeting_data_wait: None,
         conversation_url: None,
         as_attendee: false,
+        answers: None,
     };
     create_call_with(http, epconv_url, params, sdp_offer, &opts).await
 }
@@ -972,6 +973,7 @@ pub async fn join_meeting(
         meeting_data_wait: how.meeting_data_wait,
         conversation_url: how.conversation_url,
         as_attendee: how.as_attendee,
+        answers: how.answers.as_ref(),
     };
     create_call_with(http, epconv_url, params, sdp_offer, &opts).await
 }
@@ -995,6 +997,9 @@ pub struct MeetingJoinOptions<'a> {
     /// requestedEndpointMeetingRoles ["attendee"]`), and the meeting
     /// streams to us.
     pub as_attendee: bool,
+    /// The pre-join's answers to the meeting's checks
+    /// ([`super::join_checks`]).
+    pub answers: Option<super::join_checks::JoinAnswers>,
 }
 
 /// Teams' `participationPreferences` for a join as an attendee.
@@ -1059,6 +1064,7 @@ pub async fn create_group_call(
         meeting_data_wait: None,
         conversation_url: None,
         as_attendee: false,
+        answers: None,
     };
     create_call_with(http, epconv_url, params, sdp_offer, &opts).await
 }
@@ -1106,6 +1112,7 @@ fn channel_meeting_options<'a>(subject: &'a str, reply_root: Option<&'a str>) ->
         meeting_data_wait: None,
         conversation_url: None,
         as_attendee: false,
+        answers: None,
     }
 }
 
@@ -1155,6 +1162,9 @@ struct CreateOptions<'a> {
     /// already without a call (Teams going back from a breakout room to
     /// the main meeting it kept: `groupChat: null`, its `meetingData`).
     conversation_url: Option<&'a str>,
+    /// The pre-join's answers to the meeting's checks (its CAPTCHA, the
+    /// pre-meeting consent), sent with the conversation and the call.
+    answers: Option<&'a super::join_checks::JoinAnswers>,
 }
 
 /// Teams' `participantPropertyBag` on a meeting call: its AI interpreter
@@ -1398,6 +1408,7 @@ pub async fn join_conversation_without_call(
         meeting_data_wait: None,
         conversation_url: None,
         as_attendee: false,
+        answers: None,
     };
     join_conversation_with(http, conversation_url, params, &opts, None)
         .await
@@ -1460,6 +1471,9 @@ async fn join_conversation_with(
     });
     super::room_mode::mark_device(&mut payload);
     super::consumer::mark_application(&mut payload);
+    if let Some(a) = opts.answers {
+        super::join_checks::apply_join_answers(&mut payload, a, 1);
+    }
     if let Some(md) = meeting_data {
         payload["groupChat"] = serde_json::Value::Null;
         payload["meetingInfo"] = serde_json::Value::Null;
@@ -1556,6 +1570,7 @@ pub async fn resolve_meeting_code(
         meeting_data_wait: None,
         conversation_url: None,
         as_attendee: false,
+        answers: None,
     };
     let (_controller, leave, v) =
         join_conversation_with(http, epconv_url, params, &opts, Some(meeting_data)).await?;
@@ -1662,6 +1677,7 @@ async fn create_call(
         meeting_data_wait: None,
         conversation_url: None,
         as_attendee: false,
+        answers: None,
     };
     create_call_with(http, epconv_url, params, sdp_offer, &opts).await
 }
@@ -1806,6 +1822,9 @@ async fn create_call_with(
     }
     if opts.as_attendee {
         payload["participationPreferences"] = attendee_preferences();
+    }
+    if let Some(a) = opts.answers {
+        super::join_checks::apply_join_answers(&mut payload, a, 1);
     }
 
     // Meetings: the conversation first, then the call to it (Teams'). Its

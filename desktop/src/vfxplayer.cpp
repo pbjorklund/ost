@@ -4,16 +4,18 @@
 // overflow cropped, as Teams fills your video) and handed over as I420.
 // Animated backgrounds loop. src/video_effects.rs drives it and gives the
 // frames to the effects engine (ost-vfx).
-extern "C" {
-#include <libavcodec/avcodec.h>
-#include <libavformat/avformat.h>
-#include <libavutil/imgutils.h>
-#include <libswscale/swscale.h>
-}
+#include "ffmpeg_lazy.h"
 
 #include <new>
 
 namespace {
+
+// FFmpeg (opened on first use: ffmpeg_lazy.h); only called once an entry
+// point below has checked ost_ffmpeg().
+const OstFfmpeg &ff()
+{
+    return *ost_ffmpeg();
+}
 
 struct Player
 {
@@ -30,11 +32,11 @@ struct Player
 
     ~Player()
     {
-        sws_freeContext(sws);
-        av_frame_free(&frame);
-        av_packet_free(&pkt);
-        avcodec_free_context(&dec);
-        avformat_close_input(&fmt);
+        ff().sws_freeContext(sws);
+        ff().av_frame_free(&frame);
+        ff().av_packet_free(&pkt);
+        ff().avcodec_free_context(&dec);
+        ff().avformat_close_input(&fmt);
     }
 };
 
@@ -43,26 +45,26 @@ bool decode(Player *p)
 {
     for (int tries = 0; tries < 2; ++tries) {
         while (true) {
-            int r = avcodec_receive_frame(p->dec, p->frame);
+            int r = ff().avcodec_receive_frame(p->dec, p->frame);
             if (r == 0)
                 return true;
             if (r == AVERROR_EOF)
                 break;
             if (r != AVERROR(EAGAIN))
                 return false;
-            r = av_read_frame(p->fmt, p->pkt);
+            r = ff().av_read_frame(p->fmt, p->pkt);
             if (r < 0) {
-                avcodec_send_packet(p->dec, nullptr);
+                ff().avcodec_send_packet(p->dec, nullptr);
                 continue;
             }
             if (p->pkt->stream_index == p->stream)
-                avcodec_send_packet(p->dec, p->pkt);
-            av_packet_unref(p->pkt);
+                ff().avcodec_send_packet(p->dec, p->pkt);
+            ff().av_packet_unref(p->pkt);
         }
         // The end: back to the start.
-        if (av_seek_frame(p->fmt, p->stream, 0, AVSEEK_FLAG_BACKWARD) < 0)
+        if (ff().av_seek_frame(p->fmt, p->stream, 0, AVSEEK_FLAG_BACKWARD) < 0)
             return false;
-        avcodec_flush_buffers(p->dec);
+        ff().avcodec_flush_buffers(p->dec);
     }
     return false;
 }
@@ -73,34 +75,35 @@ bool decode(Player *p)
 extern "C" void *ost_vfx_player_open(const char *path, int width, int height) noexcept
 {
     // Nothing to play into (and the crop divides by the size).
-    if (!path || width < 2 || height < 2)
+    if (!path || width < 2 || height < 2 || !ost_ffmpeg())
         return nullptr;
     auto *p = new (std::nothrow) Player;
     if (!p)
         return nullptr;
     p->w = width & ~1;
     p->h = height & ~1;
-    if (avformat_open_input(&p->fmt, path, nullptr, nullptr) < 0 || avformat_find_stream_info(p->fmt, nullptr) < 0) {
+    if (ff().avformat_open_input(&p->fmt, path, nullptr, nullptr) < 0
+        || ff().avformat_find_stream_info(p->fmt, nullptr) < 0) {
         delete p;
         return nullptr;
     }
     const AVCodec *codec = nullptr;
-    p->stream = av_find_best_stream(p->fmt, AVMEDIA_TYPE_VIDEO, -1, -1, &codec, 0);
+    p->stream = ff().av_find_best_stream(p->fmt, AVMEDIA_TYPE_VIDEO, -1, -1, &codec, 0);
     if (p->stream < 0 || !codec) {
         delete p;
         return nullptr;
     }
     AVStream *st = p->fmt->streams[p->stream];
-    p->dec = avcodec_alloc_context3(codec);
-    if (!p->dec || avcodec_parameters_to_context(p->dec, st->codecpar) < 0
-        || avcodec_open2(p->dec, codec, nullptr) < 0) {
+    p->dec = ff().avcodec_alloc_context3(codec);
+    if (!p->dec || ff().avcodec_parameters_to_context(p->dec, st->codecpar) < 0
+        || ff().avcodec_open2(p->dec, codec, nullptr) < 0) {
         delete p;
         return nullptr;
     }
     AVRational r = st->avg_frame_rate.num ? st->avg_frame_rate : st->r_frame_rate;
     p->fps = r.num && r.den ? av_q2d(r) : 0;
-    p->pkt = av_packet_alloc();
-    p->frame = av_frame_alloc();
+    p->pkt = ff().av_packet_alloc();
+    p->frame = ff().av_frame_alloc();
     if (!p->pkt || !p->frame) {
         delete p;
         return nullptr;
@@ -146,10 +149,10 @@ bool croppable(const AVPixFmtDescriptor *d)
 // Tests: whether frames of the FFmpeg pixel format `name` would be played.
 extern "C" bool ost_vfx_player_plays_format(const char *name) noexcept
 {
-    if (!name)
+    if (!name || !ost_ffmpeg())
         return false;
-    AVPixelFormat fmt = av_get_pix_fmt(name);
-    return fmt != AV_PIX_FMT_NONE && croppable(av_pix_fmt_desc_get(fmt));
+    AVPixelFormat fmt = ff().av_get_pix_fmt(name);
+    return fmt != AV_PIX_FMT_NONE && croppable(ff().av_pix_fmt_desc_get(fmt));
 }
 
 // The next frame, scaled to cover the size and written to `out` as I420
@@ -160,9 +163,9 @@ extern "C" bool ost_vfx_player_next(void *player, unsigned char *out) noexcept
     if (!p || !out || !decode(p))
         return false;
     AVFrame *f = p->frame;
-    const AVPixFmtDescriptor *d = av_pix_fmt_desc_get((AVPixelFormat)f->format);
+    const AVPixFmtDescriptor *d = ff().av_pix_fmt_desc_get((AVPixelFormat)f->format);
     if (!croppable(d) || f->width < 2 || f->height < 2) {
-        av_frame_unref(f);
+        ff().av_frame_unref(f);
         return false;
     }
     // The part of the picture with the frame's shape, centred, on whole
@@ -178,19 +181,19 @@ extern "C" bool ost_vfx_player_next(void *player, unsigned char *out) noexcept
     cw &= ax;
     ch &= ay;
     if (cw <= 0 || ch <= 0) {
-        av_frame_unref(f);
+        ff().av_frame_unref(f);
         return false;
     }
     int cx = ((f->width - cw) / 2) & ax, cy = ((f->height - ch) / 2) & ay;
     if (!p->sws || p->sw != cw || p->sh != ch || p->sfmt != f->format) {
-        sws_freeContext(p->sws);
-        p->sws = sws_getContext(cw, ch, (AVPixelFormat)f->format, p->w, p->h, AV_PIX_FMT_YUV420P, SWS_BICUBIC, nullptr,
-                                nullptr, nullptr);
+        ff().sws_freeContext(p->sws);
+        p->sws = ff().sws_getContext(cw, ch, (AVPixelFormat)f->format, p->w, p->h, AV_PIX_FMT_YUV420P, SWS_BICUBIC,
+                                     nullptr, nullptr, nullptr);
         p->sw = cw;
         p->sh = ch;
         p->sfmt = f->format;
         if (!p->sws) {
-            av_frame_unref(f);
+            ff().av_frame_unref(f);
             return false;
         }
     }
@@ -220,8 +223,8 @@ extern "C" bool ost_vfx_player_next(void *player, unsigned char *out) noexcept
     const ptrdiff_t luma = ptrdiff_t(p->w) * p->h;
     uint8_t *dst[4] = {out, out + luma, out + luma + ptrdiff_t(p->w / 2) * (p->h / 2), nullptr};
     int dstStride[4] = {p->w, p->w / 2, p->w / 2, 0};
-    sws_scale(p->sws, src, f->linesize, 0, ch, dst, dstStride);
-    av_frame_unref(f);
+    ff().sws_scale(p->sws, src, f->linesize, 0, ch, dst, dstStride);
+    ff().av_frame_unref(f);
     return true;
 }
 

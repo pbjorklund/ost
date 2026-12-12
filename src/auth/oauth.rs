@@ -99,8 +99,8 @@ fn forget_session_tokens() {
 pub(crate) fn forget_account_caches() {
     // Tests sign in and out on many threads at once, and these caches
     // aren't per thread: only a test that asks for it clears them.
-    #[cfg(test)]
-    if !CLEAR_ACCOUNT_CACHES.with(std::cell::Cell::get) {
+    #[cfg(any(test, feature = "test-support"))]
+    if crate::config::test_config::isolated() && !CLEAR_ACCOUNT_CACHES.with(std::cell::Cell::get) {
         return;
     }
     crate::api::directory::forget_picture_cookie();
@@ -109,7 +109,7 @@ pub(crate) fn forget_account_caches() {
     crate::api::link_unfurl::forget_entitlements();
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
     /// This test thread's sign-ins and sign-outs clear the account caches
     /// ([`forget_account_caches`]).
@@ -130,8 +130,12 @@ fn identity_key(config: &Config) -> String {
     );
     // Tests sign the same test account in on many threads at once, each
     // against its own server: each thread is its own "profile".
-    #[cfg(test)]
-    let key = format!("{key}\n{:?}", std::thread::current().id());
+    #[cfg(any(test, feature = "test-support"))]
+    let key = if crate::config::test_config::isolated() {
+        format!("{key}\n{:?}", std::thread::current().id())
+    } else {
+        key
+    };
     key
 }
 
@@ -260,6 +264,20 @@ pub fn browser_renewal_due() -> bool {
     };
     super::is_browser_flow(config.auth_flow.as_deref())
         && renewal_due(config.refresh_token_ends, now_secs())
+}
+
+/// Whether the browser sign-in's renewal comes within `lead_secs` (it is
+/// due, or will be by then): Qt WebEngine is loaded ahead of it, off the UI
+/// thread (TASK-0492).
+pub fn browser_renewal_due_within(lead_secs: u64) -> bool {
+    let Ok(config) = Config::load() else {
+        return false;
+    };
+    super::is_browser_flow(config.auth_flow.as_deref())
+        && renewal_due(
+            config.refresh_token_ends,
+            now_secs().saturating_add(lead_secs),
+        )
 }
 
 fn renewal_due(ends: Option<u64>, now: u64) -> bool {
@@ -1795,3 +1813,7 @@ mod login_tests {
 #[cfg(test)]
 #[path = "oauth_net_tests.rs"]
 pub(crate) mod net_tests;
+
+#[cfg(test)]
+#[path = "oauth_status_tests.rs"]
+mod status_tests;

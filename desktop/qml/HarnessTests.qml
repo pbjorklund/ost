@@ -15,6 +15,17 @@ QtObject {
 
     readonly property var kShortcuts: shortcutsDialogHolder.item
     readonly property var kRail: rail
+    readonly property var kBanners: banners
+    /// The ringers as a ring starts them (PerfTest's sound step), or
+    /// stopped.
+    function ringForTest(on) {
+        if (on) { ringers.active = true; ringers.item.ringer.play(); return ringers.item.ringer }
+        if (ringers.item) ringers.item.ringer.stop()
+        return null
+    }
+    /// The web profile every page shares, made now if it isn't (PerfTest's
+    /// renew step, --perf-renew-split).
+    function webProfileForTest() { return webAppsProfile.shared() }
     readonly property var kChatList: chatList
     readonly property var kMentions: mentionsView
     readonly property var kQuickView: quickView
@@ -32,6 +43,7 @@ QtObject {
     readonly property var kOneDrive: oneDriveHolder.item
     readonly property var kPreJoin: preJoinHolder.item
     readonly property var kNewChat: newChatHolder.item
+    readonly property var kManageChannel: manageChannelHolder.item
     readonly property bool backendReady: backend.signedIn && chatList.chats.length > 0
 
     // (A list, not a default property: a document's root can't take
@@ -78,7 +90,7 @@ QtObject {
         // --chat-keys-test (TASK-0599): the chat list's and messages' keys.
         Loader {
             parent: window.contentItem
-            active: Qt.application.arguments.indexOf("--chat-keys-test") >= 0 || Qt.application.arguments.indexOf("--chat-filters-check") >= 0 || Qt.application.arguments.indexOf("--chat-sections-check") >= 0 || Qt.application.arguments.some(a => a.startsWith("--chat-channel-check=") || a.startsWith("--chat-meeting-check="))
+            active: Qt.application.arguments.indexOf("--chat-keys-test") >= 0 || Qt.application.arguments.indexOf("--chat-filters-check") >= 0 || Qt.application.arguments.indexOf("--chat-sections-check") >= 0 || Qt.application.arguments.some(a => a.startsWith("--chat-channel-check=") || a.startsWith("--chat-meeting-check=") || a.startsWith("--chat-icon-check=")) || Qt.application.arguments.indexOf("--chat-community-check") >= 0
             source: "ChatKeysTest.qml"
             onLoaded: { item.refs = refs; item.win = window }
         },

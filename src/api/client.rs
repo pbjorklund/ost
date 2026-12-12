@@ -135,7 +135,7 @@ impl TeamsClient {
 
     /// A client over `config` as it is (no refresh), through this thread's
     /// test server ([`crate::test_support::MockServer`]).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn for_tests(config: Config) -> Self {
         Self {
             http: token_hosts::http_client(),
@@ -467,6 +467,28 @@ impl TeamsClient {
                     .map(String::from)
             })
             .unwrap_or_else(|| DEFAULT_CHAT_SERVICE.to_string())
+    }
+
+    /// Teams' CSA (chat service aggregator) base for this account,
+    /// `https://teams.microsoft.com/api/csa/{region}`: the profile's
+    /// `chatSvcAggAfd` when it has one, else the region named by the chat
+    /// service host's first label (`amer.ng.msg…` → `amer`). The two can
+    /// differ: issue #400's tenant has its chat service on `se.…` and its
+    /// CSA on `/api/csa/emea`, and `/api/csa/se` answered 401.
+    pub fn csa_base(&self) -> String {
+        if let Some(afd) = self.region_endpoint("chatSvcAggAfd")
+            && afd.contains("/api/csa/")
+        {
+            return afd;
+        }
+        let region = self
+            .chat_service_url()
+            .split("//")
+            .nth(1)
+            .and_then(|h| h.split('.').next())
+            .unwrap_or("amer")
+            .to_string();
+        format!("https://teams.microsoft.com/api/csa/{region}")
     }
 
     /// The Teams middle-tier base URL (e.g. …/api/mt/part/amer-03) from

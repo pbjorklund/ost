@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -46,6 +47,9 @@ Item {
     /// tags: its Tags tab.
     signal goToTeam()
     signal manageTeamTags()
+    /// Manage channel tags: Manage channel on its Tags tab (a private or
+    /// shared channel's own tags).
+    signal manageChannelTags()
     /// The section the row is in, when it offers Start reordering ("").
     property string reorderGroup: ""
     signal startReordering(string group, string channelId)
@@ -107,6 +111,7 @@ Item {
          // shows a member's General row without it.)
          root.canEdit ? { key: "edit", label: qsTr("Edit channel"), icon: "edit-20" } : null,
          root.threads ? null : { key: "manage", label: qsTr("Manage channel"), icon: "settings-20" },
+         root.canChannelTags ? { key: "channelTags", label: qsTr("Manage channel tags"), icon: "tag-20" } : null,
          // (Teams' canShowManageTeamTags: a standard channel's only.)
          !root.fromHierarchy && root.teamMember && (root.channel.channel_type || 0) === 0 ? { key: "teamTags", label: qsTr("Manage team tags"), icon: "tag-20" } : null,
          { key: "link", label: qsTr("Copy link"), icon: "link-20" },
@@ -176,6 +181,11 @@ Item {
         && (root.channel.general === true ? root.teamOwner
             : (root.channel.channel_type || 0) !== 0 ? root.channel.owner === true
             : true)
+    /// Manage channel tags (Teams' canManageChannelTags, its tags in
+    /// private and shared channels on: a private or shared channel's
+    /// members; OST Test 2, a member of a private channel, had it on Teams
+    /// desktop 26304, 2026-12-10).
+    readonly property bool canChannelTags: (root.channel.channel_type || 0) !== 0 && root.channel.archived !== true
     readonly property bool canDelete: root.channel.general !== true && teamEntry.archived !== true
         && (root.teamOwner || root.channelAdmin
             || ((root.channel.channel_type || 0) === 0 && (teamEntry.role === "guest" ? (teamEntry.member_delete_channels === true && teamEntry.guest_delete_channels === true) : teamEntry.member_delete_channels === true)))
@@ -203,6 +213,7 @@ Item {
          // needs the channel's admin).
          root.canEdit ? { key: "edit", label: qsTr("Edit channel"), icon: "edit-20" } : null,
          root.channelAdmin && !root.threads ? { key: "manage", label: qsTr("Manage channel"), icon: "settings-20" } : null,
+         root.canChannelTags ? { key: "channelTags", label: qsTr("Manage channel tags"), icon: "tag-20" } : null,
          { key: "link", label: qsTr("Copy link"), icon: "link-20" },
          { key: "email", label: qsTr("Get email address"), icon: "mail-20" },
          { key: "workflows", label: qsTr("Workflows"), icon: "workflows-20" }],
@@ -271,6 +282,7 @@ Item {
             else if (k === "delete") deleteDialog.start(root.channel)
             else if (k === "removeFrom") root.backendRef.folderAction("remove", JSON.stringify({ item: root.channel.id, from: root.holder }))
             else if (k === "teamTags") root.manageTeamTags()
+            else if (k === "channelTags") root.manageChannelTags()
             else if (k === "goTeam") root.goToTeam()
             else if (k === "leave") leaveDialog.start(root.channel)
         }
@@ -340,6 +352,7 @@ Item {
     // Manage notifications ▸
     Popup {
         id: notifyFlyout
+        onAboutToShow: notifyInside.active = true
         padding: 4
         width: 290 + 8
         background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
@@ -348,52 +361,59 @@ Item {
             { mode: "mentions", icon: "alert-20", label: qsTr("@mentions and replies"), hint: qsTr("All @mentions and replies to followed threads") },
             { mode: "mute", icon: "alert-off-20", label: qsTr("Mute"), hint: qsTr("You'll still be notified for personal mentions and replies to followed threads") }
         ]
-        contentItem: Column {
-            spacing: 2
-            Text {
-                width: 290; height: 32
-                leftPadding: 8; rightPadding: 8
-                verticalAlignment: Text.AlignVCenter
-                text: qsTr("Select what content notifies you")
-                font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
-                color: theme.textSecondary
-            }
-            Repeater {
-                model: notifyFlyout.choices
-                Rectangle {
-                    id: choice
-                    required property var modelData
-                    readonly property bool current: (root.channel.notify || "mentions") === modelData.mode
-                    width: 290; height: 64; radius: 4
-                    color: choiceHover.hovered ? theme.menuHover : "transparent"
-                    FluentIcon { visible: choice.current; x: 4; y: 8; size: 16; name: "checkmark-16"; color: theme.onFill(choice, theme.textStrong) }
-                    FluentIcon { x: 24; y: 6; size: 20; name: choice.modelData.icon; color: theme.onFill(choice, choiceHover.hovered ? theme.text : theme.textStrong) }
-                    Column {
-                        x: 50; y: 6; width: 232
-                        Text { textFormat: Text.PlainText; text: choice.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(choice, choiceHover.hovered ? theme.text : theme.textStrong) }
-                        Text { width: 232; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: choice.modelData.hint; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(choice, theme.textSecondary) }
+        // What it shows, made when it first opens (TASK-0492).
+        contentItem: Loader {
+            id: notifyInside
+            active: false
+            sourceComponent: Component {
+                Column {
+                    spacing: 2
+                    Text {
+                        width: 290; height: 32
+                        leftPadding: 8; rightPadding: 8
+                        verticalAlignment: Text.AlignVCenter
+                        text: qsTr("Select what content notifies you")
+                        font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
+                        color: theme.textSecondary
                     }
-                    HoverHandler { id: choiceHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { notifyFlyout.close(); menu.close(); if (!choice.current) root.act("notify", choice.modelData.mode) } }
-                    Accessible.role: Accessible.RadioButton
-                    Accessible.checked: choice.current
-                    Accessible.name: modelData.label
+                    Repeater {
+                        model: notifyFlyout.choices
+                        Rectangle {
+                            id: choice
+                            required property var modelData
+                            readonly property bool current: (root.channel.notify || "mentions") === modelData.mode
+                            width: 290; height: 64; radius: 4
+                            color: choiceHover.hovered ? theme.menuHover : "transparent"
+                            FluentIcon { visible: choice.current; x: 4; y: 8; size: 16; name: "checkmark-16"; color: theme.onFill(choice, theme.textStrong) }
+                            FluentIcon { x: 24; y: 6; size: 20; name: choice.modelData.icon; color: theme.onFill(choice, choiceHover.hovered ? theme.text : theme.textStrong) }
+                            Column {
+                                x: 50; y: 6; width: 232
+                                Text { textFormat: Text.PlainText; text: choice.modelData.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(choice, choiceHover.hovered ? theme.text : theme.textStrong) }
+                                Text { width: 232; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: choice.modelData.hint; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(choice, theme.textSecondary) }
+                            }
+                            HoverHandler { id: choiceHover; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: { notifyFlyout.close(); menu.close(); if (!choice.current) root.act("notify", choice.modelData.mode) } }
+                            Accessible.role: Accessible.RadioButton
+                            Accessible.checked: choice.current
+                            Accessible.name: modelData.label
+                        }
+                    }
+                    Item {
+                        width: 290; height: 5
+                        Rectangle { anchors.verticalCenter: parent.verticalCenter; x: -5; width: 300; height: 0.67; color: theme.divider }
+                    }
+                    Rectangle {
+                        id: hcFill1
+                        width: 290; height: 32; radius: 4
+                        color: customHover.hovered ? theme.menuHover : "transparent"
+                        FluentIcon { x: 24; anchors.verticalCenter: parent.verticalCenter; size: 20; name: "options-20"; color: theme.onFill(hcFill1, customHover.hovered ? theme.text : theme.textStrong) }
+                        Text { x: 48; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Customize"); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill1, customHover.hovered ? theme.text : theme.textStrong) }
+                        HoverHandler { id: customHover; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: { notifyFlyout.close(); menu.close(); root.needNotifyDialog().start(root.channel) } }
+                        Accessible.role: Accessible.MenuItem
+                        Accessible.name: qsTr("Customize")
+                    }
                 }
-            }
-            Item {
-                width: 290; height: 5
-                Rectangle { anchors.verticalCenter: parent.verticalCenter; x: -5; width: 300; height: 0.67; color: theme.divider }
-            }
-            Rectangle {
-                id: hcFill1
-                width: 290; height: 32; radius: 4
-                color: customHover.hovered ? theme.menuHover : "transparent"
-                FluentIcon { x: 24; anchors.verticalCenter: parent.verticalCenter; size: 20; name: "options-20"; color: theme.onFill(hcFill1, customHover.hovered ? theme.text : theme.textStrong) }
-                Text { x: 48; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Customize"); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill1, customHover.hovered ? theme.text : theme.textStrong) }
-                HoverHandler { id: customHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: { notifyFlyout.close(); menu.close(); root.needNotifyDialog().start(root.channel) } }
-                Accessible.role: Accessible.MenuItem
-                Accessible.name: qsTr("Customize")
             }
         }
     }

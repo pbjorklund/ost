@@ -3,7 +3,7 @@
 // tools/vex/build-vex.mjs): the statements whose bundled libraries this
 // release bundles at the same versions (by the purls in its
 // ost-<version>-bundled-libraries.cdx.json), about this release's version.
-// Statements on the Flatpak's QtWebEngine (pkg:generic purls) are kept as
+// Statements on the Flatpak's QtWebEngine (pkg:generic/qt/qtwebengine purls) are kept as
 // they are. The release workflow attaches it beside the SBOMs.
 //
 //   node desktop/packaging/vex-release.mjs <ost.openvex.json> <bundled-libraries.cdx.json> <version> <out>
@@ -22,7 +22,11 @@ const PRODUCT = "pkg:github/RandyNorthrup/ost";
 // describe the AppImage).
 export function releaseVex(vex, sbom, version, { epochSeconds } = {}) {
   const shipped = new Set((sbom.components || []).map((c) => c.purl).filter(Boolean));
-  const flatpak = (id) => id.startsWith("pkg:generic/");
+  // The Flatpak's QtWebEngine (it isn't in the AppImage's SBOM) stays;
+  // every other subcomponent, a library built from an upstream release
+  // (pkg:generic/ffmpeg@...) included, stays only when this release
+  // bundles that exact version.
+  const flatpak = (id) => id.startsWith("pkg:generic/qt/qtwebengine@");
   let dropped = 0;
   let matched = 0;
   const statements = [];

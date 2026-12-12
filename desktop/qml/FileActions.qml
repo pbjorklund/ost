@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -210,30 +211,38 @@ Item {
     // a 164 x 160 card), the current one ringed.
     Popup {
         id: colorPicker
+        onAboutToShow: colorInside.active = true
         width: 164; height: 160; padding: 0
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         background: FluentSurface { depth: 8; radius: 4; color: theme.surface }
-        contentItem: Item {
-            Repeater {
-                model: root.folderColors
-                Rectangle {
-                    required property var modelData
-                    required property int index
-                    readonly property bool current: root.item && String(root.item.folder_color || "0") === modelData.code
-                    x: 10 + (index % 4) * 40 - 3; y: 8 + Math.floor(index / 4) * 40 - 3
-                    width: 30; height: 30; radius: 15
-                    color: "transparent"
-                    border.width: current ? 2 : 0; border.color: theme.pick("#0F6CBD", "#479EF5", "#FFFFFF")
-                    Rectangle { anchors.centerIn: parent; width: 24; height: 24; radius: 12; color: parent.modelData.hex }
-                    HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler {
-                        onTapped: {
-                            colorPicker.close(); menu.close()
-                            filesBackend.driveAction(root.tag + "folder_color", JSON.stringify(root.item), JSON.stringify({ code: parent.modelData.code }))
+        // What it shows, made when it first opens (TASK-0492).
+        contentItem: Loader {
+            id: colorInside
+            active: false
+            sourceComponent: Component {
+                Item {
+                    Repeater {
+                        model: root.folderColors
+                        Rectangle {
+                            required property var modelData
+                            required property int index
+                            readonly property bool current: root.item && String(root.item.folder_color || "0") === modelData.code
+                            x: 10 + (index % 4) * 40 - 3; y: 8 + Math.floor(index / 4) * 40 - 3
+                            width: 30; height: 30; radius: 15
+                            color: "transparent"
+                            border.width: current ? 2 : 0; border.color: theme.pick("#0F6CBD", "#479EF5", "#FFFFFF")
+                            Rectangle { anchors.centerIn: parent; width: 24; height: 24; radius: 12; color: parent.modelData.hex }
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            TapHandler {
+                                onTapped: {
+                                    colorPicker.close(); menu.close()
+                                    filesBackend.driveAction(root.tag + "folder_color", JSON.stringify(root.item), JSON.stringify({ code: parent.modelData.code }))
+                                }
+                            }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: current ? qsTr("%1 selected").arg(modelData.name) : modelData.name
                         }
                     }
-                    Accessible.role: Accessible.Button
-                    Accessible.name: current ? qsTr("%1 selected").arg(modelData.name) : modelData.name
                 }
             }
         }
@@ -515,6 +524,7 @@ Item {
     // versions Restore and Delete Version (both at once, no question).
     Popup {
         id: versions
+        onAboutToShow: versionsInside.active = true
         property var target: null
         property var list: []
         property bool loading: false
@@ -539,115 +549,122 @@ Item {
             else if (label === "Restore") filesBackend.driveAction(root.tag + "restore_version", JSON.stringify(target), JSON.stringify({ label: ver.label }))
             else if (label === "Delete Version") filesBackend.driveAction(root.tag + "delete_version", JSON.stringify(target), JSON.stringify({ label: ver.label }))
         }
-        contentItem: Item {
-            Text {
-                x: 24; y: 24; width: parent.width - 48 - 40; height: 31.33
-                text: qsTr("Version history")
-                font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
-                lineHeight: 28; lineHeightMode: Text.FixedHeight
-                color: root.ink
-                Accessible.role: Accessible.Heading
-                Accessible.name: text
-            }
-            Rectangle {
-                id: hcFill3
-                x: parent.width - 24 - 32; y: 24; width: 32; height: 31.33; radius: 4
-                color: vch.hovered ? theme.menuHover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(hcFill3, root.strong) }
-                HoverHandler { id: vch; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: versions.close() }
-                Accessible.role: Accessible.Button
-                Accessible.name: qsTr("Close")
-            }
-            FluentSurface {
-                id: vcard
-                x: 24; y: 24 + 31.33 + 8.33 + 2; width: parent.width - 48; height: 316
-                depth: 4; radius: 4; color: theme.surface
-                readonly property real rest: width - 100
-                readonly property var cols: [100, rest * 0.4, rest * 0.2, rest * 0.4]
+        // What it shows, made when it first opens (TASK-0492).
+        contentItem: Loader {
+            id: versionsInside
+            active: false
+            sourceComponent: Component {
                 Item {
-                    width: parent.width; height: 46
-                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; color: theme.pick("#F0F0F0", "#3D3D3D", "#000000") }
-                    Row {
-                        Repeater {
-                            model: [qsTr("Version"), qsTr("Modified"), qsTr("Size"), qsTr("Modified By")]
-                            Item {
-                                required property string modelData
-                                required property int index
-                                width: vcard.cols[index]; height: 46
-                                Text { x: index === 0 ? 20 : 8; y: 13; textFormat: Text.PlainText; text: modelData; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.ink }
+                    Text {
+                        x: 24; y: 24; width: parent.width - 48 - 40; height: 31.33
+                        text: qsTr("Version history")
+                        font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
+                        lineHeight: 28; lineHeightMode: Text.FixedHeight
+                        color: root.ink
+                        Accessible.role: Accessible.Heading
+                        Accessible.name: text
+                    }
+                    Rectangle {
+                        id: hcFill3
+                        x: parent.width - 24 - 32; y: 24; width: 32; height: 31.33; radius: 4
+                        color: vch.hovered ? theme.menuHover : "transparent"
+                        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(hcFill3, root.strong) }
+                        HoverHandler { id: vch; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: versions.close() }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("Close")
+                    }
+                    FluentSurface {
+                        id: vcard
+                        x: 24; y: 24 + 31.33 + 8.33 + 2; width: parent.width - 48; height: 316
+                        depth: 4; radius: 4; color: theme.surface
+                        readonly property real rest: width - 100
+                        readonly property var cols: [100, rest * 0.4, rest * 0.2, rest * 0.4]
+                        Item {
+                            width: parent.width; height: 46
+                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; color: theme.pick("#F0F0F0", "#3D3D3D", "#000000") }
+                            Row {
+                                Repeater {
+                                    model: [qsTr("Version"), qsTr("Modified"), qsTr("Size"), qsTr("Modified By")]
+                                    Item {
+                                        required property string modelData
+                                        required property int index
+                                        width: vcard.cols[index]; height: 46
+                                        Text { x: index === 0 ? 20 : 8; y: 13; textFormat: Text.PlainText; text: modelData; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.ink }
+                                    }
+                                }
                             }
                         }
-                    }
-                }
-                ListView {
-                    id: vlist
-                    y: 46; width: parent.width; height: parent.height - 46
-                    clip: true
-                    model: versions.list
-                    boundsBehavior: Flickable.StopAtBounds
-                    delegate: Rectangle {
-                        id: vrow
-                        required property var modelData
-                        width: vlist.width; height: 46
-                        readonly property bool hot: vrh.hovered || vmenu.opened
-                        color: hot ? theme.rowHover : "transparent"
-                        readonly property color cell: theme.pick("#5E5E5D", "#D6D6D6")
-                        // The label opens that version.
+                        ListView {
+                            id: vlist
+                            y: 46; width: parent.width; height: parent.height - 46
+                            clip: true
+                            model: versions.list
+                            boundsBehavior: Flickable.StopAtBounds
+                            delegate: Rectangle {
+                                id: vrow
+                                required property var modelData
+                                width: vlist.width; height: 46
+                                readonly property bool hot: vrh.hovered || vmenu.opened
+                                color: hot ? theme.rowHover : "transparent"
+                                readonly property color cell: theme.pick("#5E5E5D", "#D6D6D6")
+                                // The label opens that version.
+                                Text {
+                                    id: vlabel
+                                    x: 20; anchors.verticalCenter: parent.verticalCenter
+                                    textFormat: Text.PlainText
+                                    text: vrow.modelData.label
+                                    font.family: theme.font; font.pixelSize: 16; color: theme.onFill(vrow, root.ink)
+                                    font.underline: vlh.hovered
+                                    HoverHandler { id: vlh; cursorShape: Qt.PointingHandCursor }
+                                    TapHandler { onTapped: versions.run(vrow.modelData, "Open File") }
+                                    Accessible.role: Accessible.Link
+                                    Accessible.name: qsTr("Version %1").arg(vrow.modelData.label)
+                                }
+                                Rectangle {
+                                    id: vmore
+                                    visible: vrow.hot
+                                    x: 63; y: 9; width: 28; height: 28; radius: 2
+                                    color: vmh.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : "transparent"
+                                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-16"; size: 16; color: theme.onFill(vmore, theme.pick("#605E5C", "#D6D6D6", "#FFFFFF")) }
+                                    HoverHandler { id: vmh; cursorShape: Qt.PointingHandCursor }
+                                    TapHandler { onTapped: vmenu.open() }
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: qsTr("Show more actions for this item")
+                                    MenuPopup {
+                                        id: vmenu
+                                        fabric: true; fabricWidth: 232
+                                        x: 3.5; y: parent.height + 4
+                                        items: vrow.modelData.current ? [{ key: "Open File", label: qsTr("Open File"), icon: "open-16" }]
+                                            : [{ key: "Open File", label: qsTr("Open File"), icon: "open-16" }, { key: "Restore", label: qsTr("Restore"), icon: "arrow-undo-16" }, { key: "Delete Version", label: qsTr("Delete Version"), icon: "delete-16" }]
+                                        onPicked: i => versions.run(vrow.modelData, items[i].key)
+                                    }
+                                }
+                                Row {
+                                    x: 100; height: parent.height
+                                    Text { width: vcard.cols[1]; leftPadding: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: vrow.modelData.modified; elide: Text.ElideRight; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(vrow, vrow.cell) }
+                                    Text { width: vcard.cols[2]; leftPadding: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: vrow.modelData.size; elide: Text.ElideRight; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(vrow, vrow.cell) }
+                                    Item {
+                                        width: vcard.cols[3]; height: 46
+                                        Avatar { x: 8; y: 11; size: 24; name: vrow.modelData.by; photoId: vrow.modelData.by_oid }
+                                        Text { x: 48; width: parent.width - 56; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: vrow.modelData.by; elide: Text.ElideRight; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(vrow, vrow.cell) }
+                                    }
+                                }
+                                HoverHandler { id: vrh }
+                                Accessible.role: Accessible.Row
+                                Accessible.name: qsTr("Version %1").arg(modelData.label) + ", " + modelData.modified + ", " + modelData.size + ", " + modelData.by
+                            }
+                        }
+                        BusyIndicator { anchors.centerIn: parent; running: versions.loading; visible: versions.loading }
                         Text {
-                            id: vlabel
-                            x: 20; anchors.verticalCenter: parent.verticalCenter
+                            visible: !!versions.error
+                            anchors.centerIn: parent; width: parent.width - 48
+                            horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
                             textFormat: Text.PlainText
-                            text: vrow.modelData.label
-                            font.family: theme.font; font.pixelSize: 16; color: theme.onFill(vrow, root.ink)
-                            font.underline: vlh.hovered
-                            HoverHandler { id: vlh; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: versions.run(vrow.modelData, "Open File") }
-                            Accessible.role: Accessible.Link
-                            Accessible.name: qsTr("Version %1").arg(vrow.modelData.label)
+                            text: versions.error
+                            font.family: theme.font; font.pixelSize: 14; color: theme.danger
                         }
-                        Rectangle {
-                            id: vmore
-                            visible: vrow.hot
-                            x: 63; y: 9; width: 28; height: 28; radius: 2
-                            color: vmh.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : "transparent"
-                            FluentIcon { anchors.centerIn: parent; name: "more-horizontal-16"; size: 16; color: theme.onFill(vmore, theme.pick("#605E5C", "#D6D6D6", "#FFFFFF")) }
-                            HoverHandler { id: vmh; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: vmenu.open() }
-                            Accessible.role: Accessible.Button
-                            Accessible.name: qsTr("Show more actions for this item")
-                            MenuPopup {
-                                id: vmenu
-                                fabric: true; fabricWidth: 232
-                                x: 3.5; y: parent.height + 4
-                                items: vrow.modelData.current ? [{ key: "Open File", label: qsTr("Open File"), icon: "open-16" }]
-                                    : [{ key: "Open File", label: qsTr("Open File"), icon: "open-16" }, { key: "Restore", label: qsTr("Restore"), icon: "arrow-undo-16" }, { key: "Delete Version", label: qsTr("Delete Version"), icon: "delete-16" }]
-                                onPicked: i => versions.run(vrow.modelData, items[i].key)
-                            }
-                        }
-                        Row {
-                            x: 100; height: parent.height
-                            Text { width: vcard.cols[1]; leftPadding: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: vrow.modelData.modified; elide: Text.ElideRight; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(vrow, vrow.cell) }
-                            Text { width: vcard.cols[2]; leftPadding: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: vrow.modelData.size; elide: Text.ElideRight; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(vrow, vrow.cell) }
-                            Item {
-                                width: vcard.cols[3]; height: 46
-                                Avatar { x: 8; y: 11; size: 24; name: vrow.modelData.by; photoId: vrow.modelData.by_oid }
-                                Text { x: 48; width: parent.width - 56; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: vrow.modelData.by; elide: Text.ElideRight; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(vrow, vrow.cell) }
-                            }
-                        }
-                        HoverHandler { id: vrh }
-                        Accessible.role: Accessible.Row
-                        Accessible.name: qsTr("Version %1").arg(modelData.label) + ", " + modelData.modified + ", " + modelData.size + ", " + modelData.by
                     }
-                }
-                BusyIndicator { anchors.centerIn: parent; running: versions.loading; visible: versions.loading }
-                Text {
-                    visible: !!versions.error
-                    anchors.centerIn: parent; width: parent.width - 48
-                    horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
-                    textFormat: Text.PlainText
-                    text: versions.error
-                    font.family: theme.font; font.pixelSize: 14; color: theme.danger
                 }
             }
         }
@@ -659,6 +676,7 @@ Item {
     // via email" (To, Message; Done, or Send once someone is picked).
     Popup {
         id: fileRequest
+        onAboutToShow: fileRequestInside.active = true
         property var target: null
         property int step: 1
         property string url: ""
@@ -669,6 +687,8 @@ Item {
         property var picked: []
         property var found: []
         property string query: ""
+        // Its fields (fr.name, fr.message, fr.to), once what it shows is made.
+        property var fr: ({})
         parent: Overlay.overlay
         anchors.centerIn: Overlay.overlay
         modal: true; focus: true; padding: 24
@@ -678,19 +698,20 @@ Item {
         background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
         function openFor(it) {
             target = it; step = 1; url = ""; shareId = ""; busy = false; tried = false; copied = false; picked = []; found = []; query = ""
-            frName.text = ""; frMessage.text = ""; frTo.text = ""
-            open(); frName.forceActiveFocus()
+            fileRequestInside.active = true
+            fr.name.text = ""; fr.message.text = ""; fr.to.text = ""
+            open(); fr.name.forceActiveFocus()
         }
         function next() {
             tried = true
-            if (!frName.text.trim() || busy) return
+            if (!fr.name || !fr.name.text.trim() || busy) return
             busy = true
-            filesBackend.driveAction(root.tag + "file_request", JSON.stringify(target), JSON.stringify({ description: frName.text.trim() }))
+            filesBackend.driveAction(root.tag + "file_request", JSON.stringify(target), JSON.stringify({ description: fr.name.text.trim() }))
         }
         function send() {
             if (busy) return
             busy = true
-            filesBackend.driveAction(root.tag + "file_request", JSON.stringify(target), JSON.stringify({ description: frName.text.trim(), people: picked, message: frMessage.text }))
+            filesBackend.driveAction(root.tag + "file_request", JSON.stringify(target), JSON.stringify({ description: fr.name.text.trim(), people: picked, message: fr.message.text }))
         }
         function reply(kind, v, error) {
             busy = false
@@ -711,158 +732,166 @@ Item {
                 if (v.query === fileRequest.query) fileRequest.found = v.people || []
             }
         }
-        contentItem: Column {
-            spacing: 0
-            Text {
-                width: parent.width; height: 28
-                text: fileRequest.step === 1 ? qsTr("Request files for this folder") : qsTr("Send file request")
-                font.family: theme.font; font.pixelSize: 24; font.weight: Font.Medium; color: root.ink
-                Accessible.role: Accessible.Heading
-                Accessible.name: text
-            }
-            // Step 1: the description.
-            Column {
-                visible: fileRequest.step === 1
-                width: parent.width; topPadding: 34; spacing: 0
-                Row {
-                    spacing: 9; height: 23
-                    FluentIcon { y: 3; size: 14; name: "folder-arrow-up-16"; color: root.ink }
-                    Text { text: qsTr("Let the recipients know which files you're requesting."); font.family: theme.font; font.pixelSize: 14; color: root.ink }
-                }
-                Item { width: 1; height: 9 }
-                Rectangle {
-                    width: parent.width; height: 32; radius: 4
-                    color: theme.surface; border.width: 0.67; border.color: root.line
-                    Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: frName.activeFocus ? 2 : 0.67; color: frName.activeFocus ? root.accent : root.strong }
-                    TextInput {
-                        id: frName
-                        x: 8; width: parent.width - 16; anchors.verticalCenter: parent.verticalCenter
-                        font.family: theme.font; font.pixelSize: 14; color: root.ink; clip: true
-                        Keys.onReturnPressed: fileRequest.next()
-                        Text { visible: !frName.text; text: qsTr("Enter a description"); color: theme.textTertiary; font: frName.font }
-                        Accessible.name: qsTr("Let the recipients know which files you're requesting.")
+        // What it shows, made when it first opens (TASK-0492).
+        contentItem: Loader {
+            id: fileRequestInside
+            active: false
+            sourceComponent: Component {
+                Column {
+                    Component.onCompleted: fileRequest.fr = { name: frName, message: frMessage, to: frTo }
+                    spacing: 0
+                    Text {
+                        width: parent.width; height: 28
+                        text: fileRequest.step === 1 ? qsTr("Request files for this folder") : qsTr("Send file request")
+                        font.family: theme.font; font.pixelSize: 24; font.weight: Font.Medium; color: root.ink
+                        Accessible.role: Accessible.Heading
+                        Accessible.name: text
                     }
-                }
-                Row {
-                    visible: fileRequest.tried && !frName.text.trim()
-                    spacing: 4; height: 18
-                    FluentIcon { y: 2; size: 12; name: "error-circle-12"; color: theme.hc("#BC2F32", "#FFFFFF") }
-                    Text { text: qsTr("Please type a name for the request."); font.family: theme.font; font.pixelSize: 12; color: theme.hc("#BC2F32", "#FFFFFF") }
-                }
-                Item { width: 1; height: 12 }
-                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Recipients will only see the file description you've entered and can only upload files to this folder."); font.family: theme.font; font.pixelSize: 12; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.strong }
-                Item { width: 1; height: 80 }
-                Row {
-                    anchors.right: parent.right; spacing: 8
-                    OdspButton { label: fileRequest.busy ? "…" : qsTr("Next"); onClicked: fileRequest.next() }
-                    OdspButton { label: qsTr("Cancel"); onClicked: fileRequest.close() }
-                }
-            }
-            // Step 2: the link, and sending it.
-            Column {
-                visible: fileRequest.step === 2
-                width: parent.width; topPadding: 18; spacing: 0
-                Text { height: 30; verticalAlignment: Text.AlignVCenter; text: qsTr("Here's the link people can use to upload files"); font.family: theme.font; font.pixelSize: 15; font.weight: Font.DemiBold; color: root.ink }
-                Item { width: 1; height: 5 }
-                Rectangle {
-                    width: 418; height: 34; color: theme.surface
-                    border.width: 0.67; border.color: theme.pick("#BDBDBD", "#666666", "#FFFFFF")
-                    TextInput {
-                        x: 9; width: 300; anchors.verticalCenter: parent.verticalCenter
-                        readOnly: true; selectByMouse: true; clip: true
-                        text: fileRequest.url
-                        font.family: theme.font; font.pixelSize: 12; color: root.ink
-                        Accessible.name: qsTr("Link")
-                    }
-                    Rectangle {
-                        id: hcFill4
-                        anchors.right: parent.right; anchors.rightMargin: 0.67; y: 0.67; width: 98.75; height: 32.67
-                        color: crh.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : theme.surface
-                        Rectangle { width: 1; height: parent.height; color: theme.pick("#A19F9D", "#666666", "#000000") }
-                        Text { anchors.centerIn: parent; text: fileRequest.copied ? qsTr("Copied") : qsTr("Copy link"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.onFill(hcFill4, theme.hc("#7F85F5", "#FFFF00")) }
-                        HoverHandler { id: crh; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: { root.copy(fileRequest.url); fileRequest.copied = true } }
-                        Accessible.role: Accessible.Button
-                        Accessible.name: fileRequest.copied ? qsTr("Link copied") : qsTr("Copy link")
-                    }
-                }
-                Row {
-                    topPadding: 8; spacing: 5; height: 30
-                    FluentIcon { y: 10; size: 14; name: "folder-arrow-up-16"; color: root.strong }
-                    Text { y: 8; text: qsTr("Anyone with the link can upload files"); font.family: theme.font; font.pixelSize: 12; color: root.strong }
-                }
-                Item { width: 1; height: 32 }
-                Text { text: qsTr("Or you can send it via email"); font.family: theme.font; font.pixelSize: 15; color: root.ink }
-                Item { width: 1; height: 8 }
-                // To: picked people as pills, then the search box.
-                Rectangle {
-                    width: parent.width; height: Math.max(32.67, toFlow.height + 4); color: "transparent"
-                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.accent }
-                    Flow {
-                        id: toFlow
-                        width: parent.width; y: 2; spacing: 6
-                        Repeater {
-                            model: fileRequest.picked
-                            Rectangle {
-                                required property var modelData
-                                required property int index
-                                height: 28; radius: 14; width: pn.implicitWidth + 40
-                                color: theme.pick("#F0F0F0", "#3D3D3D", "#000000")
-                                Text { id: pn; x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData.DisplayText; font.family: theme.font; font.pixelSize: 14; color: root.ink }
-                                FluentIcon { x: pn.x + pn.implicitWidth + 8; anchors.verticalCenter: parent.verticalCenter; size: 12; name: "dismiss-12"; color: root.ink }
-                                TapHandler { onTapped: fileRequest.picked = fileRequest.picked.filter((p, i) => i !== parent.index) }
-                                Accessible.role: Accessible.Button
-                                Accessible.name: qsTr("Remove %1").arg(modelData.DisplayText)
+                    // Step 1: the description.
+                    Column {
+                        visible: fileRequest.step === 1
+                        width: parent.width; topPadding: 34; spacing: 0
+                        Row {
+                            spacing: 9; height: 23
+                            FluentIcon { y: 3; size: 14; name: "folder-arrow-up-16"; color: root.ink }
+                            Text { text: qsTr("Let the recipients know which files you're requesting."); font.family: theme.font; font.pixelSize: 14; color: root.ink }
+                        }
+                        Item { width: 1; height: 9 }
+                        Rectangle {
+                            width: parent.width; height: 32; radius: 4
+                            color: theme.surface; border.width: 0.67; border.color: root.line
+                            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: frName.activeFocus ? 2 : 0.67; color: frName.activeFocus ? root.accent : root.strong }
+                            TextInput {
+                                id: frName
+                                x: 8; width: parent.width - 16; anchors.verticalCenter: parent.verticalCenter
+                                font.family: theme.font; font.pixelSize: 14; color: root.ink; clip: true
+                                Keys.onReturnPressed: fileRequest.next()
+                                Text { visible: !frName.text; text: qsTr("Enter a description"); color: theme.textTertiary; font: frName.font }
+                                Accessible.name: qsTr("Let the recipients know which files you're requesting.")
                             }
                         }
-                        TextInput {
-                            id: frTo
-                            width: Math.max(200, toFlow.width - 20); height: 28
-                            verticalAlignment: TextInput.AlignVCenter
-                            font.family: theme.font; font.pixelSize: 14; color: root.ink; clip: true
-                            onTextChanged: fileRequest.search(text)
-                            Text { visible: !frTo.text && !fileRequest.picked.length; anchors.verticalCenter: parent.verticalCenter; text: qsTr("To: Name, group, or email"); color: root.ink; font: frTo.font }
-                            Accessible.name: qsTr("To: Name, group, or email")
+                        Row {
+                            visible: fileRequest.tried && !frName.text.trim()
+                            spacing: 4; height: 18
+                            FluentIcon { y: 2; size: 12; name: "error-circle-12"; color: theme.hc("#BC2F32", "#FFFFFF") }
+                            Text { text: qsTr("Please type a name for the request."); font.family: theme.font; font.pixelSize: 12; color: theme.hc("#BC2F32", "#FFFFFF") }
+                        }
+                        Item { width: 1; height: 12 }
+                        Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Recipients will only see the file description you've entered and can only upload files to this folder."); font.family: theme.font; font.pixelSize: 12; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.strong }
+                        Item { width: 1; height: 80 }
+                        Row {
+                            anchors.right: parent.right; spacing: 8
+                            OdspButton { label: fileRequest.busy ? "…" : qsTr("Next"); onClicked: fileRequest.next() }
+                            OdspButton { label: qsTr("Cancel"); onClicked: fileRequest.close() }
                         }
                     }
-                }
-                // Suggestions
-                Column {
-                    width: parent.width
-                    Repeater {
-                        model: fileRequest.found.slice(0, 6)
+                    // Step 2: the link, and sending it.
+                    Column {
+                        visible: fileRequest.step === 2
+                        width: parent.width; topPadding: 18; spacing: 0
+                        Text { height: 30; verticalAlignment: Text.AlignVCenter; text: qsTr("Here's the link people can use to upload files"); font.family: theme.font; font.pixelSize: 15; font.weight: Font.DemiBold; color: root.ink }
+                        Item { width: 1; height: 5 }
                         Rectangle {
-                            id: hcFill5
-                            required property var modelData
-                            width: parent.width; height: 40
-                            color: sgh.hovered ? theme.menuHover : "transparent"
-                            Avatar { x: 8; y: 6; size: 28; name: parent.modelData.DisplayText; photoId: parent.modelData.EntityData && parent.modelData.EntityData.ObjectId ? Mri.work(parent.modelData.EntityData.ObjectId) : "" }
-                            Text { x: 44; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData.DisplayText + (parent.modelData.Description ? "  " + parent.modelData.Description : ""); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill5, root.ink); elide: Text.ElideRight; width: parent.width - 52 }
-                            HoverHandler { id: sgh; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: { fileRequest.picked = fileRequest.picked.concat([parent.modelData]); frTo.text = ""; fileRequest.found = [] } }
-                            Accessible.role: Accessible.Button
-                            Accessible.name: modelData.DisplayText
+                            width: 418; height: 34; color: theme.surface
+                            border.width: 0.67; border.color: theme.pick("#BDBDBD", "#666666", "#FFFFFF")
+                            TextInput {
+                                x: 9; width: 300; anchors.verticalCenter: parent.verticalCenter
+                                readOnly: true; selectByMouse: true; clip: true
+                                text: fileRequest.url
+                                font.family: theme.font; font.pixelSize: 12; color: root.ink
+                                Accessible.name: qsTr("Link")
+                            }
+                            Rectangle {
+                                id: hcFill4
+                                anchors.right: parent.right; anchors.rightMargin: 0.67; y: 0.67; width: 98.75; height: 32.67
+                                color: crh.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : theme.surface
+                                Rectangle { width: 1; height: parent.height; color: theme.pick("#A19F9D", "#666666", "#000000") }
+                                Text { anchors.centerIn: parent; text: fileRequest.copied ? qsTr("Copied") : qsTr("Copy link"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.onFill(hcFill4, theme.hc("#7F85F5", "#FFFF00")) }
+                                HoverHandler { id: crh; cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: { root.copy(fileRequest.url); fileRequest.copied = true } }
+                                Accessible.role: Accessible.Button
+                                Accessible.name: fileRequest.copied ? qsTr("Link copied") : qsTr("Copy link")
+                            }
                         }
-                    }
-                }
-                Item { width: 1; height: 12 }
-                Rectangle {
-                    width: parent.width; height: 67; radius: 4; color: theme.surface
-                    TextEdit {
-                        id: frMessage
-                        anchors.fill: parent; anchors.margins: 6
-                        wrapMode: TextEdit.Wrap
-                        font.family: theme.font; font.pixelSize: 12; color: root.ink
-                        Text { visible: !frMessage.text; text: qsTr("Message..."); color: root.ink; font: frMessage.font }
-                        Accessible.name: qsTr("Add message")
-                    }
-                }
-                Item { width: 1; height: 47 }
-                Row {
-                    anchors.right: parent.right
-                    OdspButton {
-                        label: fileRequest.busy ? "…" : fileRequest.picked.length ? qsTr("Send") : qsTr("Done")
-                        onClicked: if (fileRequest.picked.length) fileRequest.send(); else { fileRequest.close(); frDone.show(false) }
+                        Row {
+                            topPadding: 8; spacing: 5; height: 30
+                            FluentIcon { y: 10; size: 14; name: "folder-arrow-up-16"; color: root.strong }
+                            Text { y: 8; text: qsTr("Anyone with the link can upload files"); font.family: theme.font; font.pixelSize: 12; color: root.strong }
+                        }
+                        Item { width: 1; height: 32 }
+                        Text { text: qsTr("Or you can send it via email"); font.family: theme.font; font.pixelSize: 15; color: root.ink }
+                        Item { width: 1; height: 8 }
+                        // To: picked people as pills, then the search box.
+                        Rectangle {
+                            width: parent.width; height: Math.max(32.67, toFlow.height + 4); color: "transparent"
+                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.accent }
+                            Flow {
+                                id: toFlow
+                                width: parent.width; y: 2; spacing: 6
+                                Repeater {
+                                    model: fileRequest.picked
+                                    Rectangle {
+                                        required property var modelData
+                                        required property int index
+                                        height: 28; radius: 14; width: pn.implicitWidth + 40
+                                        color: theme.pick("#F0F0F0", "#3D3D3D", "#000000")
+                                        Text { id: pn; x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData.DisplayText; font.family: theme.font; font.pixelSize: 14; color: root.ink }
+                                        FluentIcon { x: pn.x + pn.implicitWidth + 8; anchors.verticalCenter: parent.verticalCenter; size: 12; name: "dismiss-12"; color: root.ink }
+                                        TapHandler { onTapped: fileRequest.picked = fileRequest.picked.filter((p, i) => i !== parent.index) }
+                                        Accessible.role: Accessible.Button
+                                        Accessible.name: qsTr("Remove %1").arg(modelData.DisplayText)
+                                    }
+                                }
+                                TextInput {
+                                    id: frTo
+                                    width: Math.max(200, toFlow.width - 20); height: 28
+                                    verticalAlignment: TextInput.AlignVCenter
+                                    font.family: theme.font; font.pixelSize: 14; color: root.ink; clip: true
+                                    onTextChanged: fileRequest.search(text)
+                                    Text { visible: !frTo.text && !fileRequest.picked.length; anchors.verticalCenter: parent.verticalCenter; text: qsTr("To: Name, group, or email"); color: root.ink; font: frTo.font }
+                                    Accessible.name: qsTr("To: Name, group, or email")
+                                }
+                            }
+                        }
+                        // Suggestions
+                        Column {
+                            width: parent.width
+                            Repeater {
+                                model: fileRequest.found.slice(0, 6)
+                                Rectangle {
+                                    id: hcFill5
+                                    required property var modelData
+                                    width: parent.width; height: 40
+                                    color: sgh.hovered ? theme.menuHover : "transparent"
+                                    Avatar { x: 8; y: 6; size: 28; name: parent.modelData.DisplayText; photoId: parent.modelData.EntityData && parent.modelData.EntityData.ObjectId ? Mri.work(parent.modelData.EntityData.ObjectId) : "" }
+                                    Text { x: 44; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData.DisplayText + (parent.modelData.Description ? "  " + parent.modelData.Description : ""); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill5, root.ink); elide: Text.ElideRight; width: parent.width - 52 }
+                                    HoverHandler { id: sgh; cursorShape: Qt.PointingHandCursor }
+                                    TapHandler { onTapped: { fileRequest.picked = fileRequest.picked.concat([parent.modelData]); frTo.text = ""; fileRequest.found = [] } }
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: modelData.DisplayText
+                                }
+                            }
+                        }
+                        Item { width: 1; height: 12 }
+                        Rectangle {
+                            width: parent.width; height: 67; radius: 4; color: theme.surface
+                            TextEdit {
+                                id: frMessage
+                                anchors.fill: parent; anchors.margins: 6
+                                wrapMode: TextEdit.Wrap
+                                font.family: theme.font; font.pixelSize: 12; color: root.ink
+                                Text { visible: !frMessage.text; text: qsTr("Message..."); color: root.ink; font: frMessage.font }
+                                Accessible.name: qsTr("Add message")
+                            }
+                        }
+                        Item { width: 1; height: 47 }
+                        Row {
+                            anchors.right: parent.right
+                            OdspButton {
+                                label: fileRequest.busy ? "…" : fileRequest.picked.length ? qsTr("Send") : qsTr("Done")
+                                onClicked: if (fileRequest.picked.length) fileRequest.send(); else { fileRequest.close(); frDone.show(false) }
+                            }
+                        }
                     }
                 }
             }
@@ -2506,7 +2535,7 @@ Item {
     function renamePickSuggestionForTest(i) { if (renameDialog.suggNames[i]) { nameInput.text = renameDialog.suggNames[i]; renameDialog.suggOpen = false } }
     function renameResuggestForTest() { renameDialog.suggest() }
     function submenuForTest() { menu.openSubmenuForTest(0) }
-    function fileRequestForTest(it, name) { fileRequest.openFor(it); frName.text = name; fileRequest.next() }
+    function fileRequestForTest(it, name) { fileRequest.openFor(it); fileRequest.fr.name.text = name; fileRequest.next() }
     function fileRequestStateForTest() { return { open: fileRequest.opened, step: fileRequest.step, url: fileRequest.url ? "(link)" : "", share_id: fileRequest.shareId } }
     function shortcutForTest(it, place) { addShortcut(it, place, place === "shortcuts" ? "Shortcuts" : "My files", {}) }
     function colorForTest(it, code) { item = it; filesBackend.driveAction(tag + "folder_color", JSON.stringify(it), JSON.stringify({ code: code })) }

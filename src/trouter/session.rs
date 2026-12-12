@@ -172,7 +172,7 @@ fn no_redirect_client() -> Result<reqwest::Client> {
             .read_timeout(crate::auth::token_hosts::READ_TIMEOUT)
     };
     // A test's requests go to its local server ([`crate::test_support`]).
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if let Some(c) = crate::auth::token_hosts::test_route::client(builder()) {
         return Ok(c);
     }

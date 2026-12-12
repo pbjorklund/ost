@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-10T06:24:00Z'
+updated_date: '2026-12-12T00:52:00Z'
 labels:
   - parity
   - desktop
@@ -40,11 +40,11 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 - [ ] #3 Quick view rows have Teams' menu (Open in new window, Start reordering, Show ▸, Hide) and the 14-day New badge
 - [x] #4 A team's expanded state is saved on the server and survives a restart and shows the same in Teams
 - [ ] #5 Collapsed sections and team rows show Teams' number badge
-- [ ] #6 Community rows have Teams' menu
+- [x] #6 Community rows have Teams' menu
 - [x] #7 Compared with Teams desktop on testpc1 (ost-test1) with a harness test
 - [x] #8 Sections can be dragged to a new place, and chats can be dragged from one section into another, saved where Teams saves them; invalid drops are refused
-- [ ] #9 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: the section emoji icon (Add icon / Change / Remove) and the 50 sections × 50 items limits (SectionDialog.qml:82 limits only the name); the "See all channels" row per team
-- [ ] #10 The channel ··· menu has Share channel (shared-channel owners), Leave channel (private/shared), Manage tags, Go to team and Remove from section, with Teams' permission rules
+- [x] #9 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: the section emoji icon (Add icon / Change / Remove) and the 50 sections × 50 items limits (SectionDialog.qml:82 limits only the name); the "See all channels" row per team
+- [x] #10 The channel ··· menu has Share channel (shared-channel owners), Leave channel (private/shared), Manage tags, Go to team and Remove from section, with Teams' permission rules
 - [x] #11 The channel header's More channel options has Leave channel for private and shared channels
 <!-- AC:END -->
 
@@ -84,4 +84,21 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
   - OST Test 3 left the private channel through OST's dialog, and it left the list a few minutes later.
   - Not done: adding OST Test 2/3 to the shared channel failed. ost-test1's chat-service thread read kept returning HTTP 429, so the shared channel's member side and its Teams comparison are unchecked.
   - Found: OST's Delete channel got 403 for these new private/shared channels. They lack what private_channel_group expects, so the call went to the middle tier instead of the provisioning service. Left for the channel-management task.
+
+- #10, 2026-12-11: Manage channel tags is built. Teams desktop 26304 (OST Test 2 in a private channel) lists it after Manage channel, and Teams' canManageChannelTags puts it on private and shared channels with tags on in them (both flags live). It opens Manage channel on Tags, which reads and edits the channel's own tags (the tag calls use the channel's thread there).
+  - Live on testpc1 as OST Test 3 (--chat-channel-check=make, tags, cleanup): the item after Manage channel on a fresh private channel, Manage channel opening on Tags, and the channel's tags loaded. The channel was deleted through OST afterwards.
+  - With Remove from section, Manage team tags (standard channels), Go to team, Share channel ▸ and Leave channel already in, every item of #10 is built. Share channel was checked in OST's owner menu only: no test account had a shared channel to compare on Teams desktop.
+- AC #9, the section icon (2026-12-11; Teams desktop 26304 on testpc2 as OST Test 2):
+  - Create a new section and Rename section have the icon button (Add icon, 32 x 32) before the name. It opens Teams' emoji picker (318 x 427, centred under the button). With an icon set it opens the Section icon menu (Change / Remove, 128 x 96). The dialogs are 600 wide, the name field has Clear, focus starts on the icon button (Cancel in Remove), and there are no subtitle lines.
+  - Teams' writes, captured: create `{folderName, emojiMetadataId: "heart", actions:[AddFolder]}`, then updates `{folderName, emojiMetadataId: ""}` and `{…, "likeWithFaceMSER"}`. The value is the emoticon's service key, as reactions use (client like = likeWithFaceMSER). OST sends the same bodies (unit-tested).
+  - Live: --chat-icon-check=make as OST Test 2 (0 failures). OST made a section with Heart, took the icon off, then set Like. Teams desktop showed OST's section with its icon (heart, then like), and its Rename dialog read "Section icon like". cleanup removed it (0 failures), and Teams' list was back as before. Rerun as OST Test 3 after the focus and spacing fixes: 0 failures.
+  - Still open in #9: the 50-section / 50-item limit messages show when the service refuses (MaxFolderThreshold / MaxItemsPerFolderThreshold), but haven't been triggered live.
+
+- AC #9, the limits (2026-12-12 00:48 UTC, --chat-icon-check=limits as OST Test 3, testpc2): OST made sections one at a time. The 44th it asked for (48 folders in all) was refused with MaxFolderThreshold, and OST showed Teams' "You've reached the 50-section limit. Remove a section to create a new one." It then added chats to one section until the 51st was refused with MaxItemsPerFolderThreshold, and showed "You've reached the 50-item limit in this section. Remove one and try again." Every OST limit check section was removed afterwards (0 failures). With the icon above and See all channels (#333), #9 is done.
+- AC #6, the community menu (2026-12-11; Teams desktop 26304 on testpc2 as OST Test 2, OST Test Community):
+  - In Communities, "More community options" holds Move to section ▸ (Favorites, a divider, New section), Hide | Copy link | Leave (163 wide). In a section, Remove from section follows Move to section. OST shows the same from the ···, a right-click or the keyboard (Right, then Enter).
+  - Move to section posts AddItem with no index. The community goes last in that section and leaves Communities; Remove from section puts it back (RemoveItem). Hide is EngageCommunity/Unfollow and Leave is EngageCommunity/Leave (POST ?communityId=), both read from 26304's CSA transport. Leave first asks "Are you sure you want to leave {community}?" (600 x 126, No / Yes).
+  - Copy link captured from Teams: the Engage entity link (683f3525-…, context engageCommunity / groups/{group}/all) and its HTML "{name} | Community | Microsoft Teams", with no toast. OST builds the same link; a unit test compares it byte for byte with Teams'.
+  - Live: --chat-community-check as OST Test 2 under acct-ost-test2 and teams-testpc2: 0 failures. It covers the menu, Copy link, the Leave dialog (answered No), and Move to section ▸ Favorites with Remove from section shown there. Teams desktop showed the community in Favorites while OST had it there, and back in Communities after OST's Remove from section.
+  - Not run live: Hide and Leave themselves. Teams has no way back from them for a test account, and OST Test 3 has no community.
 <!-- SECTION:NOTES:END -->

@@ -107,7 +107,10 @@ Popup {
         function onAppDetailsJsonChanged() { if (root.blocked && !root.requestLoaded) { root.requestLoaded = true; root.host.loadAppRequest(root.appId) } }
     }
 
-    function show(id, target) { history = []; addTo = target || null; load(id); open() }
+    /// Back with no history returns to the Store it came from (not when
+    /// opened from elsewhere, as a meeting's Apps pane).
+    property bool storeBack: true
+    function show(id, target) { history = []; addTo = target || null; storeBack = true; load(id); open() }
     function load(id) {
         appId = id; view = "main"; languagesOpen = false; rating = 0; justRequested = false; requestFailed = false; submitting = false; request = null; requestLoaded = false
         appHostBackend.appDetailsLoad(id)
@@ -390,10 +393,10 @@ Popup {
                     width: 899
                     height: moreLike.y + moreLike.height
                     readonly property bool canAdd: !!root.d && (!root.d.installed || root.offerOpen || !!root.addTo)
-                    readonly property real heroX: root.history.length > 0 || root.addTo ? 88 : 56
+                    readonly property real heroX: root.history.length > 0 || (root.addTo && root.storeBack) ? 88 : 56
 
-                    IconButton { visible: root.history.length > 0 || !!root.addTo; x: 56; y: 24; icon: "chevron-left-20"; tip: qsTr("Back"); onClicked: root.history.length > 0 ? root.back() : root.leaveToStore() }
-                    AppTile { id: heroTile; x: page.heroX; y: root.history.length > 0 || root.addTo ? 24 : 29; width: 64; height: 64; src: root.d ? root.d.icon : "" }
+                    IconButton { visible: root.history.length > 0 || (!!root.addTo && root.storeBack); x: 56; y: 24; icon: "chevron-left-20"; tip: qsTr("Back"); onClicked: root.history.length > 0 ? root.back() : root.leaveToStore() }
+                    AppTile { id: heroTile; x: page.heroX; y: root.history.length > 0 || (root.addTo && root.storeBack) ? 24 : 29; width: 64; height: 64; src: root.d ? root.d.icon : "" }
                     Text {
                         x: page.heroX + 86; y: heroTile.y + 4; height: 29
                         textFormat: Text.PlainText
@@ -709,9 +712,9 @@ Popup {
                 width: parent.width; height: 80
                 color: theme.surface
                 visible: mainFlick.contentY > 100
-                IconButton { visible: root.history.length > 0 || !!root.addTo; x: 56; y: 24; icon: "chevron-left-20"; tip: qsTr("Back"); onClicked: root.history.length > 0 ? root.back() : root.leaveToStore() }
-                AppTile { x: root.history.length > 0 || root.addTo ? 98 : 56; y: 20; width: 40; height: 40; src: root.d ? root.d.icon : "" }
-                Text { x: root.history.length > 0 || root.addTo ? 148 : 106; y: 29; height: 22; textFormat: Text.PlainText; text: root.name; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
+                IconButton { visible: root.history.length > 0 || (!!root.addTo && root.storeBack); x: 56; y: 24; icon: "chevron-left-20"; tip: qsTr("Back"); onClicked: root.history.length > 0 ? root.back() : root.leaveToStore() }
+                AppTile { x: root.history.length > 0 || (root.addTo && root.storeBack) ? 98 : 56; y: 20; width: 40; height: 40; src: root.d ? root.d.icon : "" }
+                Text { x: root.history.length > 0 || (root.addTo && root.storeBack) ? 148 : 106; y: 29; height: 22; textFormat: Text.PlainText; text: root.name; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
                 Rectangle {
                     id: hcFill5
                     visible: page.canAdd

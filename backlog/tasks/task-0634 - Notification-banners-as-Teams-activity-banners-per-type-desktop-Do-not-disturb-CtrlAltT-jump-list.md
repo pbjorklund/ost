@@ -3,10 +3,11 @@ id: TASK-0634
 title: >-
   Notification banners as Teams: activity banners per type, desktop Do not
   disturb, Ctrl+Alt+T, jump list
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@shell-agent'
 created_date: '2026-12-09T01:05:00Z'
-updated_date: '2026-12-09T03:38:00Z'
+updated_date: '2026-12-10T02:24:00Z'
 labels:
   - parity
   - desktop
@@ -28,9 +29,36 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 Reactions, channel replies, tag/team/channel mentions and app activities raise Teams' banner exactly when their Settings choice is Show in Activity and banner, checked live against Teams desktop with two test accounts
-- [ ] #2 With the opt-in setting on, OST's banners are held while the desktop's Do not disturb (freedesktop notifications inhibition) is on
-- [ ] #3 Ctrl+Alt+T moves keyboard focus to the newest banner
-- [ ] #4 OST's launcher entry offers Teams' jump-list items (upcoming meetings, Schedule a meeting, New chat) where the desktop supports actions
-- [ ] #5 Unit tests cover which activity types banner under each setting
+- [x] #2 With the opt-in setting on, OST's banners are held while the desktop's Do not disturb (freedesktop notifications inhibition) is on
+- [x] #3 Ctrl+Alt+T moves keyboard focus to the newest banner
+- [x] #4 OST's launcher entry offers Teams' jump-list items (upcoming meetings, Schedule a meeting, New chat) where the desktop supports actions
+- [x] #5 Unit tests cover which activity types banner under each setting
 - [ ] #6 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: "Show in Activity and banner" isn't honoured for reactions, replies, tag/team mentions and app activity (no banners for feed-only activity)
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Read Teams 26304's toast resolvers (shared worker X1t/JUt/vTe/GJ/r1t) and defaults; jump list and Windows DND behaviour on testpc2.
+2. api::activity::banner_wanted (per type, displayBanner, age, pause, apps) with unit tests; banner new Activity items, click opens the item.
+3. Desktop Do not disturb (freedesktop Inhibited / GNOME show-banners) opt-in setting holding banners.
+4. Ctrl+Alt+T focuses the newest banner.
+5. Launcher actions: Schedule Meeting, New Message, and today's Up next meetings (rewritten every 15 min); msteams /l/meeting/new and /l/chat/0/0 links.
+6. Live checks against Teams with two test accounts.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Teams 26304 (shared worker toast resolvers X1t/JUt/vTe/GJ/r1t read; testpc2 as OST Test 2):
+- Activity banners by type and setting (displayBannerV2/displayBanner first, then the toastSettings key with Teams' defaults; read, older than 5 min, paused: none; personal @mentions and chat messages come from the message). Unit tests for each type under each setting. Live: OST Test 3's heart on OST Test 2's message bannered in OST ('OST Test 3 reacted to your message', 'In chat with you', the message); Teams' own toast couldn't be captured side by side (its window was in another agent's meeting, which holds toasts).
+- Banners never take the keyboard: X11 bypasses the window manager (WSLg focused every mapped window), Qt.WindowDoesNotAcceptFocus until Ctrl+Alt+T or a click in Send a quick reply; --banner-focus-test types while banners appear.
+- Desktop Do not disturb (opt-in): freedesktop Inhibited, GNOME show-banners. No notification daemon on the test PCs' WSLg to check live.
+- Ctrl+Alt+T focuses the newest banner; Ctrl+Shift+J / Ctrl+Shift+R join or open the chat of a meeting-started banner.
+- Meeting-started banners break through Do not disturb, the desktop's and Mute all ('except calls and meetings').
+- Launcher: Schedule Meeting, New Message, today's Up next meetings (three, refreshed every 15 min) in OST's own entry.
+
+Meeting-started banners: Mute all spares them (Teams' label 'Mute all notifications except calls and meetings'); no evidence of a Do not disturb bypass in Teams 26304, so they follow the toast rule there. The gap list's 'bypasses Focus and DND' stays open.
+
+Live check 2026-12-10 (Teams 26304, testpc1, acct locks held): meeting-started toast shows with OST Test 1 Available (Join / Message, ~30 s after the start) and not under Do not disturb (two runs, 80 s and 3 min; only the in-app 'Meeting Started' bar). OST matches (toast rule, urgent=false); gap item closed. Test meetings cancelled, test1 reset to Available.
+<!-- SECTION:NOTES:END -->

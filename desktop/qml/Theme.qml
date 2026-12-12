@@ -47,7 +47,10 @@ QtObject {
         const list = Array.isArray(fills) ? fills : [fills]
         for (let i = 0; i < list.length; i++) {
             const f = list[i]
-            if (!f || !f.visible) continue
+            // (Only filled items count: an item without a colour, such as a
+            // row's Item, would make Qt.color() throw and leave the text in
+            // its default black, TASK-0672.)
+            if (!f || !f.visible || f.color === undefined) continue
             const c = Qt.color(f.color)
             if (c.a > 0.5 && (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) > 0.5) return "#000000"
         }

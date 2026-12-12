@@ -3094,7 +3094,6 @@ dependencies = [
  "ksni",
  "libc",
  "ost-vfx",
- "pkg-config",
  "png",
  "qrcode",
  "reqwest",

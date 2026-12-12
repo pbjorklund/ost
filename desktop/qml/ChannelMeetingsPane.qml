@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -260,71 +261,83 @@ Rectangle {
         property date toDate: new Date()
         readonly property bool changed: fromSet && (pane.dateKey !== "custom" || pane.dayStart(fromDate).getTime() !== pane.dayStart(pane.customFrom).getTime() || pane.dayStart(toDate).getTime() !== pane.dayStart(pane.customTo).getTime())
         onAboutToShow: {
+            datePopInside.active = true
             fromSet = pane.dateKey === "custom"
             fromDate = pane.dateKey === "custom" ? pane.customFrom : new Date()
             toDate = pane.dateKey === "custom" ? pane.customTo : new Date()
         }
         background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
-        Column {
-            x: 1; y: 7; width: parent.width - 2
-            Repeater {
-                model: ["today", "yesterday", "week", "month"]
+        // What it shows, made when it first opens (TASK-0492).
+        Loader {
+            id: datePopInside
+            active: false
+            width: datePop.availableWidth; height: datePop.availableHeight
+            sourceComponent: Component {
+                Item {
+                    width: datePop.availableWidth; height: datePop.availableHeight
+                Column {
+                    x: 1; y: 7; width: parent.width - 2
+                    Repeater {
+                        model: ["today", "yesterday", "week", "month"]
+                        Rectangle {
+                            id: preset
+                            required property string modelData
+                            readonly property bool chosen: pane.dateKey === modelData
+                            width: parent.width; height: 32
+                            color: presetHover.hovered || chosen ? theme.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
+                            Text { x: 16; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pane.dateNames[preset.modelData]; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(preset, theme.textStrong) }
+                            FluentIcon { visible: preset.chosen; x: parent.width - 22 - 20; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-20"; size: 20; color: theme.onFill(preset, theme.textStrong) }
+                            HoverHandler { id: presetHover; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: { pane.dateKey = preset.chosen ? "" : preset.modelData; datePop.close() } }
+                            Accessible.role: Accessible.ListItem
+                            Accessible.name: pane.dateNames[modelData]
+                            Accessible.selected: chosen
+                        }
+                    }
+                }
+                Rectangle { x: 1; y: 145; width: parent.width - 2; height: 1; color: theme.divider }
+                Text { x: 16; y: 163; text: qsTr("From"); font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
+                DatePickerField {
+                    x: 16; y: 182; width: 222
+                    filled: true; format: "dddd, MMMM d, yyyy"; iconSize: 16; iconRight: 6
+                    empty: !datePop.fromSet; placeholder: qsTr("Select a date")
+                    date: datePop.fromDate; maxDate: datePop.toDate
+                    onPicked: d => { datePop.fromDate = d; datePop.fromSet = true }
+                }
+                Text { x: 16; y: 226; text: qsTr("To"); font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
+                DatePickerField {
+                    x: 16; y: 245; width: 222
+                    filled: true; format: "dddd, MMMM d, yyyy"; iconSize: 16; iconRight: 6
+                    date: datePop.toDate; minDate: datePop.fromSet ? datePop.fromDate : new Date(1900, 0, 1); maxDate: new Date()
+                    onPicked: d => datePop.toDate = d
+                }
                 Rectangle {
-                    id: preset
-                    required property string modelData
-                    readonly property bool chosen: pane.dateKey === modelData
-                    width: parent.width; height: 32
-                    color: presetHover.hovered || chosen ? theme.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
-                    Text { x: 16; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pane.dateNames[preset.modelData]; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(preset, theme.textStrong) }
-                    FluentIcon { visible: preset.chosen; x: parent.width - 22 - 20; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-20"; size: 20; color: theme.onFill(preset, theme.textStrong) }
-                    HoverHandler { id: presetHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { pane.dateKey = preset.chosen ? "" : preset.modelData; datePop.close() } }
-                    Accessible.role: Accessible.ListItem
-                    Accessible.name: pane.dateNames[modelData]
-                    Accessible.selected: chosen
+                    id: clearButton
+                    x: 76; y: 289; width: 58; height: 32; radius: 4
+                    readonly property bool usable: datePop.fromSet || !!pane.dateKey
+                    color: usable && clearHover2.hovered ? theme.hover : "transparent"
+                    Text { anchors.centerIn: parent; text: qsTr("Clear"); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(clearButton, parent.usable ? theme.brand : theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
+                    HoverHandler { id: clearHover2; cursorShape: parent.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                    TapHandler { enabled: parent.usable; onTapped: { datePop.fromSet = false; datePop.toDate = new Date(); pane.dateKey = ""; datePop.close() } }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Clear the Selected Date Range")
+                }
+                Rectangle {
+                    id: applyButton
+                    x: 142; y: 289; width: 96; height: 32; radius: 4
+                    readonly property bool usable: datePop.changed
+                    color: usable ? (applyHover.hovered ? theme.brandHover : theme.brandFill) : theme.pick("#F0F0F0", "#2E2E2E", "#000000")
+                    Text { anchors.centerIn: parent; text: qsTr("Apply"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(applyButton, parent.usable ? "#FFFFFF" : theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
+                    HoverHandler { id: applyHover; cursorShape: parent.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                    TapHandler {
+                        enabled: parent.usable
+                        onTapped: { pane.customFrom = datePop.fromDate; pane.customTo = datePop.toDate; pane.dateKey = "custom"; pane.customGen++; datePop.close() }
+                    }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Apply the Selected Date Range")
+                }
                 }
             }
-        }
-        Rectangle { x: 1; y: 145; width: parent.width - 2; height: 1; color: theme.divider }
-        Text { x: 16; y: 163; text: qsTr("From"); font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
-        DatePickerField {
-            x: 16; y: 182; width: 222
-            filled: true; format: "dddd, MMMM d, yyyy"; iconSize: 16; iconRight: 6
-            empty: !datePop.fromSet; placeholder: qsTr("Select a date")
-            date: datePop.fromDate; maxDate: datePop.toDate
-            onPicked: d => { datePop.fromDate = d; datePop.fromSet = true }
-        }
-        Text { x: 16; y: 226; text: qsTr("To"); font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
-        DatePickerField {
-            x: 16; y: 245; width: 222
-            filled: true; format: "dddd, MMMM d, yyyy"; iconSize: 16; iconRight: 6
-            date: datePop.toDate; minDate: datePop.fromSet ? datePop.fromDate : new Date(1900, 0, 1); maxDate: new Date()
-            onPicked: d => datePop.toDate = d
-        }
-        Rectangle {
-            id: clearButton
-            x: 76; y: 289; width: 58; height: 32; radius: 4
-            readonly property bool usable: datePop.fromSet || !!pane.dateKey
-            color: usable && clearHover2.hovered ? theme.hover : "transparent"
-            Text { anchors.centerIn: parent; text: qsTr("Clear"); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(clearButton, parent.usable ? theme.brand : theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
-            HoverHandler { id: clearHover2; cursorShape: parent.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
-            TapHandler { enabled: parent.usable; onTapped: { datePop.fromSet = false; datePop.toDate = new Date(); pane.dateKey = ""; datePop.close() } }
-            Accessible.role: Accessible.Button
-            Accessible.name: qsTr("Clear the Selected Date Range")
-        }
-        Rectangle {
-            id: applyButton
-            x: 142; y: 289; width: 96; height: 32; radius: 4
-            readonly property bool usable: datePop.changed
-            color: usable ? (applyHover.hovered ? theme.brandHover : theme.brandFill) : theme.pick("#F0F0F0", "#2E2E2E", "#000000")
-            Text { anchors.centerIn: parent; text: qsTr("Apply"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(applyButton, parent.usable ? "#FFFFFF" : theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
-            HoverHandler { id: applyHover; cursorShape: parent.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
-            TapHandler {
-                enabled: parent.usable
-                onTapped: { pane.customFrom = datePop.fromDate; pane.customTo = datePop.toDate; pane.dateKey = "custom"; pane.customGen++; datePop.close() }
-            }
-            Accessible.role: Accessible.Button
-            Accessible.name: qsTr("Apply the Selected Date Range")
         }
     }
 

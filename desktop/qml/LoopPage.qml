@@ -1,5 +1,4 @@
 import QtQuick
-import QtWebEngine
 import QtWebChannel
 import com.ost.desktop
 
@@ -191,54 +190,20 @@ Item {
         }
     }
 
-    WebEngineView {
-        id: web
+    // The page's view (LoopPageWeb.qml), by its address: Qt WebEngine is
+    // loaded once a web page is first shown (TASK-0492).
+    readonly property var web: webLoader.item
+    Loader {
+        id: webLoader
         anchors.fill: parent
-        settings.javascriptCanOpenWindows: true
-        // No view-wide clipboard settings (with both on, Qt grants every
-        // frame the clipboard without asking): Loop's own pages get it
-        // through onPermissionRequested below.
-        settings.localContentCanAccessRemoteUrls: false
-        settings.localContentCanAccessFileUrls: false
-        webChannel: channel
-        webChannelWorld: WebEngineScript.ApplicationWorld
-        onLoadingChanged: req => {
-            if (!root.hostLoading || req.status !== WebEngineView.LoadSucceededStatus) return
-            root.hostLoading = false
-            web.runJavaScript(root.channelJs + "\n" + appHostBackend.loopBridgeScript(), WebEngineScript.ApplicationWorld)
-            web.runJavaScript(appHostBackend.loopHostScript(), WebEngineScript.MainWorld)
-        }
-        // The host page itself, then only the page's own frames (srcdoc,
-        // https); links open in the browser.
-        onNavigationRequested: req => {
-            const u = req.url.toString()
-            if (req.isMainFrame) {
-                if (root.hostLoading || u === "about:blank") return
-                req.reject()
-                if (u.indexOf("https://") === 0) backend.openExternal(u)
-                return
-            }
-            if (!/^(https:|about:|blob:|data:)/.test(u)) req.reject()
-        }
-        onNewWindowRequested: req => {
-            const u = req.requestedUrl.toString()
-            if (u.indexOf("https://") === 0) backend.openExternal(u)
-        }
-        // The clipboard for Loop's own sites and the host page only
-        // (token_hosts.rs's loop_clipboard_allowed).
-        onPermissionRequested: p => {
-            const ok = p.permissionType === WebEnginePermission.PermissionType.ClipboardReadWrite && backend.loopClipboardAllowed(p.origin.toString())
-            console.info("LOOPHOST", root.kind, "permission", p.permissionType, p.origin.toString().slice(0, 80), ok ? "granted" : "denied")
-            if (ok) p.grant()
-            else p.deny()
-        }
+        Component.onCompleted: setSource("LoopPageWeb.qml", { page: root, channel: channel, webProfile: webAppsProfile, appHost: appHostBackend, backend: backend })
     }
 
     // Loop's formatting toolbar ("commanding surface"), as Teams draws it
     // over the frame (LoopCommandingSurface.qml).
     LoopCommandingSurface {
         id: surface
-        view: web
+        view: webLoader.item as Item
         onExec: (key, seq) => bridge.commanding(JSON.stringify({ op: "exec", key: key, seq: seq }))
         onDismissed: seq => bridge.commanding(JSON.stringify({ op: "dismiss", seq: seq }))
     }
@@ -253,7 +218,6 @@ Item {
     // request, so its answer never reaches a page that's gone.
     property var channelRequest: null
     Component.onCompleted: {
-        web.profile = webAppsProfile.shared()
         const x = new XMLHttpRequest()
         x.onreadystatechange = () => {
             if (x.readyState !== XMLHttpRequest.DONE || root.channelRequest !== x) return

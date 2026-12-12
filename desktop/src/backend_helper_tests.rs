@@ -251,6 +251,14 @@ fn event_json_only_for_events() {
         ..Default::default()
     };
     assert_eq!(event_json(&qna, "start", "x"), r#"{"qna":true}"#);
+    let no_rooms = LiveEvent {
+        breakout_rooms_blocked: true,
+        ..Default::default()
+    };
+    assert_eq!(
+        event_json(&no_rooms, "", ""),
+        r#"{"breakoutRoomsBlocked":true}"#
+    );
 
     let town_hall = LiveEvent {
         town_hall: true,
@@ -258,10 +266,13 @@ fn event_json_only_for_events() {
         staging: true,
         phase: "live".into(),
         attendee_view: "AdvancedHostMode".into(),
+        conversation_start: "2026-12-09T10:00:00Z".into(),
         ..Default::default()
     };
     let v: serde_json::Value = serde_json::from_str(&event_json(&town_hall, "end", "")).unwrap();
     assert_eq!(v["townHall"], true);
+    // The call timer's start, under the key the call window reads.
+    assert_eq!(v["conversationStartTime"], "2026-12-09T10:00:00Z");
     assert_eq!(v["eventPhase"], "active");
     assert_eq!(v["managed"], true);
     assert_eq!(v["preview"], true);
@@ -1414,3 +1425,25 @@ fn a_failed_status_can_be_set_again() {
     // Failed (forgotten): sent again at once.
     assert!(!dropped(None, "DoNotDisturb", 0));
 }
+
+#[test]
+fn a_busy_camera_shows_from_its_fifth_failed_start_in_the_call() {
+    // A generation no other test uses.
+    let g = u64::MAX - 7;
+    for _ in 0..4 {
+        assert!(!note_camera_start(g, true));
+    }
+    assert!(note_camera_start(g, true));
+    // A start that works clears it; another call starts over.
+    assert!(!note_camera_start(g, false));
+    assert!(!note_camera_start(g, true));
+    for _ in 0..4 {
+        note_camera_start(g - 1, true);
+    }
+    assert!(note_camera_start(g - 1, true));
+    assert!(!note_camera_start(g, true));
+}
+
+// backend.rs' network helpers against the engine's test server.
+#[path = "backend_net_tests.rs"]
+mod net_tests;

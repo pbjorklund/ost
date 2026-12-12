@@ -184,7 +184,9 @@ Rectangle {
         channelThread: page.appsSeen ? page.channelId : ""
         onGetMoreApps: page.getMoreApps()
     }
-    // Tags: the team's tags (Teams' Manage channel ▸ Tags).
+    // Tags (Teams' Manage channel ▸ Tags): a private or shared channel's
+    // own tags (tags in private and shared channels are the channel's,
+    // Teams 26304's enableTagsInPrivateChannels / ...SharedChannels).
     signal chatWithPeople(var mris)
     TagsView {
         id: channelTags
@@ -192,7 +194,7 @@ Rectangle {
         z: 1
         anchors { top: header.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
         teamId: page.teamId
-        teamThread: page.tagsSeen && page.team ? (page.team.thread_id || "") : ""
+        teamThread: page.tagsSeen && page.team ? (page.channelType !== 0 ? page.channelId : (page.team.thread_id || "")) : ""
         owner: !!page.team && !!page.team.owner
         myPresence: page.myPresence
         onChatWithGroup: people => page.chatWithPeople(people)

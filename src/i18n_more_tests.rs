@@ -176,6 +176,27 @@ fn rows_without_a_form_or_count_give_nothing() {
     );
 }
 
+/// In English only the rows with OST's plural forms are kept (the rest
+/// read as their English anyway), and a plain row whose text has plural
+/// forms in another context stays, so asking by that text and its own
+/// context still finds nothing there (TASK-0492).
+#[test]
+fn english_keeps_only_the_rows_it_needs() {
+    let ids = r#"[["plain","","ns:a",[]],["forms","","ns:b",[],{"one":"%n thing"}],["forms","menu","ns:e",[]],["other","","ns:f",[]]]"#;
+    let en = Catalogue::new(ids, None, "en-us").unwrap();
+    assert_eq!(en.rows.len(), 2);
+    assert_eq!(en.lookup("plain", "", None), None);
+    assert_eq!(en.lookup("other", "ns:f", None), None);
+    assert_eq!(en.lookup("forms", "", Some(1)).as_deref(), Some("1 thing"));
+    // "forms" in the menu has no forms of its own: still nothing, not the
+    // other context's forms.
+    assert_eq!(en.lookup("forms", "menu", Some(1)), None);
+    // A translated catalogue keeps every row.
+    let de = Catalogue::new(ids, Some(r#"{"strings":{"ns:a":"schlicht"}}"#), "de-de").unwrap();
+    assert_eq!(de.rows.len(), 4);
+    assert_eq!(de.lookup("plain", "", None).as_deref(), Some("schlicht"));
+}
+
 #[test]
 fn the_public_helpers_fall_back_to_english() {
     // The app's own English (nothing installed on this thread's reads that

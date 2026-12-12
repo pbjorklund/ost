@@ -280,16 +280,22 @@ Item {
         /// Where the label wraps (Teams' 332.3 beside a dropdown), else the
         /// row's width.
         property real labelWidth: NaN
+        /// The label's theme colour (Fluent's Checkbox, see below).
+        readonly property string labelTone: !usable ? "disabled" : checked || ctap.pressed ? "text" : ch.hovered ? "textStrong" : "textSecondary"
         /// The gap under the 32 px checkbox; a card's last row drops it.
         readonly property real trailingGap: Math.max(0, rowHeight - 32)
         signal toggled(bool on)
         width: parent ? parent.width : 0
         height: Math.max(rowHeight, labelText.height + (subText.visible ? subText.height : 0) + 12 + trailingGap)
         Box { y: 8; checked: cr.checked; usable: cr.usable; hovered: ch.hovered }
-        Text { id: labelText; x: 28; y: 6; width: isNaN(cr.labelWidth) ? parent.width - 28 : cr.labelWidth; textFormat: Text.PlainText; text: cr.label; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: cr.usable ? theme.text : theme.disabled }
+        // Fluent's Checkbox label (Teams 26304, testpc1 2026-12-11,
+        // TASK-0676): NeutralForeground3 unchecked, Foreground2 under the
+        // pointer, Foreground1 pressed or checked.
+        Text { id: labelText; x: 28; y: 6; width: isNaN(cr.labelWidth) ? parent.width - 28 : cr.labelWidth; textFormat: Text.PlainText; text: cr.label; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+            color: theme[cr.labelTone] }
         Text { id: subText; visible: !!cr.sublabel; x: 28; y: labelText.y + labelText.height; width: parent.width - 28; textFormat: Text.PlainText; text: cr.sublabel; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
         HoverHandler { id: ch; cursorShape: cr.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
-        TapHandler { enabled: cr.usable; onTapped: cr.toggled(!cr.checked) }
+        TapHandler { id: ctap; enabled: cr.usable; onTapped: cr.toggled(!cr.checked) }
         // Keyboard: Tab reaches it, Space toggles; Fluent's 2 px focus
         // outline around the box and its label.
         activeFocusOnTab: usable
@@ -329,11 +335,13 @@ Item {
         Dot { y: 8; checked: rr.checked; hovered: rh.hovered; opacity: rr.usable ? 1 : 0.4 }
         Column {
             x: 28; y: 6; width: parent.width - 28
-            Text { id: rrLabel; width: parent.width; textFormat: Text.PlainText; text: rr.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: !rr.usable ? theme.disabled : rr.checked || rh.hovered ? theme.text : theme.textSecondary }
+            Text { id: rrLabel; width: parent.width; textFormat: Text.PlainText; text: rr.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme[!rr.usable ? "disabled" : rr.checked || rtap.pressed ? "text" : rh.hovered ? "textStrong" : "textSecondary"] }
             Text { visible: !!rr.sublabel; width: parent.width; textFormat: Text.PlainText; text: rr.sublabel; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: rr.usable ? theme.textSecondary : theme.disabled }
         }
         HoverHandler { id: rh; enabled: rr.usable; cursorShape: Qt.PointingHandCursor }
-        TapHandler { enabled: rr.usable; onTapped: rr.picked() }
+        // (Fluent's Radio label: Foreground3, Foreground2 under the pointer,
+        // Foreground1 pressed or checked.)
+        TapHandler { id: rtap; enabled: rr.usable; onTapped: rr.picked() }
         // Keyboard: Tab reaches it, Space picks; Fluent's 2 px focus outline
         // around the radio and its label.
         activeFocusOnTab: usable

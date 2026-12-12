@@ -19,6 +19,10 @@ pub mod qobject {
         #[qproperty(QString, store_json)]
         /// A channel's tabs: {channel, tabs: [{id, name, app, url}], error}.
         #[qproperty(QString, channel_tabs_json)]
+        /// The call window's meeting conversation's tabs, as
+        /// channel_tabs_json (its own: loading them never replaces the
+        /// main window's).
+        #[qproperty(QString, meeting_tabs_json)]
         /// The last tab change's outcome: {op, tab, ok} (its dialog shows
         /// Teams' failure text, or closes).
         #[qproperty(QString, channel_tab_result)]
@@ -275,6 +279,9 @@ pub mod qobject {
         /// channel_tabs_json, keyed by the chat.
         #[qinvokable]
         fn chat_tabs_load(self: Pin<&mut AppHostBackend>, chat_id: &QString);
+        /// The same for the call window into meeting_tabs_json.
+        #[qinvokable]
+        fn meeting_tabs_load(self: Pin<&mut AppHostBackend>, chat_id: &QString);
         /// Teams' Add a tab picker for a conversation into agent_store_json
         /// (with `mode: "tab"`): `kind` "chat", "meeting" or "channel";
         /// `team_thread` is a channel's team (its General thread).
@@ -405,6 +412,14 @@ domain::domain_slot!(APP_HOST, qobject::AppHostBackend);
 pub struct AppHostRust {
     store_json: QString,
     channel_tabs_json: QString,
+    meeting_tabs_json: QString,
+    /// The conversation whose tabs the call window loads
+    /// (meeting_tabs_load): a tab added there reloads into its answer.
+    meeting_conversation: String,
+    /// Each picker kind's latest store search ("agent" for Add agents, else
+    /// a tab picker's kind): an answer to an older one of that kind is
+    /// dropped (each picker searches its own kind).
+    tab_search_latest: std::collections::HashMap<String, String>,
     channel_tab_result: QString,
     page_link_json: QString,
     app_about_json: QString,
@@ -1511,6 +1526,12 @@ impl qobject::AppHostBackend {
     ) {
         let conv = conversation_id.to_string();
         let q = query.to_string();
+        // (The agents picker's searches are its own: the call's Apps pane
+        // searching in between doesn't drop its answer.)
+        self.as_mut()
+            .rust_mut()
+            .tab_search_latest
+            .insert("agent".to_string(), q.clone());
         self.as_mut().set_agent_search_json(QString::from(
             json!({ "query": q, "loading": true }).to_string().as_str(),
         ));
@@ -1534,11 +1555,8 @@ impl qobject::AppHostBackend {
             }
             .await;
             let _ = qt.queue(move |mut this| {
-                // Only the newest query's answer shows.
-                let current: serde_json::Value =
-                    serde_json::from_str(&this.rust().agent_search_json.to_string())
-                        .unwrap_or_default();
-                if current.get("query").and_then(|x| x.as_str()) != Some(q.as_str()) {
+                // Only the agents picker's newest query's answer shows.
+                if this.rust().tab_search_latest.get("agent") != Some(&q) {
                     return;
                 }
                 let v = match result {
@@ -1783,6 +1801,7 @@ impl qobject::AppHostBackend {
             config_url: String::new(),
             creator: String::new(),
             lie: false,
+            meeting_side_panel: false,
         };
         let tenant = teams_cli::config::Config::load()
             .ok()
@@ -1894,7 +1913,21 @@ impl qobject::AppHostBackend {
             return;
         }
         if team.is_empty() {
-            self.as_mut().chat_tabs_load(&QString::from(conversation));
+            // The call window's meeting: its own answer. The main window's
+            // only when it shows that conversation (or it isn't the
+            // meeting's): a tab added from the call doesn't replace the
+            // main window's tabs of another conversation.
+            let meeting = self.rust().meeting_conversation == conversation;
+            if meeting {
+                self.as_mut()
+                    .meeting_tabs_load(&QString::from(conversation));
+            }
+            let shown: serde_json::Value =
+                serde_json::from_str(&self.rust().channel_tabs_json.to_string())
+                    .unwrap_or_default();
+            if !meeting || shown.get("channel").and_then(|c| c.as_str()) == Some(conversation) {
+                self.as_mut().chat_tabs_load(&QString::from(conversation));
+            }
         } else {
             let name = QString::from(self.rust().channel_tabs_name.as_str());
             self.as_mut().channel_tabs_load(
@@ -1906,7 +1939,25 @@ impl qobject::AppHostBackend {
     }
 
     pub fn chat_tabs_load(self: Pin<&mut Self>, chat_id: &QString) {
+        self.tabs_load_into(chat_id, false);
+    }
+
+    pub fn meeting_tabs_load(mut self: Pin<&mut Self>, chat_id: &QString) {
+        self.as_mut().rust_mut().meeting_conversation = chat_id.to_string();
+        self.tabs_load_into(chat_id, true);
+    }
+
+    fn tabs_load_into(mut self: Pin<&mut Self>, chat_id: &QString, meeting: bool) {
         let chat = chat_id.to_string();
+        // (The call window's answer changes with each load, the same tabs
+        // again too: it shows them only once their answer comes.)
+        if meeting && !chat.ends_with("@thread.tacv2") {
+            self.as_mut().set_meeting_tabs_json(QString::from(
+                json!({ "channel": chat, "kind": "chat", "loading": true })
+                    .to_string()
+                    .as_str(),
+            ));
+        }
         // A channel's tabs come from channel_tabs_load (with their moves and
         // conversations); a chat load racing it while the conversation
         // isn't yet known to be a channel must not replace them.
@@ -1921,7 +1972,11 @@ impl qobject::AppHostBackend {
                     Ok(tabs) => json!({ "channel": chat, "kind": "chat", "tabs": allowed_tabs(tabs) }).to_string(),
                     Err(e) => json!({ "channel": chat, "kind": "chat", "tabs": [], "error": short_error(&e) }).to_string(),
                 };
-                this.as_mut().set_channel_tabs_json(QString::from(text.as_str()));
+                if meeting {
+                    this.as_mut().set_meeting_tabs_json(QString::from(text.as_str()));
+                } else {
+                    this.as_mut().set_channel_tabs_json(QString::from(text.as_str()));
+                }
             });
         });
     }
@@ -1938,12 +1993,15 @@ impl qobject::AppHostBackend {
             kind.to_string(),
         );
         self.as_mut().set_agent_store_json(QString::from(
-            json!({ "conversation": conv, "mode": "tab", "loading": true })
+            json!({ "conversation": conv, "mode": "tab", "kind": kind_s, "loading": true })
                 .to_string()
                 .as_str(),
         ));
         let qt = self.qt_thread();
         let conv2 = conv.clone();
+        // (Its kind is in the answer: the call's Apps pane and the main
+        // window's Add a tab ask for different kinds of the same chat.)
+        let kind_r = kind_s.clone();
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
@@ -1953,10 +2011,10 @@ impl qobject::AppHostBackend {
             .await;
             let _ = qt.queue(move |mut this| {
                 let v = match result {
-                    Ok(ic) => json!({ "conversation": conv, "mode": "tab", "installed": ic.installed, "collections": ic.collections }),
+                    Ok(ic) => json!({ "conversation": conv, "mode": "tab", "kind": kind_r, "installed": ic.installed, "collections": ic.collections }),
                     Err(e) => {
                         tracing::warn!("tab store: {}", short_error(&e));
-                        json!({ "conversation": conv, "mode": "tab", "error": short_error(&e) })
+                        json!({ "conversation": conv, "mode": "tab", "kind": kind_r, "error": short_error(&e) })
                     }
                 };
                 this.as_mut().set_agent_store_json(QString::from(v.to_string().as_str()));
@@ -1971,8 +2029,12 @@ impl qobject::AppHostBackend {
         query: &QString,
     ) {
         let (kind_s, q) = (kind.to_string(), query.to_string());
+        self.as_mut()
+            .rust_mut()
+            .tab_search_latest
+            .insert(kind_s.clone(), q.clone());
         self.as_mut().set_agent_search_json(QString::from(
-            json!({ "query": q, "mode": "tab", "loading": true })
+            json!({ "query": q, "mode": "tab", "kind": kind_s, "loading": true })
                 .to_string()
                 .as_str(),
         ));
@@ -1980,6 +2042,7 @@ impl qobject::AppHostBackend {
             return;
         }
         let qt = self.qt_thread();
+        let kind_r = kind_s.clone();
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
@@ -1987,13 +2050,14 @@ impl qobject::AppHostBackend {
             }
             .await;
             let _ = qt.queue(move |mut this| {
-                let current: serde_json::Value = serde_json::from_str(&this.rust().agent_search_json.to_string()).unwrap_or_default();
-                if current.get("query").and_then(|x| x.as_str()) != Some(q.as_str()) {
+                // (Only this kind's latest search: the other picker's searches
+                // don't cancel it.)
+                if this.rust().tab_search_latest.get(&kind_r) != Some(&q) {
                     return;
                 }
                 let v = match result {
-                    Ok(r) => json!({ "query": q, "mode": "tab", "results": r }),
-                    Err(e) => json!({ "query": q, "mode": "tab", "results": [], "error": short_error(&e) }),
+                    Ok(r) => json!({ "query": q, "mode": "tab", "kind": kind_r, "results": r }),
+                    Err(e) => json!({ "query": q, "mode": "tab", "kind": kind_r, "results": [], "error": short_error(&e) }),
                 };
                 this.as_mut().set_agent_search_json(QString::from(v.to_string().as_str()));
             });
@@ -2455,6 +2519,8 @@ impl qobject::AppHostBackend {
             "channel" => api::store_content::IcKind::TabChannel,
             "meeting" => api::store_content::IcKind::TabMeeting,
             "channelMeeting" => api::store_content::IcKind::TabChannelMeeting,
+            "meetingPanel" => api::store_content::IcKind::TabMeetingPanel,
+            "channelMeetingPanel" => api::store_content::IcKind::TabChannelMeetingPanel,
             _ => api::store_content::IcKind::TabChat,
         }
     }

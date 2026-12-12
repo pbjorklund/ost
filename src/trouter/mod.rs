@@ -51,7 +51,7 @@ static CURRENT_ENDPOINT: std::sync::Mutex<Option<(String, String)>> = std::sync:
 
 /// The connected Trouter endpoint, if any: (`surl`, `epid`).
 pub fn current_endpoint() -> Option<(String, String)> {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if let Some(e) = test_endpoint::get() {
         return Some(e);
     }
@@ -63,8 +63,9 @@ pub fn current_endpoint() -> Option<(String, String)> {
 
 /// Tests: a Trouter endpoint for this thread only, in place of a connected
 /// socket's (call signalling builds its callback URLs from it).
-#[cfg(test)]
-pub(crate) mod test_endpoint {
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub mod test_endpoint {
     use std::cell::RefCell;
 
     thread_local! {

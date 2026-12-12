@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -59,7 +60,7 @@ Popup {
         slot = Math.max(0, i)
     }
     readonly property var chosen: slots.length ? new Date(slots[Math.min(slot, slots.length - 1)].at) : nextHalfHour()
-    onAboutToShow: choose(due && due.getTime() > Date.now() ? due : nextHalfHour())
+    onAboutToShow: { inside.active = true; choose(due && due.getTime() > Date.now() ? due : nextHalfHour()) }
     function addForTest() { add() }
     function add() {
         let when = chosen
@@ -67,62 +68,72 @@ Popup {
         root.added(when)
         root.close()
     }
-
-    Text {
-        x: 25; y: 25; height: 28; verticalAlignment: Text.AlignVCenter
-        text: qsTr("Create a custom reminder")
-        font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text
-        Accessible.role: Accessible.Heading
-    }
-    Text {
-        x: 25; y: 61; height: 20; verticalAlignment: Text.AlignVCenter
-        text: qsTr("Set your custom date and time")
-        font.family: theme.font; font.pixelSize: theme.base; color: theme.text
-    }
-    DatePickerField {
-        x: 25; y: 105; width: 271; height: 32
-        format: "ddd MMM d yyyy"
-        monthPicker: false
-        date: root.day
-        minDate: new Date()
-        maxDate: { const d = new Date(); d.setMonth(d.getMonth() + root.maxMonths); return d }
-        onPicked: d => {
-            const t = root.chosen
-            const when = new Date(d.getFullYear(), d.getMonth(), d.getDate(), t.getHours(), t.getMinutes())
-            root.choose(when.getTime() <= Date.now() ? root.nextHalfHour() : when)
-        }
-        Accessible.name: qsTr("Set your custom due date")
-    }
-    OutlineDropdown {
-        x: 304; y: 105; width: 271; height: 32
-        options: root.slots
-        current: Math.min(root.slot, root.slots.length - 1)
-        accessibleName: qsTr("Set your custom due time")
-        onPicked: i => root.slot = i
-    }
-    Row {
-        x: 600 - 25 - width; y: 145; spacing: 8
-        Rectangle {
-            id: hcFill1
-            width: 96; height: 32; radius: 4
-            color: cancelHover.hovered ? theme.menuHover : theme.surface; border.color: theme.stroke
-            Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill1, theme.text) }
-            HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.close() }
-            Accessible.role: Accessible.Button
-            Accessible.name: qsTr("Cancel")
-            Accessible.onPressAction: root.close()
-        }
-        Rectangle {
-            id: hcFill2
-            width: 96; height: 32; radius: 4
-            color: addHover.hovered ? theme.brandHover : theme.checkedFill
-            Text { anchors.centerIn: parent; text: qsTr("Add"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, "white") }
-            HoverHandler { id: addHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.add() }
-            Accessible.role: Accessible.Button
-            Accessible.name: qsTr("Add")
-            Accessible.onPressAction: root.add()
+    // What the dialog shows, made when it first opens (TASK-0492).
+    Loader {
+        id: inside
+        active: false
+        width: root.availableWidth; height: root.availableHeight
+        sourceComponent: Component {
+            Item {
+                width: root.availableWidth; height: root.availableHeight
+                Text {
+                    x: 25; y: 25; height: 28; verticalAlignment: Text.AlignVCenter
+                    text: qsTr("Create a custom reminder")
+                    font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text
+                    Accessible.role: Accessible.Heading
+                }
+                Text {
+                    x: 25; y: 61; height: 20; verticalAlignment: Text.AlignVCenter
+                    text: qsTr("Set your custom date and time")
+                    font.family: theme.font; font.pixelSize: theme.base; color: theme.text
+                }
+                DatePickerField {
+                    x: 25; y: 105; width: 271; height: 32
+                    format: "ddd MMM d yyyy"
+                    monthPicker: false
+                    date: root.day
+                    minDate: new Date()
+                    maxDate: { const d = new Date(); d.setMonth(d.getMonth() + root.maxMonths); return d }
+                    onPicked: d => {
+                        const t = root.chosen
+                        const when = new Date(d.getFullYear(), d.getMonth(), d.getDate(), t.getHours(), t.getMinutes())
+                        root.choose(when.getTime() <= Date.now() ? root.nextHalfHour() : when)
+                    }
+                    Accessible.name: qsTr("Set your custom due date")
+                }
+                OutlineDropdown {
+                    x: 304; y: 105; width: 271; height: 32
+                    options: root.slots
+                    current: Math.min(root.slot, root.slots.length - 1)
+                    accessibleName: qsTr("Set your custom due time")
+                    onPicked: i => root.slot = i
+                }
+                Row {
+                    x: 600 - 25 - width; y: 145; spacing: 8
+                    Rectangle {
+                        id: hcFill1
+                        width: 96; height: 32; radius: 4
+                        color: cancelHover.hovered ? theme.menuHover : theme.surface; border.color: theme.stroke
+                        Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill1, theme.text) }
+                        HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: root.close() }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("Cancel")
+                        Accessible.onPressAction: root.close()
+                    }
+                    Rectangle {
+                        id: hcFill2
+                        width: 96; height: 32; radius: 4
+                        color: addHover.hovered ? theme.brandHover : theme.checkedFill
+                        Text { anchors.centerIn: parent; text: qsTr("Add"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, "white") }
+                        HoverHandler { id: addHover; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: root.add() }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("Add")
+                        Accessible.onPressAction: root.add()
+                    }
+                }
+            }
         }
     }
 }

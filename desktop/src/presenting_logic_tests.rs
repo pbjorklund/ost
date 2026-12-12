@@ -166,6 +166,14 @@ fn presenting_shows_and_stops() {
     assert_eq!(v["control"]["state"], "controlled");
     assert_eq!(v["control"]["deniedBySharer"], false);
     assert!(v["control"].get("peerSource").is_none(), "not shown");
+    // The share's source, however it started (none: Content from camera).
+    assert_eq!(v["source"], "");
+    let screen = Presenting {
+        kind: Some(teams_cli::calling::screencast::Source::Screen),
+        ..Default::default()
+    };
+    let v: serde_json::Value = serde_json::from_str(&presenting_json(&screen)).unwrap();
+    assert_eq!(v["source"], "screen");
     for (m, name) in [
         (Mode::ContentOnly, "ContentOnly"),
         (Mode::Weatherperson, "Weatherperson"),

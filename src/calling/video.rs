@@ -893,3 +893,7 @@ mod tests {
         assert_eq!(sei[41], 0x02);
     }
 }
+
+#[cfg(test)]
+#[path = "video_config_tests.rs"]
+mod config_tests;

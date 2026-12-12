@@ -22,7 +22,12 @@
 # (cat them together). Fails, writing nothing, if any source package can't
 # be fetched or checked: the release must not go out without it.
 #
-# It also holds the source of the AppImage runtime (the start of the
+# It also holds the source of the libraries from an upstream release
+# (BUNDLED-LIBRARIES.md's "From upstream releases", such as FFmpeg): the
+# source release, checked against its listed SHA-256, and the script that
+# built (or fetched) it, in upstream/<name>-<version>/.
+#
+# And the source of the AppImage runtime (the start of the
 # AppImage file, build-appimage.sh's RUNTIME_URL), which statically links
 # libfuse (LGPL-2.1) and squashfuse: AppImage's type2-runtime at the commit
 # its release was built from, and the libfuse and squashfuse releases that
@@ -34,6 +39,7 @@
 # them, everything comes from the snapshots).
 set -eu
 LIST=$(readlink -f "$1")
+SRC_DIR=$(cd "$(dirname "$0")/../.." && pwd)
 V=$2
 mkdir -p "$3"
 OUT=$(cd "$3" && pwd)
@@ -169,6 +175,33 @@ f5fec23be76e50e2445ed2d018bac49b367490fc483c62c4637e99ec705d27ba type2-runtime-$
 db0238c5981dabbd80ee09ae15387f390091668ca060a7bc38047912491443d3 squashfuse-0.5.2.tar.gz https://github.com/vasi/squashfuse/archive/0.5.2.tar.gz
 EOF
 
+# Libraries from an upstream release (BUNDLED-LIBRARIES.md's "From
+# upstream releases": FFmpeg, built by build-ffmpeg.sh): the source
+# release, checked against the SHA-256 listed there, and the script its
+# "Built by" names (which built it, or fetched the project's binaries), in
+# upstream/<name>-<version>/. The script must pin that same SHA-256: this
+# checkout is the release's.
+awk -F' [|] ' '/^## / { on = ($0 ~ /^## From upstream releases/) } on && NF >= 7 && $1 ~ /^[|] [A-Z]/ && $1 != "| Component" { sub(/^[|] /, "", $1); print $1 "|" $2 "|" $4 "|" $5 "|" $6 }' "$LIST" > "$S/.uprows"
+while IFS='|' read -r name ver url sum by; do
+  lc=$(echo "$name" | tr '[:upper:]' '[:lower:]')
+  ud="$S/upstream/$lc-$ver"
+  script=$(echo "$by" | grep -o 'desktop/packaging/[a-z0-9-]*\.sh' | head -n 1)
+  mkdir -p "$ud"
+  if [ -z "$script" ] || ! grep -qF "$sum" "$SRC_DIR/$script"; then
+    echo "error: $name $ver: \"$by\" names no script here that pins $sum (this checkout isn't the release's)" >&2
+    echo "$name" >> "$S/.upfailed"
+  elif curl -fsSL --retry 3 -o "$ud/${url##*/}" "$url" && printf '%s  %s\n' "$sum" "$ud/${url##*/}" | sha256sum -c --quiet -; then
+    cp "$SRC_DIR/$script" "$ud/"
+    echo "$name $ver: ${url##*/}, ${script##*/}"
+    echo "$name|$ver|$url|${url##*/} ${script##*/}" >> "$S/.upstream"
+  else
+    echo "error: no checked $name $ver source ($url)" >&2
+    echo "$name" >> "$S/.upfailed"
+  fi
+done < "$S/.uprows"
+rm -f "$S/.uprows"
+if [ -f "$S/.upfailed" ]; then failed="$failed $(tr '\n' ' ' < "$S/.upfailed")"; rm -f "$S/.upfailed"; fi
+
 if [ -n "$failed" ]; then
   echo "::error::no source for:$failed (the release must not go out without it)" >&2
   exit 1
@@ -201,6 +234,27 @@ cp "$LIST" "$S/BUNDLED-LIBRARIES.md"
   sort "$S/.fetched" | while IFS='|' read -r src ver via files; do
     echo "| $src | $ver | $via | $(echo "$files" | sed 's/ $//; s/ /, /g') |"
   done
+  if [ -s "$S/.upstream" ]; then
+    echo
+    echo "## From upstream releases"
+    echo
+    echo "upstream/<name>-<version>/ holds the source of each library the"
+    echo "AppImage bundles from an upstream release rather than from Ubuntu:"
+    echo "the source release as its project publishes it (checked against the"
+    echo "SHA-256 BUNDLED-LIBRARIES.md lists) and the script that built it here"
+    echo "(its configure line is also in the AppImage's"
+    echo "usr/share/doc/<name>/BUILD-INFO), or that fetched the project's own"
+    echo "binaries. Run a build script with an install folder to build the same"
+    echo "libraries:"
+    echo
+    echo "    sh build-ffmpeg.sh <install folder>"
+    echo
+    echo "| Component | Version | Source | Files |"
+    echo "|---|---|---|---|"
+    sort "$S/.upstream" | while IFS='|' read -r name ver url files; do
+      echo "| $name | $ver | $url | $(echo "$files" | sed 's/ /, /g') |"
+    done
+  fi
   echo
   echo "## The AppImage runtime"
   echo
@@ -223,7 +277,7 @@ cp "$LIST" "$S/BUNDLED-LIBRARIES.md"
   echo "SHA-256 (libfuse's and squashfuse's are the ones the runtime's own"
   echo "scripts check)."
 } > "$S/README.md"
-rm -f "$S/.fetched"
+rm -f "$S/.fetched" "$S/.upstream"
 
 # One reproducible tar: the files are already compressed.
 tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@${SOURCE_DATE_EPOCH:-0}" \

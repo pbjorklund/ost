@@ -1279,7 +1279,7 @@ p, li { white-space: pre-wrap; }
 }
 
 /// Someone's presence as the presence service reports it.
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, Default, serde::Serialize)]
 pub struct UserPresence {
     pub mri: String,
     /// Available, Busy, DoNotDisturb, BeRightBack, Away, Offline, …
@@ -1766,3 +1766,7 @@ mod kind_tests {
         assert_eq!(statuses()[4].1, "Appear away");
     }
 }
+
+#[cfg(test)]
+#[path = "presence_note_tests.rs"]
+mod note_tests;

@@ -24,9 +24,14 @@ fn a_second_call_waits_only_in_a_call() {
         "nothing to wait behind: it rings as usual"
     );
     assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&toast_json("OST Test 3", "8:orgid:x", true))
-            .unwrap(),
-        json!({"name": "OST Test 3", "id": "8:orgid:x", "video": true})
+        serde_json::from_str::<serde_json::Value>(&toast_json(
+            "OST Test 3",
+            "8:orgid:x",
+            true,
+            "{\"title\":\"OST Test 3\"}"
+        ))
+        .unwrap(),
+        json!({"name": "OST Test 3", "id": "8:orgid:x", "video": true, "toast": {"title": "OST Test 3"}})
     );
     assert_eq!(waiting_key(&invite("w1")).0.as_deref(), Some("w1"));
 }
@@ -52,6 +57,21 @@ fn a_consult_keeps_the_window_on_the_call() {
         ..Default::default()
     };
     assert_eq!(switch_blocked(&on), Some("a consult call"));
+}
+
+/// A merge still out, or the call shown being transferred, keeps an
+/// accepted waiting call ringing and a held call held (their outcomes are
+/// the call shown's).
+#[test]
+fn a_merge_or_transfer_still_out_keeps_the_window_on_the_call() {
+    let mut slot = CallSlot::default();
+    assert_eq!(accept_blocked(&slot, false), None);
+    assert_eq!(accept_blocked(&slot, true), Some("a transfer"));
+    begin_merge(&mut slot, "8:orgid:aaa".into(), None, "B, A".into(), None);
+    assert_eq!(accept_blocked(&slot, false), Some("a merge"));
+    let (tx, _rx) = tokio::sync::oneshot::channel();
+    slot.cancel_consult = Some(tx);
+    assert_eq!(accept_blocked(&slot, false), Some("a consult call"));
 }
 
 /// Accepting: the service's hold goes out first only for a 1:1 call that
@@ -235,6 +255,33 @@ fn a_held_answered_calls_untagged_events_are_told_by_its_other_side() {
         ..Default::default()
     };
     assert!(!owns(&no_oid, &theirs, None, false));
+}
+
+/// Two calls with the same person (their Teams on two devices): a held
+/// answered call with its own callback tag (TASK-0661) owns only its
+/// tagged events, not the other call's; untagged ones (a non-forked
+/// answer's) are still told by its other side.
+#[test]
+fn a_tagged_held_answered_call_owns_only_its_own_events() {
+    let held = Owner {
+        tag: Some("aaaaaaaaaaaa".into()),
+        call_id: Some("held-call".into()),
+        answered_peer: Some("8:orgid:AAA".into()),
+        ..Default::default()
+    };
+    let theirs = json!({
+        "callAgentPath": "conversation/conversationEnd",
+        "body": {"code": 0, "callControllerTransactionEnd": {"sender": {"id": "8:orgid:aaa"}}}
+    });
+    assert!(owns(&held, &theirs, Some("aaaaaaaaaaaa"), false));
+    assert!(
+        !owns(&held, &theirs, Some("bbbbbbbbbbbb"), false),
+        "the other call with the same person"
+    );
+    assert!(
+        owns(&held, &theirs, None, false),
+        "untagged: by its other side"
+    );
 }
 
 /// A held call's content sharing waits for the way back.

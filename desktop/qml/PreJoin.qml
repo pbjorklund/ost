@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic as QC
@@ -10,6 +11,23 @@ import com.ost.desktop
 // Join now. Choices OST can't offer yet are shown disabled.
 Window {
     id: win
+    // The theme and the backends Main.qml and Rust register, typed for this
+    // window's newer code (qmllint sees them through these).
+    readonly property Theme th: theme
+    readonly property var calls: callBackend
+    readonly property var settings: settingsBackend
+    readonly property var core: backend
+
+    // Qt WebEngine loaded ahead of this file's first web page, as soon as
+    // the intent is known (TASK-0492): loading VideoFilterWeb.qml by its address
+    // in the background imports QtWebEngine, which the open then finds
+    // loaded. Nothing is made: no profile, no web processes.
+    property var webWarm: null
+    function warmWeb() { if (!win.webWarm) win.webWarm = ["WebProfile.qml", "VideoFilterWeb.qml"].map(f => Qt.createComponent(f, Component.Asynchronous)) }
+    // (When the window shows: video filters can only be chosen here, and
+    // PowerPoint Live and the filters' pages open from here; the window
+    // takes longer to show than the load.)
+    Connections { target: win; function onVisibleChanged() { if (win.visible) win.warmWeb() } }
     // Teams' "Always use dark theme for calls and meetings" (Settings ▸
     // Appearance): this window's own theme, dark then even in Light.
     Theme {
@@ -57,14 +75,15 @@ Window {
         connecting = false
         // (The last meeting's details go: the preheat brings this one's.)
         meetingType = ""; alertType = ""; presentCount = 0
+        joinChecks = ({}); consentGiven = false; captchaAnswered = false; captchaRequired = false; attendeeAfterChecks = false; consentRefused = false
+        // (Another meeting's check dialogs don't stay open over this one.)
+        consentDialog.close(); captchaDialog.close()
+        waitingForChecks = false; checksWait.stop()
         prejoinPeople = { present: 0, organizers: 0, lobby: 0, people: [] }
-        // (theme, callBackend and the other context objects Main.qml and Rust
-        // register are invisible to qmllint.)
-        // qmllint disable unqualified
-        micOn = settingsBackend.setting("prejoinMicState") !== "false"
+        micOn = win.settings.setting("prejoinMicState") !== "false"
         // (Not while it's covered by the companion choice: no camera
         // running behind it.)
-        cameraOn = !companion && settingsBackend.setting("prejoinVideoState") === "true"
+        cameraOn = !companion && win.settings.setting("prejoinVideoState") === "true"
     }
     /// Join now was pressed (Teams' Connecting state, preset aN): the
     /// title reads "Connecting" with its animated dots, everything but
@@ -78,7 +97,7 @@ Window {
     // preheat's longest wait (15 s) and a margin.
     Timer {
         interval: 25000
-        running: win.connecting && !win.lobby && callBackend.callState === ""
+        running: win.connecting && !win.lobby && win.calls.callState === ""
         onTriggered: win.connecting = false
     }
     /// Teams' auto-mute (shouldParticipantBeMuted): the meeting already
@@ -93,8 +112,7 @@ Window {
     Timer {
         interval: 2000; repeat: true; triggeredOnStart: true
         running: win.visible
-        onTriggered: win.online = callBackend.networkOnline()
-        // qmllint enable unqualified
+        onTriggered: win.online = win.calls.networkOnline()
     }
     /// Teams' audio choices: "computer", "room" or "none" (Don't use audio).
     property string audio: "computer"
@@ -206,11 +224,7 @@ Window {
     function takeDetails() {
         if (!win.visible) return
         // (Cleared for a new meeting: nothing of the last one stays.)
-        // (theme, callBackend and the other context objects Main.qml and Rust
-        // register are invisible to qmllint.)
-        // qmllint disable unqualified
-        if (!callBackend.prejoinInfoJson) {
-        // qmllint enable unqualified
+        if (!win.calls.prejoinInfoJson) {
             win.meetingType = ""; win.alertType = ""
             win.prejoinPeople = { present: 0, organizers: 0, lobby: 0, people: [] }
             return
@@ -219,6 +233,14 @@ Window {
         if (win.titleFromDetails && i.title) win.subject = i.title
         if (!win.timesKnown) win.setTimes(i.start, i.end)
         win.meetingType = i.meetingType || ""
+        // (Join now was waiting for these: it goes on.)
+        Qt.callLater(win.checksKnown)
+        // (A refusal that asked for the consent keeps asking for it.)
+        win.joinChecks = Object.assign({}, i.checks || {}, win.consentRefused ? { consent: true } : {})
+        // The consent dialog open while its text was on its way: it shows
+        // the text now.
+        if (consentDialog.visible && consentDialog.status !== "")
+            consentDialog.show(win.joinChecks.consentTitle || "", win.joinChecks.consentContent || "", false)
         win.alertType = i.alert || ""
         win.prejoinPeople = { present: i.present || 0, organizers: i.organizers || 0, lobby: i.lobby || 0, people: i.people || [] }
         // Teams mutes you once when the meeting already has its threshold
@@ -412,11 +434,7 @@ Window {
         startTime = start ? new Date(start) : new Date()
         endTime = end ? new Date(end) : new Date()
         timesKnown = !!start && !!end
-        // (theme, callBackend and the other context objects Main.qml and Rust
-        // register are invisible to qmllint.)
-        // qmllint disable unqualified
-        companion = callBackend.inMeetingElsewhere(url)
-        // qmllint enable unqualified
+        companion = win.calls.inMeetingElsewhere(url)
         applyCachedState(); audio = "computer"
         effectsOpen = false; effectsPaneOpen = false
         retryReason = ""
@@ -470,24 +488,107 @@ Window {
 
     Shortcut { sequence: "Escape"; onActivated: win.cancel() }
     /// Join now.
+    /// What the meeting asks before it lets us in (TASK-0625: the preheat's
+    /// {captcha, consent, consentTitle, consentContent, otpIdentity}), and
+    /// what's answered so far for this pre-join.
+    property var joinChecks: ({})
+    property bool consentGiven: false
+    /// Teams' dialog manager: Join now stops while the pre-meeting consent
+    /// (first) or a CAPTCHA is required, and goes on once both are
+    /// answered (calling-app vH). A CAPTCHA asked again after a failed
+    /// one (isCaptchaEnabledOnRetry) counts too.
+    property bool captchaRequired: false
+    /// The meeting refused a join for want of the consent (consentRequired).
+    property bool consentRefused: false
+    /// The join the checks stopped was Preview as Attendee (else Join now).
+    property bool attendeeAfterChecks: false
+    /// The checks answered: on with the join they stopped.
+    /// Join now (or the preview) pressed before the preheat said what the
+    /// meeting asks: Connecting until it does (or a few seconds pass),
+    /// then on through the checks. True while waiting.
+    property bool waitingForChecks: false
+    function awaitChecks(attendee) {
+        // (Not in another call: Join now leaves that case as it was.)
+        if (win.waitingForChecks || win.meetNow || !win.joinUrl || win.calls.prejoinInfoJson || checksWait.expired
+                || win.calls.callState !== "") return false
+        win.waitingForChecks = true
+        win.attendeeAfterChecks = attendee
+        win.connecting = true
+        checksWait.expired = false
+        checksWait.restart()
+        return true
+    }
+    function checksKnown() {
+        if (!win.waitingForChecks) return
+        win.waitingForChecks = false
+        checksWait.stop()
+        win.connecting = false
+        win.continueAfterChecks()
+        checksWait.expired = false
+    }
+    Timer {
+        id: checksWait
+        interval: 8000
+        // (Waited long enough: the join goes on without the details.)
+        property bool expired: false
+        onTriggered: { checksWait.expired = true; win.checksKnown() }
+    }
+    function continueAfterChecks() {
+        if (win.attendeeAfterChecks) win.previewAsAttendee()
+        else win.joinNow()
+    }
+    function checksPending() {
+        if (win.joinChecks.consent && !win.consentGiven) {
+            consentDialog.show(win.joinChecks.consentTitle || "", win.joinChecks.consentContent || "", !win.calls.prejoinInfoJson)
+            return true
+        }
+        if ((win.joinChecks.captcha || win.captchaRequired) && !win.captchaAnswered) {
+            captchaDialog.show("Visual")
+            return true
+        }
+        return false
+    }
+    property bool captchaAnswered: false
+    /// The join was refused for the meeting's checks: the pre-join again,
+    /// asking for them (Teams' isCaptchaEnabledOnRetry; the consent).
+    function retryChecks(reason) {
+        win.connecting = false
+        // (The refused call is over: its "ended" doesn't block the retry.)
+        if (win.calls.callState === "ended") win.calls.callState = ""
+        win.show(); win.raise(); win.requestActivate()
+        if (reason === "captchaRequired") { win.captchaRequired = true; win.captchaAnswered = false }
+        else { win.consentRefused = true; win.joinChecks = Object.assign({}, win.joinChecks, { consent: true }); win.consentGiven = false }
+        win.checksPending()
+    }
+    /// The harness's --prejoin-review=consent.
+    function consentDialogForTest(): PreMeetingConsentDialog { return consentDialog }
+    PreMeetingConsentDialog {
+        id: consentDialog
+        th: win.th
+        core: win.core
+        onAccepted: { win.consentGiven = true; win.calls.setPrejoinAnswers("", true); win.continueAfterChecks() }
+        // (Declining or closing it leaves the pre-join as it was.)
+    }
+    CaptchaDialog {
+        id: captchaDialog
+        th: win.th
+        calls: win.calls
+        onSubmit: solution => { win.captchaAnswered = true; win.calls.setPrejoinAnswers(solution, win.consentGiven); win.continueAfterChecks() }
+    }
     function joinNow() {
         if (!win.canJoin) return
+        if (win.awaitChecks(false)) return
+        if (win.checksPending()) { win.attendeeAfterChecks = false; return }
         if (win.audio === "computer" || win.audio === "phone") settingsBackend.setSetting("prejoinAudio", win.audio)
         // Teams caches the camera's state, and the mic's when you switched it.
-        // (theme, callBackend and the other context objects Main.qml and Rust
-        // register are invisible to qmllint.)
-        // qmllint disable unqualified
-        settingsBackend.setSetting("prejoinVideoState", win.cameraOn ? "true" : "false")
-        if (win.micToggled) settingsBackend.setSetting("prejoinMicState", win.micOn ? "true" : "false")
-        // qmllint enable unqualified
+        win.settings.setSetting("prejoinVideoState", win.cameraOn ? "true" : "false")
+        if (win.micToggled) win.settings.setSetting("prejoinMicState", win.micOn ? "true" : "false")
         autoMuteTip.hide()
         win.effectsOpen = false
         // In another call, OST doesn't hold it to join (the join does
         // nothing, as before): no Connecting, whose Cancel would hang that
         // call up.
-        // qmllint disable unqualified
-        const otherCall = callBackend.callState !== ""
-        // qmllint enable unqualified
+        const otherCall = win.calls.callState !== ""
         if (otherCall) win.close()
         else { win.connecting = true; cancelButton.forceActiveFocus() }
         // Teams joins with the computer's audio only for Computer audio or a
@@ -503,17 +604,15 @@ Window {
     /// Preview as Attendee: Connecting too, until the call connects.
     function previewAsAttendee() {
         if (!win.canJoin) return
-        // (theme, callBackend and the other context objects Main.qml and Rust
-        // register are invisible to qmllint.)
-        // qmllint disable unqualified
-        settingsBackend.setSetting("prejoinVideoState", win.cameraOn ? "true" : "false")
-        // qmllint enable unqualified
+        // (The meeting's checks first, then the preview: Teams' dialog
+        // manager stops either join.)
+        if (win.awaitChecks(true)) return
+        if (win.checksPending()) { win.attendeeAfterChecks = true; return }
+        win.settings.setSetting("prejoinVideoState", win.cameraOn ? "true" : "false")
         autoMuteTip.hide()
         win.effectsOpen = false
         // (In another call: as Join now.)
-        // qmllint disable unqualified
-        const otherCall = callBackend.callState !== ""
-        // qmllint enable unqualified
+        const otherCall = win.calls.callState !== ""
         if (otherCall) win.close()
         else { win.connecting = true; cancelButton.forceActiveFocus() }
         win.joinAsAttendee()
@@ -529,6 +628,9 @@ Window {
         win.stopping = false
     }
     function cancel() {
+        // (Still waiting for the meeting's checks: nothing was placed, so
+        // there's nothing to stop.)
+        if (win.waitingForChecks) { win.waitingForChecks = false; checksWait.stop(); win.connecting = false }
         // (Connecting: Teams stops the call it's placing.)
         const joining = win.connecting
         if (joining && !win.lobby) win.stopWhileConnecting()
@@ -539,7 +641,11 @@ Window {
     /// The call connected (or failed): the pre-join goes, as Teams' turns
     /// into the meeting.
     // Closing the window while connecting is Cancel.
-    onClosing: if (connecting) { stopWhileConnecting(); connecting = false }
+    onClosing: {
+        // (A join still waiting for the meeting's checks goes with it.)
+        if (waitingForChecks) { waitingForChecks = false; checksWait.stop(); connecting = false }
+        if (connecting) { stopWhileConnecting(); connecting = false }
+    }
     function finishConnecting() {
         if (!connecting || stopping) return
         connecting = false
@@ -628,11 +734,7 @@ Window {
                 }
                 return ""
             }
-            // (theme, callBackend and the other context objects Main.qml and Rust
-            // register are invisible to qmllint.)
-            // qmllint disable unqualified
-            onLinkActivated: link => backend.openExternal(link)
-            // qmllint enable unqualified
+            onLinkActivated: link => win.core.openExternal(link)
             HoverHandler { cursorShape: alertText.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
             Accessible.role: Accessible.AlertMessage
             Accessible.name: alertText.text.replace(/<[^>]*>/g, "")
@@ -864,12 +966,8 @@ Window {
                     Rectangle {
                         required property int index
                         width: 4; height: 4; radius: 2
-                        // (theme, callBackend and the other context objects Main.qml and Rust
-                        // register are invisible to qmllint.)
-                        // qmllint disable unqualified
-                        color: theme.brand
+                        color: win.th.brand
                         opacity: connectingDots.lit === index ? 1 : 0.35
-                        // qmllint enable unqualified
                     }
                 }
             }
@@ -991,18 +1089,14 @@ Window {
                             Row {
                                 required property var modelData
                                 spacing: 8
-                                // (theme, callBackend and the other context objects Main.qml and Rust
-                                // register are invisible to qmllint.)
-                                // qmllint disable unqualified
                                 Avatar { size: 24; name: modelData.name || ""; photoId: modelData.id || "" }
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
                                     width: 200; elide: Text.ElideRight
                                     textFormat: Text.PlainText
                                     text: modelData.name || ""
-                                    font.family: theme.font; font.pixelSize: 14
-                                    color: theme.text
-                                // qmllint enable unqualified
+                                    font.family: win.th.font; font.pixelSize: 14
+                                    color: win.th.text
                                 }
                             }
                         }
@@ -1056,11 +1150,7 @@ Window {
                 id: preview
                 visible: (win.cameraOn || win.avatarPreview) && hasFrame
                 source: win.cameraOn || win.avatarPreview ? "self" : ""
-                // (theme, callBackend and the other context objects Main.qml and Rust
-                // register are invisible to qmllint.)
-                // qmllint disable unqualified
                 x: 1; y: 1; width: parent.width - 2; height: cameraPanel.barY - 1
-                // qmllint enable unqualified
                 radius: 3
                 transform: Scale { origin.x: preview.width / 2; xScale: videoEffects.mirror ? -1 : 1 }
             }
@@ -1258,32 +1348,34 @@ Window {
                     Row {
                         x: 9; height: 53.2
                         Cell {
+                            visible: videoEffects.showNone
                             EffectTile {
                                 x: 4; y: 4; width: 74; height: 42
                                 kind: "none"; label: qsTr("None"); accessibleName: qsTr("No background effect")
-                                selected: videoEffects.background === "none"
+                                selected: videoEffects.applied === "none"
                                 onPicked: videoEffects.setBackground("none")
                             }
                         }
                         Cell {
+                            visible: videoEffects.showOps
                             EffectTile {
                                 x: 4; y: 4; width: 74; height: 42
                                 kind: "blur"; label: videoEffects.blurLabel
                                 blurKind: videoEffects.blurKind
-                                selected: videoEffects.background === "blur"
+                                selected: videoEffects.applied === "blur"
                                 onPicked: videoEffects.setBackground("blur")
                                 onBlurPicked: kind => videoEffects.setBlur(kind)
                             }
                         }
                         Repeater {
-                            model: videoEffects.catalog.slice(0, 4)
+                            model: videoEffects.quickImages(4)
                             Cell {
                                 required property var modelData
                                 EffectTile {
                                     x: 4; y: 4; width: 74; height: 42
                                     thumb: parent.modelData.thumb; animated: parent.modelData.animated
                                     label: parent.modelData.name; accessibleName: qsTr("%1 background effect").arg(parent.modelData.name)
-                                    selected: videoEffects.background === parent.modelData.id
+                                    selected: videoEffects.applied === parent.modelData.id
                                     onPicked: videoEffects.setBackground(parent.modelData.id)
                                 }
                             }
@@ -1569,14 +1661,17 @@ Window {
             Rectangle {
                 id: noneCard
                 readonly property bool selected: win.audio === "none"
+                // (The header's height, worked out here so the card and its
+                // header don't bind to each other.)
+                readonly property real headerHeight: selected ? Math.max(44.7, 330.2 - 3 * win.otherCardHeight - 3 * audioColumn.spacing - 89.3) : win.otherCardHeight
                 width: 449; radius: 4
-                height: selected ? noneHeader.height + 89.3 : win.otherCardHeight
+                height: selected ? headerHeight + 89.3 : win.otherCardHeight
                 color: theme.highContrast && selected ? theme.hcHighlight : theme.surface
                 border.color: theme.dividerSoft; border.width: 0.67
                 Item {
                     id: noneHeader
                     width: parent.width
-                    height: noneCard.selected ? Math.max(44.7, 330.2 - 3 * win.otherCardHeight - 3 * audioColumn.spacing - 89.3) : parent.height
+                    height: noneCard.headerHeight
                     Radio {
                         x: 16; anchors.verticalCenter: parent.verticalCenter
                         on: noneCard.selected; label: qsTr("Don't use audio")
@@ -1705,11 +1800,7 @@ Window {
                                 Text { id: jmText; x: 6; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData
                                        font.family: theme.font; font.pixelSize: 14; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF") }
                                 HoverHandler { id: jmiHover; cursorShape: Qt.PointingHandCursor }
-                                // (theme, callBackend and the other context objects Main.qml and Rust
-                                // register are invisible to qmllint.)
-                                // qmllint disable unqualified
                                 TapHandler { onTapped: { joinMenu.visible = false; if (parent.index === 0) win.joinNow(); else win.previewAsAttendee() } }
-                                // qmllint enable unqualified
                                 Accessible.role: Accessible.MenuItem
                                 Accessible.name: modelData
                             }
@@ -1894,12 +1985,9 @@ Window {
     readonly property var audioChoices: [
         { key: "computer", title: qsTr("Computer audio"), sub: qsTr("Use this device."), icon: "desktop-speaker-20", usable: true },
         { key: "phone", title: qsTr("Phone audio"), sub: qsTr("Dial in or receive a call on my phone."), icon: "call-20", usable: win.phoneAvailable },
-        // (theme, callBackend and the other context objects Main.qml and Rust
-        // register are invisible to qmllint.)
-        // qmllint disable unqualified
-        { key: "room", title: qsTr("Room audio"), sub: qsTr("Connect to a Teams room system."), icon: "device-meeting-room-20", usable: !backend.personalAccount },
+        { key: "room", title: qsTr("Room audio"), sub: qsTr("Connect to a Teams room system."), icon: "device-meeting-room-20", usable: !win.core.personalAccount },
         { key: "none", title: qsTr("Don't use audio"), sub: qsTr("We'll mute your mic and speaker."), icon: "desktop-speaker-off-20", usable: true }
-    ].filter(c => c.key !== "room" || !backend.personalAccount)
+    ].filter(c => c.key !== "room" || !win.core.personalAccount)
     /// Teams' narrow header for Computer audio (currentCompositeDeviceName):
     /// the device's name when the mic and speaker are one device, else
     /// "Custom Setup".
@@ -1918,7 +2006,7 @@ Window {
         width: win.narrowW
         height: 54 + (win.audio === "computer" ? 86 : win.audio === "room" ? 89.2 : 89.3)
         radius: 4
-        color: theme.surface; border.color: theme.dividerSoft; border.width: 0.67
+        color: win.th.surface; border.color: win.th.dividerSoft; border.width: 0.67
         Text {
             x: 19; y: 17; height: 20
             width: parent.width - 19 - 56
@@ -1926,14 +2014,14 @@ Window {
             verticalAlignment: Text.AlignVCenter
             textFormat: Text.PlainText
             text: win.audio === "computer" ? win.compositeDevice : (win.audioChoices.find(c => c.key === win.audio) || {}).title || ""
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-            color: theme.text
+            font.family: win.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+            color: win.th.text
         }
         Rectangle {
             id: moreAudio
             x: parent.width - 12 - width; y: 15.5; width: 32; height: 23; radius: 4
-            color: moreAudioHover.hovered ? theme.rowHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "chevron-down-20"; size: 20; color: theme.onFill(moreAudio, win.connecting ? theme.disabled : theme.brand) }
+            color: moreAudioHover.hovered ? win.th.rowHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "chevron-down-20"; size: 20; color: win.th.onFill(moreAudio, win.connecting ? win.th.disabled : win.th.brand) }
             HoverHandler { id: moreAudioHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { enabled: !win.lobby && !win.connecting; onTapped: audioMenu.opened ? audioMenu.close() : audioMenu.open() }
             QC.ToolTip.visible: moreAudioHover.hovered
@@ -1951,7 +2039,7 @@ Window {
                 x: moreAudio.width - width
                 y: -height - 2
                 width: 282; padding: 4
-                background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+                background: FluentSurface { depth: 16; radius: 4; color: win.th.surface }
                 contentItem: Column {
                     Repeater {
                         model: win.audioChoices
@@ -1960,23 +2048,23 @@ Window {
                             required property var modelData
                             readonly property bool chosen: win.audio === modelData.key
                             width: 274; height: 48; radius: 4
-                            color: acHover.hovered && modelData.usable ? theme.rowHover : "transparent"
+                            color: acHover.hovered && modelData.usable ? win.th.rowHover : "transparent"
                             opacity: modelData.usable ? 1 : 0.45
                             FluentIcon {
                                 x: 9; anchors.verticalCenter: parent.verticalCenter
                                 name: ac.chosen && ac.modelData.key === "computer" ? "desktop-speaker-20-filled" : ac.modelData.icon; size: 20
-                                color: theme.onFill(ac, ac.chosen ? theme.brand : theme.textStrong)
+                                color: win.th.onFill(ac, ac.chosen ? win.th.brand : win.th.textStrong)
                             }
                             Column {
                                 x: 39; anchors.verticalCenter: parent.verticalCenter
-                                Text { textFormat: Text.PlainText; text: ac.modelData.title; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(ac, theme.text) }
-                                Text { textFormat: Text.PlainText; text: ac.modelData.sub; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(ac, theme.textSecondary) }
+                                Text { textFormat: Text.PlainText; text: ac.modelData.title; font.family: win.th.font; font.pixelSize: 14; color: win.th.onFill(ac, win.th.text) }
+                                Text { textFormat: Text.PlainText; text: ac.modelData.sub; font.family: win.th.font; font.pixelSize: 12; color: win.th.onFill(ac, win.th.textSecondary) }
                             }
                             FluentIcon {
                                 visible: ac.chosen
                                 anchors.right: parent.right; anchors.rightMargin: 12
                                 anchors.verticalCenter: parent.verticalCenter
-                                name: "checkmark-20"; size: 20; color: theme.onFill(ac, theme.brand)
+                                name: "checkmark-20"; size: 20; color: win.th.onFill(ac, win.th.brand)
                             }
                             HoverHandler { id: acHover; cursorShape: ac.modelData.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
                             TapHandler { enabled: ac.modelData.usable; onTapped: { win.audio = ac.modelData.key; audioMenu.close() } }
@@ -1988,12 +2076,12 @@ Window {
                 }
             }
         }
-        Rectangle { y: 54; width: parent.width; height: 0.67; color: theme.dividerSoft }
+        Rectangle { y: 54; width: parent.width; height: 0.67; color: win.th.dividerSoft }
         // Computer audio: the devices on one row.
         Item {
             visible: win.audio === "computer"
             y: 54.67; width: parent.width; height: parent.height - y
-            FluentIcon { x: 22; y: 13; name: win.micOn ? "mic-24" : "mic-off-24"; size: 20; color: win.connecting ? theme.disabled : theme.textStrong }
+            FluentIcon { x: 22; y: 13; name: win.micOn ? "mic-24" : "mic-off-24"; size: 20; color: win.connecting ? win.th.disabled : win.th.textStrong }
             DeviceTrigger { id: narrowMic; x: 54; y: 11; maxWidth: Math.max(40, na.width / 2 - 65 - 54 - 8); label: win.mic; mic: true; onClicked: win.openDeviceFlyout(narrowMic, "mic") }
             // (The mic's half and the speaker's meet at the middle.)
             Toggle {
@@ -2003,12 +2091,12 @@ Window {
                 onToggled: v => { win.micOn = v; win.micToggled = true; autoMuteTip.hide() }
                 Accessible.name: qsTr("Microphone")
             }
-            Rectangle { x: na.width / 2; y: 9; width: 1; height: 28; color: theme.dividerSoft }
+            Rectangle { x: na.width / 2; y: 9; width: 1; height: 28; color: win.th.dividerSoft }
             Rectangle {
                 id: narrowSpeaker
                 x: na.width / 2 + 25; y: 5; width: 33; height: 36; radius: 4
-                color: nsHover.hovered ? theme.rowHover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: win.speakerOn ? "speaker" : "speaker-mute-20"; size: 20; color: theme.onFill(narrowSpeaker, win.connecting ? theme.disabled : theme.textStrong) }
+                color: nsHover.hovered ? win.th.rowHover : "transparent"
+                FluentIcon { anchors.centerIn: parent; name: win.speakerOn ? "speaker" : "speaker-mute-20"; size: 20; color: win.th.onFill(narrowSpeaker, win.connecting ? win.th.disabled : win.th.textStrong) }
                 HoverHandler { id: nsHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: win.speakerOn = !win.speakerOn }
                 Accessible.role: Accessible.Button
@@ -2019,8 +2107,8 @@ Window {
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter; y: 47
                 text: qsTr("Test mic and speaker")
-                font.family: theme.font; font.pixelSize: 14
-                color: win.lobby ? theme.disabled : theme.brandForeground1
+                font.family: win.th.font; font.pixelSize: 14
+                color: win.lobby ? win.th.disabled : win.th.brandForeground1
                 TapHandler { enabled: !win.lobby; onTapped: audioTest.start() }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 Accessible.role: Accessible.Button
@@ -2034,14 +2122,13 @@ Window {
             wrapMode: Text.Wrap
             textFormat: Text.PlainText
             text: win.audio === "phone" ? qsTr("We'll give you a number to call after you join, or we can call you.") : qsTr("Join with your microphone and speakers off to avoid audio disruptions.")
-            font.family: theme.font; font.pixelSize: theme.base
+            font.family: win.th.font; font.pixelSize: win.th.base
             lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: theme.textSecondary
+            color: win.th.textSecondary
         }
         // Room audio: Teams' room picker.
         // (Its box fits the card: the window may be as narrow as 374.)
         RoomPicker { visible: win.audio === "room"; x: 18; y: 54.67 + 16; width: Math.min(383.8, na.width - 36) }
-        // qmllint enable unqualified
     }
 
     // Fluent switch: a 40 x 20 pill.
@@ -2052,27 +2139,24 @@ Window {
         signal toggled(bool on)
         width: 40; height: 20; radius: 10
         // (Disabled while connecting: Fluent's disabled switch.)
-        // (theme, callBackend and the other context objects Main.qml and Rust
-        // register are invisible to qmllint.)
-        // qmllint disable unqualified
         readonly property bool off: win.connecting
-        color: off ? (on ? theme.disabled : "transparent") : on ? theme.checkedFill : "transparent"
-        border.color: off ? (on ? "transparent" : theme.disabled) : on ? "transparent" : theme.textStrong
-        // qmllint enable unqualified
+        color: off ? (on ? win.th.disabled : "transparent") : on ? win.th.checkedFill : "transparent"
+        border.color: off ? (on ? "transparent" : win.th.disabled) : on ? "transparent" : win.th.textStrong
         Rectangle {
             width: 14; height: 14; radius: 7
             anchors.verticalCenter: parent.verticalCenter
             x: tg.on ? parent.width - width - 3 : 3
-            // (theme, callBackend and the other context objects Main.qml and Rust
-            // register are invisible to qmllint.)
-            // qmllint disable unqualified
-            color: tg.off ? (tg.on ? theme.hc("white", "#000000") : theme.disabled) : tg.on ? theme.hc("white", "#000000") : theme.textStrong
-            // qmllint enable unqualified
+            color: tg.off ? (tg.on ? win.th.hc("white", "#000000") : win.th.disabled) : tg.on ? win.th.hc("white", "#000000") : win.th.textStrong
         }
         TapHandler { enabled: tg.usable; onTapped: tg.toggled(!tg.on) }
         HoverHandler { cursorShape: tg.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
+        // (An assistive technology's toggle or press switches it as a
+        // click does: TASK-0662.)
         Accessible.role: Accessible.CheckBox
+        Accessible.checkable: true
         Accessible.checked: on
+        Accessible.onToggleAction: if (tg.usable) tg.toggled(!tg.on)
+        Accessible.onPressAction: if (tg.usable) tg.toggled(!tg.on)
     }
 
     component Radio: Row {
@@ -2083,30 +2167,18 @@ Window {
         /// and label), or unavailable (#3FF23F).
         property bool highlighted: false
         property bool unusable: false
-        // (theme, callBackend and the other context objects Main.qml and Rust
-        // register are invisible to qmllint.)
-        // qmllint disable unqualified
-        readonly property string ink: !theme.highContrast ? "" : highlighted ? "#000000" : unusable || win.connecting ? "#3FF23F" : "#FFFFFF"
+        readonly property string ink: !win.th.highContrast ? "" : highlighted ? "#000000" : unusable || win.connecting ? "#3FF23F" : "#FFFFFF"
         // Connecting (Teams, testpc2 2026-12-09): the radios disabled, the
         // chosen one's label as it was, the others' greyed.
         readonly property bool off: win.connecting
-        // qmllint enable unqualified
         spacing: 12
         Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             width: 20; height: 20; radius: 10
-            // (theme, callBackend and the other context objects Main.qml and Rust
-            // register are invisible to qmllint.)
-            // qmllint disable unqualified
-            color: "transparent"; border.color: radio.ink.length ? radio.ink : radio.off ? theme.disabled : parent.on ? theme.brand : theme.textStrong; border.width: 1
-            Rectangle { visible: parent.parent.on; anchors.centerIn: parent; width: 12; height: 12; radius: 6; color: radio.ink.length ? radio.ink : radio.off ? theme.disabled : theme.brand }
-            // qmllint enable unqualified
+            color: "transparent"; border.color: radio.ink.length ? radio.ink : radio.off ? win.th.disabled : parent.on ? win.th.brand : win.th.textStrong; border.width: 1
+            Rectangle { visible: radio.on; anchors.centerIn: parent; width: 12; height: 12; radius: 6; color: radio.ink.length ? radio.ink : radio.off ? win.th.disabled : win.th.brand }
         }
-        // (theme, callBackend and the other context objects Main.qml and Rust
-        // register are invisible to qmllint.)
-        // qmllint disable unqualified
-        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.label; font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: radio.ink.length ? radio.ink : radio.off && !radio.on ? theme.disabled : theme.text }
-        // qmllint enable unqualified
+        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.label; font.family: win.th.font; font.pixelSize: win.th.base; font.weight: Font.DemiBold; color: radio.ink.length ? radio.ink : radio.off && !radio.on ? win.th.disabled : win.th.text }
         Accessible.role: Accessible.RadioButton
         Accessible.name: label
         Accessible.checked: on
@@ -2335,17 +2407,9 @@ Window {
             textFormat: Text.PlainText
             text: dt.label
             font.family: theme.font; font.pixelSize: theme.base
-            // (theme, callBackend and the other context objects Main.qml and Rust
-            // register are invisible to qmllint.)
-            // qmllint disable unqualified
-            color: win.connecting ? theme.disabled : dtHover.hovered ? theme.brandForeground1 : theme.text
-            // qmllint enable unqualified
+            color: win.connecting ? win.th.disabled : dtHover.hovered ? win.th.brandForeground1 : win.th.text
         }
-        // (theme, callBackend and the other context objects Main.qml and Rust
-        // register are invisible to qmllint.)
-        // qmllint disable unqualified
-        FluentIcon { x: dtText.width + 6; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: win.connecting ? theme.disabled : dtHover.hovered ? theme.brandForeground1 : theme.textStrong }
-        // qmllint enable unqualified
+        FluentIcon { x: dtText.width + 6; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: win.connecting ? win.th.disabled : dtHover.hovered ? win.th.brandForeground1 : win.th.textStrong }
         HoverHandler { id: dtHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: dt.clicked() }
         Accessible.role: Accessible.Button

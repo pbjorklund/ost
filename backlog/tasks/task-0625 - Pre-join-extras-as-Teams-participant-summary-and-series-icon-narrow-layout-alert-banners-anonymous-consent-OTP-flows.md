@@ -3,11 +3,11 @@ id: TASK-0625
 title: >-
   Pre-join extras as Teams: participant summary and series icon, narrow layout,
   alert banners, anonymous/consent/OTP flows
-status: In Progress
+status: Done
 assignee:
   - '@claude-people-pane'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-09T13:06:00Z'
+updated_date: '2026-12-10T14:22:00Z'
 labels:
   - parity
   - desktop
@@ -31,7 +31,7 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - [x] #1 The pre-join header shows the participant summary with its popover and the recurring-series icon for scheduled meetings, after Teams' delay, checked side by side with Teams desktop
 - [x] #2 Below 720 px the pre-join switches to Teams' narrow layout with "More audio options"
 - [x] #3 Watermark, audio-only and screen-capture-protection banners and the view-only notice show when the meeting has them
-- [ ] #4 Each rare flow (consent/CAPTCHA, email OTP, drop survey) is either built as Teams or recorded as not reachable for signed-in desktop users with evidence
+- [x] #4 Each rare flow (consent/CAPTCHA, email OTP, drop survey) is either built as Teams or recorded as not reachable for signed-in desktop users with evidence
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -45,4 +45,17 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - AC4 code reading (2026-12-09): CAPTCHA and pre-meeting consent are decided by the service per participant, not by the client for anonymous users only: Teams reads them from our own roster entry (calling-pluginless: self participant enableCaptcha, enforceConsentToJoin, preMeetingConsentInfo, otpIdentity, set from the roster and by setEnableCaptcha / setEnforceConsentToJoin), and calling-app's pre-join stops Join now while preMeetingConsent.isRequired or isCaptchaRequired (useGetEnableCaptchaFromObservable: observableCall.enableCaptcha; useGetEnableCaptchaFromRetry: joinOptions.isCaptchaEnabledOnRetry after a CAPTCHA-verification denial). So a signed-in desktop user can be sent them; they are not built yet (the consent and CAPTCHA dialogs and their replies). The drop survey (enablePreJoinDropSurveyTriggers, SSFC) is Microsoft's own feedback form: not applicable to OST.
 
 - Built so far: AC1-3. AC4's CAPTCHA, pre-meeting consent and email code (otpIdentity) flows follow in their own PR.
+
+Email-code (otpIdentity) path: N/A for OST (coordinator agreed 2026-12-09). Evidence, Teams 26304 calling-app: the roster's details.otpIdentity and the 403/5861 refusal (email not in the invite list) drive isEotpUser and _showAuthDialogOnDisconnect("eotp"), which re-opens the email one-time-passcode sign-in that only anonymous guests use when the meeting requires verified email; a signed-in user never gets that dialog. OST always joins signed in, so it shows 5861 as a plain refusal (RetryScreen emailNotInvited, Dismiss only) and never asks for a code.
+
+CAPTCHA, live (2026-12-10): can't be produced any more. Tried: (1) Teams PowerShell (Set-CsTeamsMeetingPolicy -CaptchaVerificationForMeetingJoin): the MicrosoftTeams module isn't installed on testpc1/testpc2 and its device sign-in needs Randy's Authenticator approval, so not used. (2) Teams admin center (scnetsolutions, the organizer ost-test3's tenant), Meetings > Meeting policies > Add, Meeting join & lobby: there is no 'Require a verification check from' setting any more; the section has 'Anonymous users can join a meeting after verifying' (By email code / No) and 'Manage external bots and their access to meetings' in its place. (3) Microsoft Learn's join-verification-check page (the CAPTCHA setting's documentation) now redirects to manage-external-bots (updated 2026-11-24), and a Message Center summary (handsontek, 'Retirement of CAPTCHA for meeting join') gives the setting locked from May 2026 and removed from PowerShell in July 2026. Nothing was changed for this attempt. Teams 26304 still carries the CAPTCHA dialog and its strings, so OST keeps its port for a service that still sends enableCaptcha; the strings stay matched by content with the calling_captcha_* locale keys (not seen live).
+
+Pre-meeting consent, live (2026-12-10): the test tenant couldn't produce it. What I tried, in scnetsolutions (the organizer ost-test3's tenant), using the Teams admin center (PowerShell isn't available: the MicrosoftTeams module isn't on testpc1/testpc2, and its device sign-in needs Randy's Authenticator):
+- I created the meeting policy 'OST TEST 0625 pre-meeting consent' with 'Allow pre-meeting consent' On and a custom title and Markdown message (en-US), and assigned it to ost-test3 only. The first assignment (00:2x UTC) never saved, because its 'Assignment will take time to take effect' Confirm was missed; it was redone and confirmed at about 06:02 UTC.
+- From then until about 09:00 UTC, OST (test2 on testpc2, --prejoin-review=consent) joined a meeting scheduled by ost-test3 after the assignment ('OST TEST 0625 consent') every 20 minutes. Every join answer had no enforceConsentToJoin or preMeetingConsentInfo (checks consent:false), and the join went through.
+- Teams desktop 26304 on testpc2 (OST Test 2) joined both the older meeting and the new one straight from Join now, with no consent dialog (checked before the policy was really assigned).
+- Undone at about 09:35 UTC and confirmed in the admin center: the assignment was removed (ost-test3's Meeting policy is back to Global (Org-wide default), Default assignment), the policy was deleted (0 custom meeting policies, as before), and both test meetings were deleted.
+The roadmap item (RM561914 / MC1454114, 'Mandatory pre-meeting consent', GA September 2026) may not have reached this tenant yet, or the policy takes longer than 3 hours to apply. OST's consent dialog therefore stays matched to Teams 26304's calling-app strings by content, not seen live.
+CAPTCHA: as noted above, not live-verifiable (the setting is retired). OST keeps the port because Teams 26304 still ships the dialog and its requests, so it matches if the service ever sends enableCaptcha.
+AC #4: consent and CAPTCHA are built as Teams builds them (join checks, dialogs, answers, retries and refusals, with unit tests); email OTP and the drop survey are recorded as not reachable for signed-in desktop users. Neither of the first two could be seen live in this tenant, for the reasons above.
 <!-- SECTION:NOTES:END -->

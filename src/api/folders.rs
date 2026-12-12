@@ -39,6 +39,9 @@ pub struct Folder {
     /// AlwaysShowWhenNonEmpty, ShowIfUnread or Hide) and when it was first
     /// seen (`firstSeenAt`, ms; 0 unknown), by slice id.
     pub slices: Vec<SliceItem>,
+    /// Your section's icon: a Teams emoticon's client id ("heart"), from
+    /// Teams' `emojiMetadataId` (the service key, as reactions'); "" none.
+    pub emoji: String,
 }
 
 /// A Quick views slice's settings (see Folder::slices).
@@ -129,6 +132,7 @@ pub fn folders_from(v: &serde_json::Value) -> Folders {
                 id: s(f, "id"),
                 title: title_of(&kind, &s(f, "name")),
                 sort: s(f, "sortType"),
+                emoji: super::emoticons::client_key(&s(f, "emojiMetadataId")).to_string(),
                 expanded: f
                     .get("isExpanded")
                     .and_then(|e| e.as_bool())
@@ -207,16 +211,8 @@ fn base(client: &TeamsClient) -> String {
         return "https://teams.live.com/api/csa/api/v1/teams/users/me/conversationFolders".into();
     }
     // Teams' CSA through the AFD front door, by region.
-    let region = client
-        .chat_service_url()
-        .split("//")
-        .nth(1)
-        .and_then(|h| h.split('.').next())
-        .unwrap_or("amer")
-        .to_string();
-    format!(
-        "https://teams.microsoft.com/api/csa/{region}/api/v1/teams/users/me/conversationFolders"
-    )
+    let csa = client.csa_base();
+    format!("{csa}/api/v1/teams/users/me/conversationFolders")
 }
 
 async fn token() -> Result<String> {
@@ -320,14 +316,36 @@ pub async fn set_all_expanded(
 }
 
 /// Rename one of your sections.
-pub async fn rename(client: &TeamsClient, version: i64, folder: &Folder, name: &str) -> Result<()> {
+pub async fn rename(
+    client: &TeamsClient,
+    version: i64,
+    folder: &Folder,
+    name: &str,
+    emoji: Option<&str>,
+) -> Result<()> {
     send(
         client,
         reqwest::Method::PUT,
         &format!("/{}", encode(&folder.id)),
-        serde_json::json!({"folderHierarchyVersion": version, "folderName": name, "isExpanded": folder.expanded, "sortType": folder.sort}),
+        rename_body(version, folder, name, emoji),
     )
     .await
+}
+
+/// A section's rename (Teams' updateConversationFolder): its name and,
+/// when the icon changed, `emojiMetadataId` (a service key as in
+/// create_body; "" takes it off, as Teams sends).
+pub fn rename_body(
+    version: i64,
+    folder: &Folder,
+    name: &str,
+    emoji: Option<&str>,
+) -> serde_json::Value {
+    let mut body = serde_json::json!({"folderHierarchyVersion": version, "folderName": name, "isExpanded": folder.expanded, "sortType": folder.sort});
+    if let Some(e) = emoji {
+        body["emojiMetadataId"] = super::emoticons::server_key(e).into();
+    }
+    body
 }
 
 /// Create a section, optionally moving a conversation into it (Move to
@@ -338,18 +356,38 @@ pub async fn create(
     name: &str,
     item: Option<&str>,
     from: Option<&str>,
+    emoji: Option<&str>,
 ) -> Result<()> {
-    let mut actions = vec![serde_json::json!({"action": "AddFolder", "itemId": item})];
-    if let (Some(item), Some(from)) = (item, from) {
-        actions.push(serde_json::json!({"action": "RemoveItem", "folderId": from, "itemId": item}));
-    }
     send(
         client,
         reqwest::Method::POST,
         "",
-        serde_json::json!({"folderHierarchyVersion": version, "folderName": name, "sortType": "UserDefinedCustomOrder", "isExpanded": true, "actions": actions}),
+        create_body(version, name, item, from, emoji),
     )
     .await
+}
+
+/// A new section's body (Teams 26304's createConversationFolder): its
+/// name, Custom order, expanded, its icon when it has one, and the
+/// conversation it starts with. The icon is `emojiMetadataId`, the
+/// emoticon's service key (Teams' 35652 `a`: the client's `like` is
+/// `likeWithFaceMSER`).
+pub fn create_body(
+    version: i64,
+    name: &str,
+    item: Option<&str>,
+    from: Option<&str>,
+    emoji: Option<&str>,
+) -> serde_json::Value {
+    let mut actions = vec![serde_json::json!({"action": "AddFolder", "itemId": item})];
+    if let (Some(item), Some(from)) = (item, from) {
+        actions.push(serde_json::json!({"action": "RemoveItem", "folderId": from, "itemId": item}));
+    }
+    let mut body = serde_json::json!({"folderHierarchyVersion": version, "folderName": name, "sortType": "UserDefinedCustomOrder", "isExpanded": true, "actions": actions});
+    if let Some(e) = emoji.filter(|e| !e.is_empty()) {
+        body["emojiMetadataId"] = super::emoticons::server_key(e).into();
+    }
+    body
 }
 
 /// Remove one of your sections (its chats stay in the list).
@@ -397,6 +435,35 @@ pub async fn move_item_at(
         serde_json::json!({"folderHierarchyVersion": version, "actions": actions}),
     )
     .await
+}
+
+/// Put a conversation at the end of a section, out of the one it was in
+/// (Teams desktop 26304's community Move to section, 2026-12-11: POST
+/// `{folderHierarchyVersion, actions: [{action: "AddItem", folderId,
+/// itemId}]}`, no index).
+pub async fn add_item(
+    client: &TeamsClient,
+    version: i64,
+    item: &str,
+    to: &str,
+    from: Option<&str>,
+) -> Result<()> {
+    send(
+        client,
+        reqwest::Method::POST,
+        "",
+        add_item_body(version, item, to, from),
+    )
+    .await
+}
+
+pub fn add_item_body(version: i64, item: &str, to: &str, from: Option<&str>) -> serde_json::Value {
+    let mut actions =
+        vec![serde_json::json!({"action": "AddItem", "folderId": to, "itemId": item})];
+    if let Some(from) = from {
+        actions.push(serde_json::json!({"action": "RemoveItem", "folderId": from, "itemId": item}));
+    }
+    serde_json::json!({"folderHierarchyVersion": version, "actions": actions})
 }
 
 /// Put a section's conversations in this order (Teams' drag and drop or
@@ -589,6 +656,55 @@ mod tests {
     }
 
     #[test]
+    fn a_section_carries_its_icon_as_teams() {
+        // As Teams 26304 sent them (2026-12-11): heart is heart, the
+        // client's like is likeWithFaceMSER, and "" takes the icon off.
+        let b = create_body(3, "Plans", None, None, Some("heart"));
+        assert_eq!(b["emojiMetadataId"], "heart");
+        let like = create_body(3, "Plans", None, None, Some("like"));
+        assert_eq!(like["emojiMetadataId"], "likeWithFaceMSER");
+        let none = create_body(3, "Plans", None, None, None);
+        assert!(none.get("emojiMetadataId").is_none());
+        let f = Folder {
+            id: "f".into(),
+            expanded: true,
+            sort: "UserDefinedCustomOrder".into(),
+            ..Default::default()
+        };
+        assert_eq!(rename_body(3, &f, "Plans", Some(""))["emojiMetadataId"], "");
+        let like = rename_body(3, &f, "Plans", Some("like"));
+        assert_eq!(like["emojiMetadataId"], "likeWithFaceMSER");
+        assert!(
+            rename_body(3, &f, "Plans", None)
+                .get("emojiMetadataId")
+                .is_none()
+        );
+        let v = serde_json::json!({"folderHierarchyVersion": 1, "conversationFolders": [
+            {"id": "t~u~abc", "folderType": "UserCreated", "name": "Plans", "emojiMetadataId": "likeWithFaceMSER", "conversationFolderItems": []},
+            {"id": "t~u~def", "folderType": "UserCreated", "name": "Later", "conversationFolderItems": []}
+        ], "conversationFolderOrder": ["t~u~abc", "t~u~def"]});
+        let got = folders_from(&v);
+        assert_eq!(got.folders[0].emoji, "like");
+        assert_eq!(got.folders[1].emoji, "");
+    }
+
+    #[test]
+    fn a_community_goes_to_a_section_as_teams_sends_it() {
+        // Teams desktop 26304, OST Test Community ▸ Move to section ▸
+        // Favorites (2026-12-11).
+        let id = "19:eyJfdHlwZSI6Ikdyb3VwIiwiaWQiOiIyMTA0Nzg1Mzg4MTU4OTc2In0@EngageCommunity";
+        assert_eq!(
+            add_item_body(7, id, "a~b~Favorites", None),
+            serde_json::json!({"folderHierarchyVersion": 7, "actions": [
+                {"action": "AddItem", "folderId": "a~b~Favorites", "itemId": id}
+            ]})
+        );
+        let moved = add_item_body(7, id, "t~u~abc", Some("a~b~Favorites"));
+        assert_eq!(moved["actions"][1]["action"], "RemoveItem");
+        assert_eq!(moved["actions"][1]["folderId"], "a~b~Favorites");
+    }
+
+    #[test]
     fn a_refused_change_keeps_the_service_code() {
         assert_eq!(
             error_code(r#"{"errorCode":"MaxFolderThreshold","message":"x"}"#),
@@ -669,3 +785,7 @@ mod tests {
 #[cfg(test)]
 #[path = "folders_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "folders_reorder_tests.rs"]
+mod reorder_tests;

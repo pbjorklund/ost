@@ -1005,6 +1005,9 @@ Item {
     /// the caller knows when the directory has nobody by that id.
     property var pendingAdd: null
     readonly property string pendingTag: "calladd" + Math.floor(Math.random() * 1e9).toString(36)
+    /// Add contact for a phone number (the Calls history's Add to speed dial
+    /// on a call with a number): Teams' form with the number filled in.
+    function addPhoneContact(number) { formDialog.start({ phone: number }) }
     function addContactFor(p) {
         pendingAdd = p
         backend.eventsRequest("contactsSearch", pendingTag, JSON.stringify({ q: p.name || "" }))

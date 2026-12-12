@@ -1353,6 +1353,61 @@ fn call_log(id: &str, call: &str) -> serde_json::Value {
 }
 
 #[tokio::test]
+async fn the_call_history_service_pages_by_continuation_and_keeps_voicemails() {
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    let url = "https://teams.microsoft.com/api/csa/amer/api/v1/calling/users/me/callhistory";
+    let mut with_vm = call_log("11", "c1");
+    let kind = with_vm["messagetype"].take();
+    with_vm.as_object_mut().unwrap().remove("messagetype");
+    with_vm["messageType"] = kind;
+    with_vm["properties"]["voicemail"] = json!({
+        "messageId": "1796325716697", "voicemailCallId": "c1",
+        "voicemailInternetMessageId": "<vm@ic3>", "voicemailGroupType": "M365", "isDeleted": false,
+        "startTime": "2026-12-03T19:21:02.8940012Z", "endTime": "2026-12-03T19:21:47.7140012Z"
+    });
+    let mut deleted_vm = call_log("10", "c2");
+    deleted_vm["properties"]["voicemail"] = json!({"messageId": "2", "isDeleted": true});
+    let p1 =
+        json!({"messages": [with_vm], "_metadata": {"backwardSyncContinuationToken": "page-2"}});
+    let p2 = json!({"messages": [deleted_vm], "_metadata": {"backwardSyncContinuationToken": ""}});
+    server.on("GET", url, move |req| {
+        Reply::json(
+            200,
+            if req.header("x-ms-continuation").is_some() {
+                p2.clone()
+            } else {
+                p1.clone()
+            },
+        )
+    });
+    let calls = call_history_service(&client, 50).await.unwrap();
+    assert_eq!(
+        calls.iter().map(|c| c.call_id.as_str()).collect::<Vec<_>>(),
+        ["c1", "c2"]
+    );
+    let vm = calls[0].voicemail.as_ref().unwrap();
+    assert_eq!(vm.message_id, "1796325716697");
+    assert_eq!(vm.internet_message_id, "<vm@ic3>");
+    assert_eq!(vm.duration_ms, 44820);
+    assert!(
+        calls[1].voicemail.is_none(),
+        "a deleted voicemail is left out"
+    );
+    let sent = server.requests_to(url);
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[0].query("pageSize").as_deref(), Some("100"));
+    assert_eq!(sent[0].header("x-ms-continuation"), None);
+    assert_eq!(sent[1].header("x-ms-continuation"), Some("page-2"));
+    // The limit stops the paging.
+    assert_eq!(call_history_service(&client, 1).await.unwrap().len(), 1);
+    assert_eq!(server.requests_to(url).len(), 3);
+    server.json("GET", url, 500, json!({}));
+    assert!(call_history_service(&client, 50).await.is_err());
+}
+
+#[tokio::test]
 async fn the_call_history_is_read_back_page_by_page() {
     let server = MockServer::start();
     let client = server.sign_in();

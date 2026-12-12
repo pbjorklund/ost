@@ -41,6 +41,17 @@ Popup {
     property string teamId: ""
     /// The channel's team thread (the app's context: its team site).
     property string teamThread: ""
+    /// A channel meeting's id (its post's; Teams' base64 of
+    /// "0#<channel>#<post>") for its configuration page's context, set by
+    /// the call window; "" lets the app host fill a chat's.
+    property string meetingId: ""
+    /// The configuration page's context: an update's tab entity, and a
+    /// channel meeting's id.
+    readonly property var configContext: {
+        var c = update ? { entityId: updating.entity_id || "", subEntityId: "" } : {}
+        if (meetingId) c.meetingId = meetingId
+        return c
+    }
     property bool saving: false
     property string failure: ""
     property bool barShown: true
@@ -264,7 +275,7 @@ Popup {
             // fills it (the team's site for SharePoint); Settings adds the
             // tab's own entity.
             homeTemplate: root.app ? root.app.config_url : ""
-            hostContext: root.update ? ({ entityId: root.updating.entity_id || "", subEntityId: "" }) : ({})
+            hostContext: root.configContext
             // Settings: the page asks for the tab's current settings
             // (settings.getSettings), as Teams answers them.
             hostTabSettings: root.update ? ({ entityId: root.updating.entity_id || "", contentUrl: root.updating.content_url || "", websiteUrl: root.updating.website_url || "", suggestedDisplayName: root.updating.name || "" }) : null

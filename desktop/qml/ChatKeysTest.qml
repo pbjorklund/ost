@@ -40,6 +40,8 @@ Item {
             if (root.sectionsCheck) { root.sectionStep(s); return }
             if (root.channelPhase) { root.channelStep(s); return }
             if (root.meetingPhase) { root.meetingStep(s); return }
+            if (root.iconPhase) { root.iconStep(s); return }
+            if (root.communityCheck) { root.communityStep(s); return }
             switch (s) {
             case 0: {
                 root.refs.kRail.current = "chat"
@@ -505,6 +507,234 @@ Item {
         }
         else if (s === 56) { console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit() }
     }
+    // --chat-icon-check=<phase> (TASK-0609 #9): a section's icon as Teams
+    // desktop 26304 sets it. make: Create a new section with Add icon ▸
+    // Heart, read back from the server; then Rename section ▸ Section icon
+    // ▸ Remove (Save enabled by the icon alone) and Add icon ▸ Like, saved
+    // as likeWithFaceMSER and read back as Like. The section stays for
+    // Teams to show; cleanup removes every "OST icon check" section.
+    readonly property string iconPhase: { const a = Qt.application.arguments.find(x => x.startsWith("--chat-icon-check=")); return a ? a.split("=")[1] : "" }
+    readonly property string iconName: "OST icon check " + Qt.formatDateTime(new Date(), "MMdd-hhmm")
+    function iconFolder() { return root.list.folders.find(f => f.title === root.iconName) }
+    // --chat-icon-check=limits (TASK-0609 #9): the service's limits as
+    // Teams words them. Sections named "OST limit check NN" are made one at
+    // a time, each once the last is back from the server, until one is
+    // refused with MaxFolderThreshold ("You've reached the 50-section
+    // limit…"). One of them is removed again, and chats are added to
+    // another one by one until one is refused with
+    // MaxItemsPerFolderThreshold ("…50-item limit in this section…").
+    // Then every "OST limit check" section is removed (its chats go back to
+    // Chats). Watches folderLimit ("n|code").
+    property int limitMade: 0
+    property int limitAdded: 0
+    property string limitSeen: ""
+    property int limitWait: 0
+    property string limitPhase: "sections"
+    property var limitChats: []
+    Connections {
+        target: root.refs ? root.refs.kChatBackend : null
+        enabled: root.iconPhase === "limits"
+        function onFolderLimitChanged() { root.limitSeen = (root.refs.kChatBackend.folderLimit || "").split("|")[1] || ""; root.log("limit:", root.limitSeen) }
+    }
+    function limitSections() { return root.list.folders.filter(f => f.title.indexOf("OST limit check") === 0) }
+    function limitStep(s) {
+        const L = root.list, B = root.refs.kChatBackend
+        if (s < 3) return
+        if (root.limitPhase === "sections") {
+            if (root.limitSeen === "MaxFolderThreshold") {
+                root.check("the 51st section is refused: MaxFolderThreshold, Teams' 50-section message", true)
+                root.log("sections now:", L.folders.length, "of them OST limit checks:", root.limitSections().length)
+                root.shot("limitsections")
+                root.limitPhase = "items"; root.limitSeen = ""
+                const f = root.limitSections()[0]
+                B.folderAction("delete", JSON.stringify({ id: f.id }))
+                root.limitWait = 0
+                return
+            }
+            // One at a time: the next once the last is listed.
+            if (root.limitSections().length < root.limitMade && root.limitWait++ < 15) return
+            if (root.limitMade >= 60) { root.check("a section limit within 60", false); root.limitPhase = "cleanup"; return }
+            root.limitMade++; root.limitWait = 0
+            B.folderAction("create", JSON.stringify({ name: "OST limit check " + (root.limitMade < 10 ? "0" : "") + root.limitMade, item: "", from: "" }))
+        } else if (root.limitPhase === "items") {
+            if (root.limitSeen === "MaxItemsPerFolderThreshold") {
+                root.check("the 51st item is refused: MaxItemsPerFolderThreshold, Teams' 50-item message", true)
+                root.shot("limititems")
+                root.limitPhase = "cleanup"; root.limitWait = 0
+                return
+            }
+            const f = root.limitSections()[0]
+            if (!f) return
+            if (root.limitChats.length === 0) root.limitChats = L.chats.filter(c => !(c.id in L.sectioned)).map(c => c.id)
+            if (f.items.length < root.limitAdded && root.limitWait++ < 15) return
+            if (root.limitAdded >= root.limitChats.length || root.limitAdded >= 60) { root.check("an item limit within " + root.limitAdded + " chats", false); root.limitPhase = "cleanup"; return }
+            root.limitWait = 0
+            B.folderAction("move", JSON.stringify({ item: root.limitChats[root.limitAdded++], to: f.id, from: "" }))
+        } else if (root.limitPhase === "cleanup") {
+            const left = root.limitSections()
+            if (left.length === 0) {
+                root.check("every OST limit check section is gone again", true)
+                console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit()
+                return
+            }
+            if (root.limitWait++ % 3 === 0) B.folderAction("delete", JSON.stringify({ id: left[0].id }))
+        }
+    }
+    function iconStep(s) {
+        const w = root.win, L = root.list, d = L.sectionDialogForTest()
+        if (s === 0) { root.refs.kRail.current = "chat"; w.requestActivate(); L.clearFilters() }
+        else if (root.iconPhase === "limits") { root.limitStep(s) }
+        else if (root.iconPhase === "cleanup") {
+            if (s === 2) {
+                const mine = L.folders.filter(f => f.kind === "UserCreated" && f.title.indexOf("OST icon check") === 0)
+                root.log("removing", mine.map(f => f.title).join(", "))
+                for (const f of mine) root.refs.kChatBackend.folderAction("delete", JSON.stringify({ id: f.id }))
+            }
+            else if (s === 8) {
+                root.check("no OST icon check section is left", !L.folders.some(f => f.title.indexOf("OST icon check") === 0))
+                console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit()
+            }
+        }
+        else if (s === 2) {
+            d.create("", "")
+            root.check("Create a new section: the icon button is Add icon, and has the focus", d.iconButtonForTest.Accessible.name === "Add icon" && d.emoji === "" && d.iconButtonForTest.activeFocus)
+            d.iconPressed()
+        }
+        else if (s === 3) {
+            const p = d.iconPickerForTest
+            root.check("Add icon opens the emoji picker (318 x 427)", p.opened && p.width === 318 && p.height === 427)
+            root.shot("iconpicker")
+        }
+        else if (s === 4) d.iconPickerForTest.contentItem.choose("heart")
+        else if (s === 5) {
+            root.check("a pick shows Heart on the button and gives it the focus", d.emoji === "heart" && !d.iconPickerForTest.opened && d.iconButtonForTest.Accessible.name === "Section icon heart" && d.iconButtonForTest.activeFocus)
+            d.setNameForTest(root.iconName)
+            root.shot("iconcreate")
+            d.confirm()
+        }
+        else if (s === 10) {
+            const f = root.iconFolder()
+            root.check("the new section comes back with its icon (heart)", !!f && f.emoji === "heart")
+            const h = f ? L.rowsForTest["sec:" + L.sectionKey(f)] : null
+            root.check("its header draws the icon before the name", !!h && h.emoji === "heart")
+            root.shot("iconheader")
+            if (!f) root.step = 40
+        }
+        else if (s === 11) {
+            const f = root.iconFolder()
+            d.rename(f)
+            root.check("Rename: the icon is there and Save waits for a change", d.emoji === "heart" && !d.canConfirm)
+            d.iconPressed()
+        }
+        else if (s === 12) {
+            const m = d.iconMenuForTest
+            root.check("with an icon the button opens Section icon: Change / Remove", m.opened && root.labels(m.items) === "[Section icon], Change, Remove" && m.width === 128)
+            root.shot("iconmenu")
+        }
+        else if (s === 13) {
+            d.iconMenuForTest.close()
+            d.iconMenuForTest.picked(2)
+        }
+        else if (s === 14) {
+            root.check("Remove takes the icon off and enables Save", d.emoji === "" && d.canConfirm && d.iconButtonForTest.Accessible.name === "Add icon")
+            d.iconPressed()
+        }
+        else if (s === 15) {
+            d.iconPickerForTest.contentItem.choose("like")
+        }
+        else if (s === 16) {
+            root.check("then Like", d.emoji === "like")
+            d.confirm()
+        }
+        else if (s === 21) {
+            const f = root.iconFolder()
+            root.check("the icon change is saved and read back as Like (likeWithFaceMSER)", !!f && f.emoji === "like")
+            root.shot("iconlike")
+        }
+        else if (s >= 23) { console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit() }
+    }
+    // --chat-community-check (TASK-0609 #6): a community row's menu as
+    // Teams desktop 26304's (OST Test 2, 2026-12-11): Move to section ▸,
+    // Hide | Copy link | Leave; Copy link puts Teams' link; Leave asks
+    // "Are you sure you want to leave {name}?" (answered No); Move to
+    // section ▸ Favorites moves it there (out of Communities) with Remove
+    // from section in its menu, held a minute for Teams to show, then
+    // Remove from section puts it back. Hide and Leave themselves aren't
+    // done (Teams has no way back from them).
+    readonly property bool communityCheck: Qt.application.arguments.indexOf("--chat-community-check") >= 0
+    // (Reads the clipboard's text.)
+    TextEdit { id: clipReader; visible: false }
+    property var community: null
+    property int communityWaits: 0
+    function communityRow(id) { return root.list.rowsForTest[id] }
+    function sectionHas(kind, id) { const s = root.list.sections.find(x => x.folder.kind === kind); return !!s && s.rows.some(r => r.type === "community" && r.community.id === id) }
+    function communityStep(s) {
+        const w = root.win, L = root.list
+        if (s === 0) { root.refs.kRail.current = "chat"; w.requestActivate(); L.clearFilters() }
+        else if (s === 4) {
+            // (The communities come with the sync: up to 40 s.)
+            if (L.communities.length === 0 && root.communityWaits++ < 50) { root.step = 4; return }
+            root.log("communities:", L.communities.map(c => c.name).join(", "))
+            root.community = L.communities.find(c => c.name === "OST Test Community") || L.communities[0] || null
+            const c = root.community
+            const r = c ? root.communityRow(c.id) : null
+            root.check("a community row to test", !!r)
+            if (!r) { root.step = 200; return }
+            root.check("it's in Communities", root.sectionHas("EngageCommunities", c.id))
+            r.openMenu(0, 0, null)
+            const m = r.menu
+            root.check("its menu: Move to section, Hide, Copy link, Leave", !!m && m.opened && root.labels(m.items) === "Move to section, Hide, Copy link, Leave")
+            const sub = m ? root.labels(m.items[0].submenu) : ""
+            root.check("Move to section ▸ Favorites (and your sections), New section", sub.indexOf("Favorites") === 0 && sub.endsWith("New section"))
+            root.log("menu:", m ? root.labels(m.items) : "", "| move to:", sub)
+            root.shot("communitymenu")
+        }
+        else if (s === 5) {
+            root.communityRow(root.community.id).menu.close()
+            root.refs.kChatBackend.communityAction("link", root.community.id)
+        }
+        else if (s === 6) {
+            clipReader.text = ""
+            clipReader.paste()
+            const link = clipReader.text
+            root.check("Copy link: Teams' link to it", link.indexOf("https://teams.microsoft.com/l/entity/683f3525-d193-4a67-8d91-22093beab1ca?context=%7B%22contextType%22%3A%22engageCommunity%22%2C%22internalId%22%3A%22" + encodeURIComponent(root.community.id)) === 0 && link.indexOf(encodeURIComponent("/all")) > 0)
+            L.askLeaveCommunity(root.community)
+        }
+        else if (s === 7) {
+            const d = L.communityLeaveAskForTest()
+            root.check("Leave asks \"Are you sure you want to leave " + root.community.name + "?\" (No / Yes), the keyboard on No", !!d && d.opened && d.community.id === root.community.id && root.win.activeFocusItem && root.win.activeFocusItem.Accessible.name === "No")
+            root.shot("communityleave")
+        }
+        else if (s === 8) {
+            const d = L.communityLeaveAskForTest()
+            if (d) d.close()
+            const fav = L.favoritesFolder
+            root.check("there's a Favorites section to move it to", !!fav && !!fav.id)
+            if (!fav || !fav.id) { root.step = 200; return }
+            root.refs.kChatBackend.folderAction("add", JSON.stringify({ item: root.community.id, to: fav.id, from: "" }))
+        }
+        else if (s === 14) {
+            const id = root.community.id
+            root.check("Move to section ▸ Favorites: it's in Favorites and out of Communities", root.sectionHas("Favorites", id) && !root.sectionHas("EngageCommunities", id))
+            const r = root.communityRow(id)
+            if (r) {
+                r.openMenu(0, 0, null)
+                root.check("there, its menu adds Remove from section", root.labels(r.menu.items) === "Move to section, Remove from section, Hide, Copy link, Leave")
+                root.shot("communityfav")
+                r.menu.close()
+            }
+            root.log("in Favorites now; Teams can look for a minute")
+        }
+        else if (s === 90) {
+            const fav = L.favoritesFolder
+            root.refs.kChatBackend.folderAction("remove", JSON.stringify({ item: root.community.id, from: fav.id }))
+        }
+        else if (s === 97) {
+            const id = root.community.id
+            root.check("Remove from section: back in Communities", !root.sectionHas("Favorites", id) && root.sectionHas("EngageCommunities", id))
+        }
+        else if (s >= 99) { console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit() }
+    }
     // --chat-channel-check=<phase> (TASK-0609 #10/#11): a private and a
     // shared channel in OST Test Team. setup (ost-test1, the team's owner):
     // makes both with OST Test 2 and OST Test 3, checks the owner's menu
@@ -514,7 +744,20 @@ Item {
     // both.
     readonly property string channelPhase: { const a = Qt.application.arguments.find(x => x.startsWith("--chat-channel-check=")); return a ? a.split("=")[1] : "" }
     readonly property var testChannelNames: ["OST leave check private", "OST leave check shared"]
+    // (make: one private channel, named anew each time since a deleted
+    // channel's name stays taken; cleanup deletes every "OST delete check"
+    // and "OST leave check" channel through OST.)
+    readonly property string deleteCheckName: "OST delete check " + Qt.formatDateTime(new Date(), "MMdd-hhmm")
+    function isTestChannelName(n) { return n.startsWith("OST delete check") || n.startsWith("OST leave check") }
     property string cs: "start"
+    property var tagLoads: []
+    Connections {
+        target: root.channelPhase === "tags" && root.refs ? root.refs.kChatBackend : null
+        function onChannelActionResultChanged() {
+            const r = JSON.parse(root.refs.kChatBackend.channelActionResult || "{}")
+            if (r.op === "tags-load") root.tagLoads = root.tagLoads.concat([{ channel: r.channel, ok: r.ok, error: r.error || "" }])
+        }
+    }
     property var csData: ({})
     property int csDeadline: 0
     function testTeam() { return root.list.teams.find(t => t.name === "OST Test Team") || null }
@@ -537,6 +780,23 @@ Item {
             if (root.channelPhase === "setup") { B.channelAction("add-member-search", t.id, t.thread_id, "OST Test"); root.csGo("people") }
             else if (root.channelPhase === "leave") root.csGo("listed", 120)
             else if (root.channelPhase === "cleanup") root.csGo("delete")
+            else if (root.channelPhase === "make") {
+                if ((t.channels || []).some(c => (c.channel_type || 0) === 1 && c.name.startsWith("OST delete check"))) { root.log("a delete-check channel is already there"); finish(); return }
+                B.channelAction("create-channel", t.id, t.thread_id, JSON.stringify({ name: root.deleteCheckName, description: "", type: "Private", layout: "PostReply", recommend: false }))
+                root.csGo("made", 150)
+            }
+            else if (root.channelPhase === "tags") {
+                // Manage channel tags on a private channel of the team: the
+                // item, Manage channel on Tags, the channel's own tags read.
+                const pv = (t.channels || []).find(c => (c.channel_type || 0) === 1)
+                if (!pv) { root.check("a private channel in OST Test Team", false); finish(); return }
+                const a = root.menuLabels(pv)
+                root.log("private channel menu:", a)
+                root.check("Manage channel tags after Manage channel on a private channel", a.indexOf("Manage channel tags") > a.indexOf("Manage channel") && a.indexOf("Manage team tags") < 0)
+                root.csData = { ch: pv.id }
+                L.manageChannelTags(pv.id)
+                root.csGo("tagsRead", 60)
+            }
             return
         }
         if (root.cs === "people") {
@@ -640,9 +900,31 @@ Item {
             finish()
             return
         }
+        if (root.cs === "tagsRead") {
+            // (Every tags-load outcome is noted as it comes: Manage channel
+            // makes other calls that would hide it from a look at the last.)
+            const mc = root.refs.kManageChannel
+            if (s % 5 === 0) root.log("manage channel:", mc ? mc.channelId : "-", "tab", mc ? mc.tab : "-", "tags seen", root.tagLoads.length)
+            const mine = root.tagLoads.find(r => r.channel === root.csData.ch)
+            if (!mine) return
+            root.check("Manage channel opens on Tags", !!mc && mc.tab === "tags")
+            root.check("Manage channel ▸ Tags reads the channel's own tags", mine.ok)
+            if (!mine.ok) root.log(mine.error)
+            root.shot("channel-tags")
+            finish()
+            return
+        }
+        if (root.cs === "made") {
+            const r = root.csResult()
+            if (r.op !== "create-channel") return
+            root.check("made " + root.deleteCheckName, r.ok)
+            if (r.ok) root.log("its thread:", r.data.id); else root.log(r.error)
+            finish()
+            return
+        }
         if (root.cs === "delete") {
-            const left = root.testChannelNames.map(n => root.testChannel(n)).filter(c => !!c)
-            if (!left.length) { root.check("both test channels deleted", true); finish(); return }
+            const left = (t.channels || []).filter(c => root.isTestChannelName(c.name || ""))
+            if (!left.length) { root.check("the test channels deleted through OST", true); finish(); return }
             if (!root.csData.sent) { for (const c of left) B.channelAction("delete-channel", t.id, c.id, ""); root.csData = { sent: true }; return }
             if (s % 10 === 0) B.reloadTeams()
             return

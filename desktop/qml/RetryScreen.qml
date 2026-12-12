@@ -24,7 +24,10 @@ import QtQuick
 // - notAllowedToJoinBreakoutRoom (a breakout room that refused us, in the
 //   room's window): "You don't have access to this room", "The room isn't
 //   open yet, or you might have been assigned to a different one.",
-//   Dismiss.
+//   Dismiss;
+// - callDropped / callDroppedMeeting and networkReconnect /
+//   networkReconnectMeeting (TASK-0628, docs/spec/call-and-meeting-window.md
+//   §12a2): the call's media went, without or after reconnecting.
 Rectangle {
     id: rs
     /// "deniedFromLobby", "notAdmittedForLongTime", "removed" or
@@ -40,7 +43,20 @@ Rectangle {
         removed: { icon: "", title: qsTr("Removed from the meeting"), description: qsTr("Someone just removed you from the meeting. You can try to rejoin."), retry: qsTr("Rejoin") },
         // A breakout room that refused us (403 / 5745): no icon, and not
         // rejoinable (Teams' checkBreakoutRoomsConditions), so Dismiss only.
-        notAllowedToJoinBreakoutRoom: { icon: "", title: qsTr("You don't have access to this room"), description: qsTr("The room isn't open yet, or you might have been assigned to a different one."), retry: "" }
+        notAllowedToJoinBreakoutRoom: { icon: "", title: qsTr("You don't have access to this room"), description: qsTr("The room isn't open yet, or you might have been assigned to a different one."), retry: "" },
+        // An email-passcode user the meeting doesn't list (403 / 5861,
+        // Teams' isEmailNotInvitedToMeeting). (Teams' "Verify my email"
+        // isn't built: Dismiss only.)
+        emailNotInvited: { icon: "prohibited-20", title: qsTr("You have been denied access to this meeting based on its settings. You may verify your email to get access to the meeting."), description: "", retry: "" },
+        // The call's media path went and didn't come back (Teams' CallDrop
+        // / callDropped props, TASK-0628): Rejoin call.
+        callDropped: { icon: "call-end", title: qsTr("Your call has dropped"), description: qsTr("The connection has been lost, you may need to call again to connect."), retry: qsTr("Rejoin call") },
+        callDroppedMeeting: { icon: "call-end", title: qsTr("Oh dear! Your call has dropped. Please try again."), description: "", retry: qsTr("Rejoin call") },
+        // Reconnecting failed (Teams' 2pNetworkReconnectError /
+        // NetworkReconnectError: the call-missed glyph, "Call back" for a
+        // call, "Rejoin" for a meeting).
+        networkReconnect: { icon: "call-missed-20", title: qsTr("Call dropped"), description: qsTr("Sorry we couldn't reconnect your call. Make sure you have an internet connection and try calling back."), retry: qsTr("Call back") },
+        networkReconnectMeeting: { icon: "call-missed-20", title: qsTr("Call dropped"), description: qsTr("Sorry we couldn't get you back into the meeting. Make sure you have an internet connection and try to rejoin."), retry: qsTr("Rejoin") }
     })[reason] || { icon: "", title: "", description: "", retry: "" }
 
     Column {

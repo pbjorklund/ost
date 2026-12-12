@@ -91,6 +91,10 @@ pub struct Tab {
     /// Page tab of its own shows "Page" after Shared until someone opens
     /// it, which makes the page and a real tab with this id.
     pub lie: bool,
+    /// Its app has a meeting side panel in this conversation's scope
+    /// ([`AppFlags::side_panel_in`]): a meeting's tab the call window can
+    /// open (PlatformTabSection).
+    pub meeting_side_panel: bool,
 }
 
 /// What a tab's URLs may be told about where they are, as Teams fills
@@ -174,6 +178,24 @@ pub struct AppFlags {
     /// canUpdateConfiguration`, Teams' tabPermission.canUpdateConfig):
     /// Settings.
     pub can_update_config: bool,
+    /// It has a meeting side panel in a group chat (a meeting chat), and in
+    /// a team (a channel meeting): a tab in that scope whose context
+    /// includes meetingSidePanel, or whose meetingSurfaces include
+    /// sidePanel ([`super::store_content::meeting_side_panel`]).
+    pub side_panel_chat: bool,
+    pub side_panel_team: bool,
+}
+
+impl AppFlags {
+    /// Its meeting side panel in a channel meeting (`team`) or a meeting
+    /// chat.
+    pub fn side_panel_in(&self, team: bool) -> bool {
+        if team {
+            self.side_panel_team
+        } else {
+            self.side_panel_chat
+        }
+    }
 }
 
 /// A tab's menus, as Teams builds them (`We` plus its `c` / `m` filters,
@@ -550,6 +572,8 @@ pub fn app_flags(d: &serde_json::Value) -> AppFlags {
             .pointer("/galleryTabs/0/canUpdateConfiguration")
             .and_then(|v| v.as_bool())
             .unwrap_or(false),
+        side_panel_chat: super::store_content::meeting_side_panel(d, "groupchat"),
+        side_panel_team: super::store_content::meeting_side_panel(d, "team"),
     }
 }
 
@@ -863,6 +887,7 @@ fn tabs_from(
         config_url: String::new(),
         creator: String::new(),
         lie: false,
+        meeting_side_panel: false,
     }];
     for t in pinned {
         let id = str_at(t, "/id");
@@ -901,6 +926,7 @@ fn tabs_from(
                 .find(|c| !c.is_empty())
                 .unwrap_or_default(),
             lie: false,
+            meeting_side_panel: false,
             id,
             app_id,
             kind,
@@ -928,6 +954,8 @@ fn fill_menus(tabs: &mut [Tab], can_update: bool, perms: &HashMap<String, AppFla
         let can_left = pos.is_some_and(|p| p > 0);
         let can_right = pos.is_some_and(|p| p + 1 < movable.len());
         let app = perms.get(&tab.app_id).copied().unwrap_or_default();
+        // (A channel's tabs: a channel meeting's, in the team scope.)
+        tab.meeting_side_panel = app.side_panel_in(true);
         let (mut menu, mut context) = menus(tab.kind, can_update, app, can_left, can_right);
         if tab.lie {
             let moves = |m: &MenuItem| m.key == "moveLeft" || m.key == "moveRight";
@@ -1021,6 +1049,7 @@ fn lie_page(channel_id: &str, taken: &[String]) -> Tab {
         config_url: String::new(),
         creator: String::new(),
         lie: true,
+        meeting_side_panel: false,
     }
 }
 
@@ -1400,6 +1429,21 @@ mod tests {
             .collect()
     }
 
+    // Only an app with a meeting side panel is a meeting's app tab: Polls'
+    // gallery tab has the meetingSidePanel context, Word's is a chat tab.
+    #[test]
+    fn a_tabs_app_is_a_meeting_app_only_with_a_meeting_side_panel() {
+        let polls = serde_json::json!({ "galleryTabs": [{ "scopes": ["groupchat", "team"], "context": ["meetingSidePanel", "meetingChatTab"] }] });
+        let word = serde_json::json!({ "galleryTabs": [{ "scopes": ["groupchat", "team"], "context": ["privateChatTab", "channelTab"] }] });
+        let surfaces = serde_json::json!({ "galleryTabs": [{ "scopes": ["team"], "meetingSurfaces": ["sidePanel"] }] });
+        assert!(app_flags(&polls).side_panel_in(false) && app_flags(&polls).side_panel_in(true));
+        assert!(!app_flags(&word).side_panel_in(false) && !app_flags(&word).side_panel_in(true));
+        // A team-only side panel isn't a meeting chat's.
+        assert!(app_flags(&surfaces).side_panel_in(true));
+        assert!(!app_flags(&surfaces).side_panel_in(false));
+        assert!(!app_flags(&serde_json::json!({})).side_panel_in(false));
+    }
+
     /// The menus Windows Teams showed for OST Test Team › General
     /// (read from the live client, 2026-11-06).
     #[test]
@@ -1444,6 +1488,8 @@ mod tests {
             AppFlags {
                 device_permissions: true,
                 can_update_config: false,
+                side_panel_chat: false,
+                side_panel_team: false,
             },
         )]);
         let t = tabs_from(&pinned, &TabContext::default(), true, &perms);
@@ -1621,6 +1667,7 @@ mod tests {
             config_url: String::new(),
             creator: String::new(),
             lie: false,
+            meeting_side_panel: false,
         };
         let v = conversation_post(
             "19:a@thread.tacv2",
@@ -1802,6 +1849,7 @@ mod tests {
             config_url: String::new(),
             creator: String::new(),
             lie: false,
+            meeting_side_panel: false,
         };
         let (link, html) = copy_link(&tab, "19:ab@thread.tacv2", "g-1", "t-1");
         assert_eq!(

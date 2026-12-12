@@ -7121,38 +7121,109 @@ pub fn favorites_from_properties(json: &str) -> Vec<String> {
     list.into_iter().map(|(_, id)| id).collect()
 }
 
-/// Chats with messages from someone else newer than our read horizon.
+/// Chats with messages from someone else newer than our read horizon:
+/// every one of them, as Teams' full sync knows them (TASK-0707: a chat
+/// past the service's latest hundred, OST TEST 348 invite or "Event
+/// group: Quarterly all-hands", was read in OST and unread in Teams).
 pub async fn unread_chat_ids(client: &TeamsClient) -> Result<Vec<String>> {
-    Ok(chat_unread_states(client)
+    Ok(chat_unread_pages(client, ALL_CONVERSATION_PAGES)
         .await?
         .into_iter()
         .filter_map(|(id, unread)| unread.then_some(id))
         .collect())
 }
 
+/// The slices of conversations an unread read follows (a hundred each;
+/// Teams' list holds a few hundred chats).
+const ALL_CONVERSATION_PAGES: usize = 20;
+
 /// The latest-changed conversations (the chat service's first hundred) and
-/// whether each is unread by Teams' rule (`is_unread`).
+/// whether each is unread by Teams' rule (`is_unread`): what a change
+/// pushed for some chats needs (they're among the latest).
 pub async fn chat_unread_states(client: &TeamsClient) -> Result<Vec<(String, bool)>> {
-    let url = format!(
+    chat_unread_pages(client, 1).await
+}
+
+/// [`chat_unread_states`] over up to `pages` slices: the service hands the
+/// conversations out latest-changed first, its `_metadata.backwardLink`
+/// the older ones. The first slice failing is an error; a later one ends
+/// the read with what came.
+async fn chat_unread_pages(client: &TeamsClient, pages: usize) -> Result<Vec<(String, bool)>> {
+    let mut url = format!(
         "{}/v1/users/ME/conversations?view=msnp24Equivalent&pageSize=100",
         client.chat_service_url()
     );
-    let v: serde_json::Value = client
-        .chat_get(&url)
-        .await?
-        .json()
-        .await
-        .context("Conversations reply")?;
     let me = client.self_mri().unwrap_or_default();
-    Ok(v.get("conversations")
-        .and_then(|c| c.as_array())
-        .into_iter()
-        .flatten()
-        .filter_map(|c| {
-            let id = c.get("id").and_then(|i| i.as_str())?;
-            Some((id.to_string(), is_unread(c, &me)))
-        })
-        .collect())
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for page in 0..pages.max(1) {
+        let v: serde_json::Value = match async {
+            client
+                .chat_get(&url)
+                .await?
+                .json::<serde_json::Value>()
+                .await
+                .context("Conversations reply")
+        }
+        .await
+        {
+            Ok(v) => v,
+            Err(e) if page == 0 => return Err(e),
+            Err(e) => {
+                tracing::warn!("unread states, older conversations: {e:#}");
+                break;
+            }
+        };
+        for c in v
+            .get("conversations")
+            .and_then(|c| c.as_array())
+            .into_iter()
+            .flatten()
+        {
+            let Some(id) = c.get("id").and_then(|i| i.as_str()) else {
+                continue;
+            };
+            if !seen.insert(id.to_string()) {
+                continue;
+            }
+            let unread = is_unread(c, &me);
+            // OST_DEBUG_UNREAD=1: what decided each chat (TASK-0707).
+            if std::env::var_os("OST_DEBUG_UNREAD").is_some() {
+                let s = |p: &str| {
+                    c.pointer(p)
+                        .and_then(|v| v.as_str())
+                        .unwrap_or_default()
+                        .to_string()
+                };
+                tracing::info!(
+                    "UNREAD-SERVICE {id} unread={unread} topic={:?} last.id={} type={} from={} horizon={:?} bookmark={:?}",
+                    s("/threadProperties/topic"),
+                    s("/lastMessage/id"),
+                    s("/lastMessage/messagetype"),
+                    s("/lastMessage/from")
+                        .rsplit('/')
+                        .next()
+                        .unwrap_or_default(),
+                    s("/properties/consumptionhorizon"),
+                    s("/properties/consumptionHorizonBookmark"),
+                );
+            }
+            out.push((id.to_string(), unread));
+        }
+        let back = v
+            .pointer("/_metadata/backwardLink")
+            .and_then(|l| l.as_str())
+            .unwrap_or_default();
+        if back.is_empty() {
+            break;
+        }
+        url = if back.contains("pageSize=") {
+            back.to_string()
+        } else {
+            format!("{back}&pageSize=100")
+        };
+    }
+    Ok(out)
 }
 
 /// Teams' control messages (shared worker 43546 `KAU`): their author is
@@ -10433,3 +10504,11 @@ mod net_tests;
 #[cfg(test)]
 #[path = "messages_event_text_tests.rs"]
 mod event_text_tests;
+
+#[cfg(test)]
+#[path = "messages_names_net_tests.rs"]
+mod names_net_tests;
+
+#[cfg(test)]
+#[path = "messages_more_text_tests.rs"]
+mod more_text_tests;

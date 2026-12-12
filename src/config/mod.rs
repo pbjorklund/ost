@@ -385,7 +385,7 @@ static CACHE: ConfigCache = ConfigCache::new();
 /// returns it and [`Config::save`] replaces it, on this thread only, so a
 /// test that signs in, refreshes or signs out never reads or writes the
 /// real profile.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 pub(crate) mod test_config {
     use super::Config;
     use std::cell::RefCell;
@@ -397,6 +397,14 @@ pub(crate) mod test_config {
 
     pub(crate) fn get() -> Option<Arc<Config>> {
         CONFIG.with(|c| c.borrow().clone())
+    }
+
+    /// Whether this thread's process-wide caches (minted tokens, Loop's,
+    /// the account's) are kept apart from other threads': always in the
+    /// engine's own tests, and with `test-support` only while a test
+    /// signed this thread in (no test server: as in a release).
+    pub(crate) fn isolated() -> bool {
+        cfg!(test) || get().is_some()
     }
 
     pub(crate) fn set(config: Option<Config>) {
@@ -596,7 +604,7 @@ impl Config {
     /// keyring is read, so a keyring waiting on its unlock prompt doesn't
     /// hold up a caller that finds the config kept.
     pub fn shared() -> Result<Arc<Self>> {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if let Some(c) = test_config::get() {
             return Ok(c);
         }
@@ -737,7 +745,7 @@ impl Config {
     /// file (`OST_NO_KEYRING=1` or Settings), which is created owner-only
     /// (0600) and replaced atomically.
     pub fn save(&self) -> Result<()> {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         if test_config::replace(self) {
             return Ok(());
         }

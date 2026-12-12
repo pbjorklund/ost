@@ -200,7 +200,10 @@ Rectangle {
     }
 
     // Synced settings (user properties parsed; the middle tier's).
-    readonly property var synced: settingsBackend.settingsJson ? JSON.parse(settingsBackend.settingsJson) : ({ props: {}, mt: {} })
+    // (settingsBackend through one property: qmllint sees `root.sb.x` as
+    // qualified.)
+    readonly property var sb: settingsBackend
+    readonly property var synced: root.sb.settingsJson ? JSON.parse(root.sb.settingsJson) : ({ props: {}, mt: {} })
     readonly property var props: synced.props || {}
     readonly property var mt: synced.mt || {}
     function prop(name, path, dflt) {
@@ -237,18 +240,28 @@ Rectangle {
     /// Test hooks: the Recognition dialogs.
     function faceDialogForTest() { return faceDialog }
     function voiceDialogForTest() { return voiceDialog }
-    // Teams' sounds, previewed here (assets/sounds, Teams' own files).
-    MediaPlayer {
-        id: preview
-        property string playingFile: ""
-        audioOutput: AudioOutput {}
-        onPlaybackStateChanged: if (playbackState === MediaPlayer.StoppedState) playingFile = ""
+    // Teams' sounds, previewed here (assets/sounds, Teams' own files). The
+    // player is made at the first preview: a media player loads Qt
+    // Multimedia's backend when it's made, which Settings' first open
+    // shouldn't wait for (TASK-0492).
+    Component {
+        id: previewPlayer
+        MediaPlayer {
+            audioOutput: AudioOutput {}
+        }
     }
+    property var preview: null
+    /// The sound being previewed.
+    property string previewFile: ""
     function previewSound(file) {
+        if (!preview) {
+            preview = previewPlayer.createObject(root)
+            preview.playbackStateChanged.connect(() => { if (preview.playbackState === MediaPlayer.StoppedState) root.previewFile = "" })
+        }
         preview.stop()
-        if (preview.playingFile === file) { preview.playingFile = ""; return }
+        if (root.previewFile === file) { root.previewFile = ""; return }
         preview.source = "../assets/sounds/" + file + ".mp3"
-        preview.playingFile = file
+        root.previewFile = file
         preview.play()
     }
     /// Teams' sound names (settings-app `T`, files in assets/sounds).
@@ -273,7 +286,7 @@ Rectangle {
         property string label: qsTr("Preview sound")
         width: 32; height: 31.3; radius: 4
         color: pbHover.hovered ? theme.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: preview.playingFile === pb.file ? "stop-20-filled" : "play-20"; size: 20; color: theme.onFill(pb, theme.text) }
+        FluentIcon { anchors.centerIn: parent; name: root.previewFile === pb.file ? "stop-20-filled" : "play-20"; size: 20; color: theme.onFill(pb, theme.text) }
         HoverHandler { id: pbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.previewSound(pb.file) }
         Accessible.role: Accessible.Button
@@ -574,10 +587,13 @@ Rectangle {
                 color: theme.onFill(ni, ni.sel ? theme.text : theme.textStrong)
             }
             HoverHandler { id: nh; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: { root.page = ni.def.key; root.subPage = "" } }
+            // (A click and an assistive technology's press: TASK-0662.)
+            function select() { root.page = ni.def.key; root.subPage = "" }
+            TapHandler { onTapped: ni.select() }
             Accessible.role: Accessible.PageTab
             Accessible.name: def.label
             Accessible.selected: sel
+            Accessible.onPressAction: ni.select()
         }
         // While the box has a query its results take the pages' place
         // (About too).
@@ -903,7 +919,8 @@ Rectangle {
                 id: regionalCard
                 visible: root.page === "general" && !root.subPage
                 icon: "local-language-20"; title: qsTr("Language and regional formats")
-                subtitle: qsTr("Please restart OST to apply language settings. Date and time format settings are applied automatically.")
+                // (Teams 26304's note, testpc1 2026-12-11, TASK-0680.)
+                subtitle: qsTr("Restart OST to apply language and regional format settings")
                 property var opts: JSON.parse(backend.regionalOptionsJson())
                 property bool followOs: opts.followOs
                 property string appLanguage: opts.appLanguage
@@ -948,7 +965,9 @@ Rectangle {
                     width: 258.7; height: 30.7
                     enabled: !regionalCard.followOs
                     options: regionalCard.opts.languages.map(l => ({ key: l.code, label: l.nativeName, sublabel: l.name }))
-                    current: regionalCard.followOs ? "" : regionalCard.appLanguage
+                    // Following the OS: the OS's language, greyed (Teams
+                    // 26304 shows "English (United States)", TASK-0680).
+                    current: regionalCard.followOs ? regionalCard.opts.os.appLanguage : regionalCard.appLanguage
                     accessibleName: qsTr("App language")
                     onPicked: code => regionalCard.appLanguage = code
                 }
@@ -1116,6 +1135,9 @@ Rectangle {
                 subtitle: qsTr("Customize Editor to check for spelling and grammar improvements in up to three languages. If you'd like to include a different language or remove an old one, select Manage spellcheck languages.")
                 trailing: Component { SettingsParts.Button { label: qsTr("Manage"); onClicked: root.subPage = "spellcheck" } }
                 property var st: JSON.parse(settingsBackend.editorSettingsJson())
+                /// The languages you saved (Teams 26304 lists only those:
+                /// with none, the card is its text and Manage, TASK-0680).
+                readonly property var saved: st.saved || []
                 property string selected: ""
                 Connections {
                     target: settingsBackend
@@ -1125,14 +1147,14 @@ Rectangle {
                 function nameOf(code) { const l = st.supported.find(x => x.code === code); return l ? l.native : code }
                 Column {
                     width: parent.width
-                    topPadding: editorSpellCard.st.languages.length ? 10 : 0
+                    topPadding: editorSpellCard.saved.length ? 10 : 0
                     Repeater {
-                        model: editorSpellCard.st.languages
+                        model: editorSpellCard.saved
                         SettingsParts.RadioRow {
                             required property string modelData
                             required property int index
                             label: editorSpellCard.nameOf(modelData)
-                            checked: (editorSpellCard.selected || editorSpellCard.st.languages[0]) === modelData
+                            checked: (editorSpellCard.selected || editorSpellCard.saved[0]) === modelData
                             onPicked: editorSpellCard.selected = modelData
                         }
                     }
@@ -1140,7 +1162,7 @@ Rectangle {
                 // The chosen language's options (Teams' measured layout): Correct
                 // words while typing, then each category's switch over its
                 // checkboxes (greyed while the category is off).
-                readonly property string optLang: selected || st.languages[0] || ""
+                readonly property string optLang: selected || saved[0] || ""
                 property var cats: []
                 function loadCats() { cats = optLang ? JSON.parse(settingsBackend.editorCategoriesJson(optLang)).filter(c => c.priority <= 0) : [] }
                 onOptLangChanged: loadCats()
@@ -1610,6 +1632,24 @@ Rectangle {
                     onToggled: v => { settingsBackend.setSetting("allowUrgentWhenMuted", v ? "true" : "false"); checked = v }
                 }
             }
+            // Teams' "When Windows Do not disturb is on, don't show Teams
+            // notifications" (off by default; measured on testpc2
+            // 2026-12-09): the desktop's Do not disturb holds OST's banners
+            // but urgent ones and priority contacts'; the link opens the
+            // desktop's notification settings (KDE or GNOME).
+            SettingsParts.Card {
+                visible: root.page === "notifications" && !root.subPage && !root.personal
+                icon: "alert-snooze-20"; title: qsTr("When Do not disturb is on, don't show OST notifications")
+                trailing: Component { SettingsParts.Toggle { on: root.local("osDndBlock", "false") === "true"; accessibleName: qsTr("When Do not disturb is on, don't show OST notifications"); onToggled: v => { settingsBackend.setSetting("osDndBlock", v ? "true" : "false"); on = v } } }
+                SettingsParts.Link {
+                    visible: root.sb.hasOsSettings("notifications")
+                    text: qsTr("Open Do not disturb settings"); font.pixelSize: 14
+                    height: 20; verticalAlignment: Text.AlignVCenter
+                    onClicked: root.sb.openOsSettings("notifications")
+                    Accessible.role: Accessible.Link
+                    Accessible.name: text
+                }
+            }
             SettingsParts.Card {
                 visible: root.page === "notifications" && !root.subPage
                 icon: "speaker-2-20"; title: qsTr("Sound")
@@ -2053,14 +2093,23 @@ Rectangle {
                     privateMeetingCreated: ["privateMeetingCreated", "privateMeetingUpdated", "privateMeetingCanceled", "channelMeetingCreated", "channelMeetingUpdated", "channelMeetingCanceled", "delegateMeetingCreated", "delegateMeetingUpdated", "delegateMeetingCanceled", "privateMeetingForwarded", "channelMeetingForwarded", "channelMeetingForwardedWithoutOrganizer"],
                     privateMeetingForwardedNotification: ["privateMeetingForwardedNotification", "privateMeetingForwardedNotificationWithAttendee", "privateMeetingForwardedNotificationWithTwoAttendee", "privateMeetingForwardedNotificationWithAttendeeAndTotal"]
                 })
+                // (Activity's ··· Turn off Calendar is appNotificationEnabled
+                // false: Off here, and a choice here turns the app back on.)
                 function lvl(key) {
+                    if (root.prop("userGraphSettings", [app, "appNotificationEnabled"], true) === false) return 2
                     const a = root.prop("userGraphSettings", [app, "activityGenerationSettings", key], true), t = root.prop("userGraphSettings", [app, "toastSettings", key], false)
                     return t === true ? 0 : a === false ? 2 : 1
                 }
                 function setLvl(key, i) {
                     const act = {}, toast = {}
                     for (const k of groups[key]) { act[k] = i !== 2; toast[k] = i === 0 }
-                    settingsBackend.changeSetting("prop", "userGraphSettings", JSON.stringify({ [app]: { activityGenerationSettings: act, toastSettings: toast } }))
+                    const wasOff = root.prop("userGraphSettings", [app, "appNotificationEnabled"], true) === false
+                    // (Turning the app back on from one row keeps the other
+                    // row Off, as it showed.)
+                    if (wasOff && i !== 2)
+                        for (const other of Object.keys(groups)) if (other !== key) for (const k of groups[other]) { act[k] = false; toast[k] = false }
+                    const on = !wasOff || i !== 2
+                    root.sb.changeSetting("prop", "userGraphSettings", JSON.stringify({ [app]: { activityGenerationSettings: act, toastSettings: toast, appNotificationEnabled: on } }))
                 }
                 Repeater {
                     model: [{ key: "privateMeetingCreated", label: qsTr("New invites, updates and cancellations sent to me") }, { key: "privateMeetingForwardedNotification", label: qsTr("When people forward meetings I’ve organized") }]
@@ -2752,7 +2801,7 @@ Rectangle {
                 trailing: Component { SettingsParts.Button { label: qsTr("Manage priority contacts"); onClicked: root.subPage = "priority" } }
                 SettingsParts.CheckRow {
                     label: qsTr("Set my status to do not disturb when I'm sharing my screen")
-                    sublabel: qsTr("Turning this setting off will change your status to busy and let you receive calls, as well as urgent and priority contact notifications.")
+                    sublabel: qsTr("Turning this setting off will change your status to busy and let you receive calls and notifications.")
                     checked: root.mt.allowAutoDnd !== false
                     onToggled: on => root.setMt("allowAutoDnd", on)
                 }

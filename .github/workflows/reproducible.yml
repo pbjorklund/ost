@@ -7,7 +7,8 @@
 # artifact.
 #
 # Every Monday, when the release workflow, this workflow, the package
-# scripts or how the binaries are compiled and linked change, and by hand:
+# scripts, how the binaries are compiled and linked or the crates compiled
+# in (Cargo.lock, vendor/) change, and by hand:
 #   gh workflow run reproducible.yml -R RandyNorthrup/ost --ref main
 name: Reproducible build
 
@@ -23,9 +24,14 @@ on:
       - desktop/packaging/compare-builds.sh
       - desktop/packaging/build-deb.sh
       - desktop/packaging/build-appimage.sh
+      - desktop/packaging/build-ffmpeg.sh
       - desktop/packaging/build-tarball.sh
       - desktop/packaging/bundled-libraries.sh
       - desktop/packaging/debian/**
+      # Installing the .debs (in the build job) decides which Qt modules
+      # and plugins the AppImage bundles.
+      - desktop/packaging/test-deb-install.sh
+      - desktop/packaging/test-installed-app.sh
       # How the binaries are compiled and linked (profiles, build scripts,
       # linker flags): a change there can break a packaging step, as packed
       # relocations broke linuxdeploy's strip (TASK-0492).
@@ -35,6 +41,11 @@ on:
       - build.rs
       - desktop/build.rs
       - .cargo/**
+      # The crates that are compiled in: a new or updated dependency, or a
+      # vendored crate (qt-build-utils runs qmlcachegen and compiles its C++),
+      # can put a time or a build path in the binary.
+      - Cargo.lock
+      - vendor/**
       # The release link's function order (desktop/build.rs reads it).
       - desktop/link-order.txt.gz
 
@@ -50,23 +61,7 @@ env:
   CARGO_INCREMENTAL: "0"
 
 jobs:
-  source:
-    runs-on: ubuntu-latest
-    outputs:
-      version: ${{ steps.v.outputs.version }}
-      epoch: ${{ steps.v.outputs.epoch }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # As release.yml's version job: the commit's time is SOURCE_DATE_EPOCH.
-      - id: v
-        run: |
-          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
-          { echo "version=$v-repro"; echo "epoch=$(git log -1 --format=%ct)"; } >> "$GITHUB_OUTPUT"
-
   build:
-    needs: source
     runs-on: ubuntu-latest
     container:
       image: ubuntu:26.04
@@ -89,8 +84,6 @@ jobs:
           - name: second
             dir: elsewhere/a-longer/path-to/the-source
     env:
-      V: ${{ needs.source.outputs.version }}
-      SOURCE_DATE_EPOCH: ${{ needs.source.outputs.epoch }}
       CARGO_HOME: /cargo
       CARGO_TARGET_DIR: ${{ github.workspace }}/${{ matrix.dir }}/target
     defaults:
@@ -110,7 +103,30 @@ jobs:
         run: |
           sh desktop/packaging/build-deb.sh --deps-only
           apt-get install -y -q --no-install-recommends liblayershellqtinterface-dev layer-shell-qt curl file \
-            patchelf nlohmann-json3-dev cimg-dev libpng-dev libjpeg-dev
+            patchelf nlohmann-json3-dev cimg-dev libpng-dev libjpeg-dev \
+            nasm libx264-dev libdav1d-dev libva-dev libdrm-dev libssl-dev zlib1g-dev libffmpeg-nvenc-dev
+      # As release.yml's version job: the version from Cargo.toml, and the
+      # commit's time as SOURCE_DATE_EPOCH; both builds read the same commit.
+      # (Here rather than in a job of its own, which cost the run a whole
+      # wait for a runner: TASK-0668.) The checkout has no .git, as git
+      # comes with the build dependencies, after it: the commit alone is
+      # fetched, without its files, into a folder of its own, so the source
+      # tree stays as release.yml's ubuntu job has it.
+      - name: Version and SOURCE_DATE_EPOCH
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          c=$(mktemp -d)
+          git -C "$c" init -q
+          for try in 1 2 3; do
+            git -C "$c" fetch -q --depth=1 --filter=tree:0 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_SHA" && break
+            [ "$try" = 3 ] && exit 1
+            sleep 10
+          done
+          epoch=$(git -C "$c" log -1 --format=%ct FETCH_HEAD)
+          rm -rf "$c"
+          [ -n "$v" ] && [ -n "$epoch" ] || { echo "::error::no version ($v) or commit time ($epoch)"; exit 1; }
+          { echo "V=$v-repro"; echo "SOURCE_DATE_EPOCH=$epoch"; } >> "$GITHUB_ENV"
+          echo "version $v-repro, SOURCE_DATE_EPOCH $epoch (${GITHUB_SHA})"
       # No cache: each build compiles every crate itself.
       - name: .deb
         run: sh desktop/packaging/build-deb.sh "$V" out
@@ -139,6 +155,9 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     container: ubuntu:26.04
+    # The comparison takes a minute or two; diffoscope's report on a
+    # difference can take much longer.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -126,6 +126,12 @@ dev-hooks = []
 # Hooks into private parsers for the fuzz targets in fuzz/ (docs/fuzzing.md).
 # Adds `fuzzing` modules only; nothing else changes. Never in a release.
 fuzzing = []
+# The local HTTPS test server and signed-in test configuration
+# (src/test_support.rs, docs/testing/coverage.md) for the desktop crate's
+# tests: only its dev-dependency turns it on, so it's in test builds only,
+# never in a release. Without a test server started on the thread, the
+# hooks it adds do nothing.
+test-support = []
 
 # One codegen unit: the release binary is 23 MB smaller and starts faster
 # (TASK-0589, docs/perf/benchmarks.md), at the cost of a longer release

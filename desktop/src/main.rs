@@ -16,6 +16,7 @@ mod camera_feed;
 mod clip_edit;
 mod clip_frames;
 mod clip_mask;
+mod desktop_dnd;
 mod ffi;
 mod help_bundle;
 mod hfp_calls;
@@ -51,8 +52,14 @@ use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
 use tracing_subscriber::EnvFilter;
 
 unsafe extern "C" {
-    /// QtWebEngineQuick::initialize() (src/webengine.cpp).
+    /// The graphics API Qt WebEngine needs, as QtWebEngineQuick::initialize()
+    /// sets it (src/webengine.cpp; Qt WebEngine itself is loaded when a web
+    /// page is first shown).
     fn ost_webengine_initialize();
+    /// Qt WebEngine's libraries opened on the calling thread (its QML
+    /// plugin, at Qt's QML path), ahead of the silent renewal; true once
+    /// they are (src/webengine.cpp).
+    fn ost_webengine_preload() -> bool;
     /// Quitting, before the QML engine goes: pending deleteLater()s done,
     /// the web views counted and the web profiles (their pages with them)
     /// closed (src/webengine.cpp).
@@ -77,9 +84,14 @@ unsafe extern "C" {
     fn ost_install_crash_trace(engine: *mut core::ffi::c_void);
     /// FluentIcon's pictures, "image://fluent/…" (src/native.cpp).
     fn ost_add_icon_provider(engine: *mut core::ffi::c_void);
+    /// Drop QQmlApplicationEngine's file selector, whose URL interceptor
+    /// checks every QML file for "+selector" variants (src/native.cpp).
+    fn ost_drop_file_selector(engine: *mut core::ffi::c_void);
     /// Note the time of each user input, for mem_trim's working-set trim
     /// (src/native.cpp).
     fn ost_install_input_watch();
+    /// Report Ctrl's next press once, or stop (src/native.cpp).
+    pub(crate) fn ost_watch_ctrl(on: bool);
     /// The QML engine's network allowlist and rich text's file guard,
     /// with OST's own folders (newline-separated; src/netguard.cpp).
     fn ost_install_net_guard(engine: *mut core::ffi::c_void, roots: *const core::ffi::c_char);
@@ -108,6 +120,13 @@ fn net_guard_roots() -> std::ffi::CString {
         .collect::<Vec<_>>()
         .join("\n");
     std::ffi::CString::new(joined).unwrap_or_default()
+}
+
+/// Ctrl went down while watched (src/native.cpp's input watch, on the GUI
+/// thread): the window warms Qt WebEngine for a web app on Ctrl+1 … 9.
+#[unsafe(no_mangle)]
+pub extern "C" fn ost_ctrl_pressed() {
+    ffi::guard("ost_ctrl_pressed", (), backend::request_ctrl_pressed);
 }
 
 /// HTML pasted or dropped into a rich editor (src/netguard.cpp), as OST's
@@ -319,6 +338,28 @@ fn stderr_level() -> teams_cli::redact::Level {
 
 /// OST's log file (what Help › Collect Support Files packs up):
 /// `$XDG_STATE_HOME/ost/ost-desktop.log`, started afresh each run.
+/// Qt WebEngine's libraries opened on a thread of their own, so the UI
+/// thread doesn't read and relocate them when a web page next imports
+/// QtWebEngine (the silent renewal; TASK-0492), `delay` from now. `then`
+/// runs on that thread once they are open (or couldn't be).
+pub fn preload_webengine(delay: std::time::Duration, then: impl FnOnce() + Send + 'static) {
+    let _ = std::thread::Builder::new()
+        .name("webengine-preload".into())
+        .spawn(move || {
+            std::thread::sleep(delay);
+            let started = std::time::Instant::now();
+            // SAFETY: no arguments; dlopen and Qt's path lookup are safe on
+            // any thread.
+            let ok = unsafe { ost_webengine_preload() };
+            tracing::info!(
+                ok,
+                ms = started.elapsed().as_millis() as u64,
+                "Qt WebEngine preloaded"
+            );
+            then();
+        });
+}
+
 pub fn log_path() -> std::path::PathBuf {
     // (Never the shared temp folder: `main` makes sure there is a home.)
     let dir = teams_cli::private_fs::state_dir().unwrap_or_default();
@@ -905,7 +946,7 @@ fn main() {
     backend::wipe_web_storage_if_signed_out();
     // Before the application: Teams' web apps (Whiteboard…) are embedded.
     // SAFETY: no arguments; on the main thread, once, before the
-    // QGuiApplication exists, as QtWebEngineQuick::initialize requires.
+    // QGuiApplication exists, as the graphics API must be chosen.
     unsafe { ost_webengine_initialize() };
     let mut app = QGuiApplication::new();
     // Wayland compositors match windows to io.github.RandyNorthrup.ost.desktop
@@ -984,6 +1025,19 @@ fn main() {
                 engine.as_mut().get_unchecked_mut() as *mut QQmlApplicationEngine
                     as *mut core::ffi::c_void,
                 roots.as_ptr(),
+            )
+        };
+        // No file selector: OST has no "+selector" files, and its lookups
+        // slowed every QML type load (TASK-0667). After the net guard, as
+        // this loads one object to have the engine make its selector.
+        // SAFETY: the engine as above, on the GUI thread before OST's QML
+        // loads; native.cpp loads one QtObject (and deletes it) so the
+        // engine makes its QQmlFileSelector, deletes that, and keeps no
+        // pointer.
+        unsafe {
+            ost_drop_file_selector(
+                engine.as_mut().get_unchecked_mut() as *mut QQmlApplicationEngine
+                    as *mut core::ffi::c_void,
             )
         };
         // SAFETY: no arguments; on the GUI thread with the application

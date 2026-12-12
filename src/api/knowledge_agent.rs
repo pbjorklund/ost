@@ -2001,3 +2001,7 @@ mod tests {
 #[cfg(test)]
 #[path = "knowledge_agent_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "knowledge_agent_more_tests.rs"]
+mod more_tests;

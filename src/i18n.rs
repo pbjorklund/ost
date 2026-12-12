@@ -99,20 +99,56 @@ impl Catalogue {
             None => serde_json::Map::new(),
         };
         let rows_in: Vec<Vec<Value>> = serde_json::from_str(ids)?;
-        let mut index = HashMap::with_capacity(rows_in.len() * 2);
-        let mut rows = Vec::with_capacity(rows_in.len());
+        let src = |r: &Vec<Value>| {
+            r.first()
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string()
+        };
+        // Teams' translation, else OST's English plural forms.
+        let value = |r: &Vec<Value>, id: &str| {
+            strings
+                .get(id)
+                .cloned()
+                .or_else(|| r.get(4).cloned().filter(|v| !v.is_null()))
+                .unwrap_or(Value::Null)
+        };
+        // A row with nothing for it reads as its English, the same as no
+        // row: in English (no catalogue) that is almost every row, so only
+        // the rows with OST's plural forms are kept, and the others only
+        // where a lookup by its text alone could otherwise reach one of
+        // those (its text has plural forms in another context). The index
+        // of every string's text and id held about 1.4 MB for nothing
+        // (TASK-0492).
+        let plural_sources: std::collections::HashSet<String> = if catalogue.is_none() {
+            rows_in
+                .iter()
+                .filter(|r| r.get(4).is_some_and(|v| !v.is_null()))
+                .map(src)
+                .collect()
+        } else {
+            Default::default()
+        };
+        let mut index = HashMap::with_capacity(if catalogue.is_some() {
+            rows_in.len() * 2
+        } else {
+            64
+        });
+        let mut rows = Vec::with_capacity(if catalogue.is_some() {
+            rows_in.len()
+        } else {
+            64
+        });
         let mut english = HashMap::new();
-        for (i, r) in rows_in.iter().enumerate() {
+        for r in &rows_in {
             let s = |k: usize| r.get(k).and_then(Value::as_str).unwrap_or_default();
             let (source, dis, id) = (s(0), s(1), s(2));
-            // Teams' translation, else OST's English plural forms.
-            rows.push(
-                strings
-                    .get(id)
-                    .cloned()
-                    .or_else(|| r.get(4).cloned())
-                    .unwrap_or(Value::Null),
-            );
+            let v = value(r, id);
+            if catalogue.is_none() && v.is_null() && !plural_sources.contains(source) {
+                continue;
+            }
+            let i = rows.len();
+            rows.push(v);
             index.insert(key(source, dis), i);
             // the id names the string too: tr_id("…", "<ns>:<key>")
             index.insert(key(source, id), i);

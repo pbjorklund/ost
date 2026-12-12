@@ -11,91 +11,30 @@
 //! each device's ManufacturerData and RSSI are its advertisements.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+
 use std::time::{Duration, Instant};
 
-use teams_cli::api::better_together::{Companion, parse_companion};
-use teams_cli::api::rooms::{Beacon, parse_beacon};
 use zbus::{OwnedObjectPath, OwnedVariant, Variant};
 
-/// Teams' state for the Room audio hints.
-#[derive(Debug, Clone, Copy, Default, serde::Serialize)]
-pub struct BleState {
-    /// There is a Bluetooth adapter (Teams' isBleSupported).
-    pub supported: bool,
-    /// It's powered (Teams' isRadioOn).
-    pub radio_on: bool,
+// Its decisions and BlueZ's answers read, apart from the system bus I/O
+// below, so they're measured and unit-tested.
+#[path = "room_ble_logic.rs"]
+mod logic;
+use logic::*;
+pub use logic::{ScanFor, ScanGuard, companions, set_scanning, snapshot};
+
+/// Tests that start scans hold this: the scans wanted are counted
+/// process-wide.
+#[cfg(test)]
+pub(crate) static SCANS_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Tests: a Teams Rooms device heard now (its beacon), as a scan notes it.
+#[cfg(test)]
+pub(crate) fn hear_room_for_tests(b: teams_cli::api::rooms::Beacon) {
+    note_beacon(b, Instant::now());
 }
 
-/// A companion's user id and endpoint bytes.
-type CompanionKey = (String, Option<[u8; 2]>);
-
-struct Shared {
-    state: BleState,
-    seen: std::collections::BTreeMap<String, (Beacon, Instant)>,
-    /// Teams phones heard (Better Together's companion discovery), by
-    /// user and endpoint bytes.
-    companions: std::collections::BTreeMap<CompanionKey, (Companion, Instant)>,
-    scanning: bool,
-    /// Better Together proximity checks running (Teams subscribes to its
-    /// companion discovery for each).
-    companion_scans: u32,
-    /// Room remote proximity checks running (Teams' checkRoomProximity
-    /// subscribes to its nearby rooms for each).
-    remote_scans: u32,
-    task: bool,
-}
-
-static SHARED: Mutex<Shared> = Mutex::new(Shared {
-    state: BleState {
-        supported: false,
-        radio_on: false,
-    },
-    seen: std::collections::BTreeMap::new(),
-    companions: std::collections::BTreeMap::new(),
-    scanning: false,
-    companion_scans: 0,
-    remote_scans: 0,
-    task: false,
-});
-
-fn scanning_wanted() -> bool {
-    let s = SHARED.lock().unwrap_or_else(|e| e.into_inner());
-    s.scanning || s.companion_scans > 0 || s.remote_scans > 0
-}
-
-fn note_companion(c: Companion, now: Instant) {
-    let mut s = SHARED.lock().unwrap_or_else(|e| e.into_inner());
-    s.companions.insert((c.oid.clone(), c.tail), (c, now));
-}
-
-/// The Teams phones heard in the last 30 s, with when each was last heard.
-pub fn companions() -> Vec<(Companion, Instant)> {
-    let mut s = SHARED.lock().unwrap_or_else(|e| e.into_inner());
-    s.companions.retain(|_, (_, at)| at.elapsed() < KEEP);
-    s.companions.values().cloned().collect()
-}
-
-/// Scan for Teams phones while a Better Together proximity check runs.
-pub fn set_companion_scanning(on: bool) {
-    let start = {
-        let mut s = SHARED.lock().unwrap_or_else(|e| e.into_inner());
-        if on {
-            s.companion_scans += 1;
-        } else {
-            s.companion_scans = s.companion_scans.saturating_sub(1);
-        }
-        let start = on && !s.task;
-        if start {
-            s.task = true;
-        }
-        start
-    };
-    if start {
-        spawn_scan();
-    }
-}
-
+/// Start the scan task (BlueZ discovery while anything wants it).
 fn spawn_scan() {
     crate::backend::runtime().spawn(async {
         loop {
@@ -110,109 +49,13 @@ fn spawn_scan() {
     });
 }
 
-/// The scan task stopped: it is cleared, unless scanning was asked for
-/// again meanwhile (that request saw the task still running and left the
-/// scan to it), when it scans again (true). (Review M7a.)
-fn scan_task_ended() -> bool {
-    let mut s = SHARED.lock().unwrap_or_else(|e| e.into_inner());
-    let again = s.scanning || s.companion_scans > 0 || s.remote_scans > 0;
-    if !again {
-        s.task = false;
-    }
-    again
-}
-
-/// Which proximity check a [`ScanGuard`] scans for.
-#[derive(Clone, Copy)]
-pub enum ScanFor {
-    /// A room remote's (set_remote_scanning).
-    Remote,
-    /// Better Together's (set_companion_scanning).
-    Companion,
-}
-
-/// Scanning for one proximity check, until dropped: a check cancelled
-/// midway (its connect timed out) still stops its scan (review M7a).
-pub struct ScanGuard(ScanFor);
-
-impl ScanGuard {
-    pub fn start(kind: ScanFor) -> Self {
-        match kind {
-            ScanFor::Remote => set_remote_scanning(true),
-            ScanFor::Companion => set_companion_scanning(true),
-        }
-        Self(kind)
-    }
-}
-
-impl Drop for ScanGuard {
-    fn drop(&mut self) {
-        match self.0 {
-            ScanFor::Remote => set_remote_scanning(false),
-            ScanFor::Companion => set_companion_scanning(false),
-        }
-    }
-}
-
-fn set_state(state: BleState) {
-    SHARED.lock().unwrap_or_else(|e| e.into_inner()).state = state;
-}
-
-fn note_beacon(b: Beacon, now: Instant) {
-    let mut s = SHARED.lock().unwrap_or_else(|e| e.into_inner());
-    if !s.seen.contains_key(&b.mri) {
-        tracing::info!(room = %b.mri, rssi = b.rssi, adjacent = b.adjacent, "Teams Rooms device nearby");
-    }
-    s.seen.insert(b.mri.clone(), (b, now));
-}
-
-/// Teams keeps a room for 30 s after its last advertisement.
-const KEEP: Duration = Duration::from_secs(30);
-
-/// The adapter's state and the Teams Rooms heard lately, strongest first.
-pub fn snapshot() -> (BleState, Vec<Beacon>) {
-    let mut s = SHARED.lock().unwrap_or_else(|e| e.into_inner());
-    s.seen.retain(|_, (_, at)| at.elapsed() < KEEP);
-    let mut rooms: Vec<Beacon> = s.seen.values().map(|(b, _)| b.clone()).collect();
-    rooms.sort_by_key(|b| -b.rssi);
-    (s.state, rooms)
-}
-
-/// Scan for Teams Rooms while a room remote's proximity check runs.
-pub fn set_remote_scanning(on: bool) {
-    let start = {
-        let mut s = SHARED.lock().unwrap_or_else(|e| e.into_inner());
-        if on {
-            s.remote_scans += 1;
-        } else {
-            s.remote_scans = s.remote_scans.saturating_sub(1);
-        }
-        let start = on && !s.task;
-        if start {
-            s.task = true;
-        }
-        start
-    };
-    if start {
-        spawn_scan();
-    }
-}
-
-/// Scan while Room audio is looking for rooms (Teams subscribes to its
-/// MTR discovery then); stop when it isn't.
-pub fn set_scanning(on: bool) {
-    let start = {
-        let mut s = SHARED.lock().unwrap_or_else(|e| e.into_inner());
-        s.scanning = on;
-        let start = on && !s.task;
-        if start {
-            s.task = true;
-        }
-        start
-    };
-    if start {
-        spawn_scan();
-    }
+/// Teams' state for the Room audio hints.
+#[derive(Debug, Clone, Copy, Default, serde::Serialize)]
+pub struct BleState {
+    /// There is a Bluetooth adapter (Teams' isBleSupported).
+    pub supported: bool,
+    /// It's powered (Teams' isRadioOn).
+    pub radio_on: bool,
 }
 
 type Objects = HashMap<OwnedObjectPath, HashMap<String, HashMap<String, OwnedVariant>>>;
@@ -228,26 +71,6 @@ async fn objects(bus: &zbus::Connection) -> zbus::Result<Objects> {
         )
         .await?;
     reply.body().deserialize::<Objects>()
-}
-
-/// A device's Microsoft manufacturer data, if it has any.
-fn manufacturer_data(props: &HashMap<String, OwnedVariant>) -> Vec<(u16, Vec<u8>)> {
-    fn bytes_of(v: &Variant) -> Option<Vec<u8>> {
-        match v {
-            Variant::Variant(inner) => bytes_of(inner),
-            Variant::Array(a) => a.iter().map(|x| u8::try_from(x).ok()).collect(),
-            _ => None,
-        }
-    }
-    let Some(Ok(v)) = props.get("ManufacturerData").map(|v| v.try_clone()) else {
-        return Vec::new();
-    };
-    let Ok(map) = HashMap::<u16, OwnedVariant>::try_from(v) else {
-        return Vec::new();
-    };
-    map.into_iter()
-        .filter_map(|(company, data)| bytes_of(&data).map(|b| (company, b)))
-        .collect()
 }
 
 async fn scan() -> zbus::Result<()> {
@@ -268,16 +91,9 @@ async fn scan() -> zbus::Result<()> {
                 continue;
             }
         };
-        let found = pick_adapter(&objs);
-        let powered = found
-            .and_then(|(_, i)| i["org.bluez.Adapter1"].get("Powered"))
-            .and_then(|v| bool::try_from(v).ok())
-            .unwrap_or(false);
-        let path = found.map(|(p, _)| p.clone());
-        set_state(BleState {
-            supported: path.is_some(),
-            radio_on: powered,
-        });
+        let (path, state) = adapter_state(&objs);
+        let powered = state.radio_on;
+        set_state(state);
         let call = |method: &'static str, p: OwnedObjectPath| {
             let bus = bus.clone();
             async move {
@@ -327,59 +143,8 @@ async fn scan() -> zbus::Result<()> {
             adapter = None;
         }
         // The advertisements heard.
-        let now = Instant::now();
-        for props in objs.values().filter_map(|i| i.get("org.bluez.Device1")) {
-            // An emulated radio (btvirt) reports no signal strength:
-            // OST_BT_ASSUMED_RSSI stands in for it on such test rigs.
-            let Some(rssi) = props
-                .get("RSSI")
-                .and_then(|v| i16::try_from(v).ok())
-                // 127 is HCI's "not available" (what btvirt reports).
-                .filter(|r| *r != 127)
-                .or_else(|| {
-                    std::env::var("OST_BT_ASSUMED_RSSI")
-                        .ok()
-                        .and_then(|v| v.parse().ok())
-                })
-            else {
-                continue;
-            };
-            for (company, data) in manufacturer_data(props) {
-                if let Some(b) = parse_beacon(company, &data, rssi) {
-                    note_beacon(b, now);
-                }
-                if let Some(c) = parse_companion(company, &data, rssi) {
-                    note_companion(c, now);
-                }
-            }
-        }
+        hear(&objs, assumed_rssi(), Instant::now());
         tokio::time::sleep(Duration::from_secs(2)).await;
-    }
-}
-
-/// The adapter OST's Bluetooth uses: `OST_BT_ADAPTER` (such as `hci1`) when
-/// set, otherwise the first one BlueZ has (by name, so always the same).
-#[allow(clippy::type_complexity)]
-fn pick_adapter(
-    objs: &Objects,
-) -> Option<(
-    &OwnedObjectPath,
-    &HashMap<String, HashMap<String, OwnedVariant>>,
-)> {
-    let wanted = std::env::var("OST_BT_ADAPTER")
-        .ok()
-        .map(|a| a.trim().to_string())
-        .filter(|a| !a.is_empty());
-    let mut adapters: Vec<_> = objs
-        .iter()
-        .filter(|(_, i)| i.contains_key("org.bluez.Adapter1"))
-        .collect();
-    adapters.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
-    match wanted {
-        Some(name) => adapters
-            .into_iter()
-            .find(|(p, _)| p.as_str().rsplit('/').next() == Some(name.as_str())),
-        None => adapters.into_iter().next(),
     }
 }
 
@@ -400,11 +165,7 @@ impl Advertisement {
     }
     #[zbus(property)]
     fn manufacturer_data(&self) -> HashMap<u16, OwnedVariant> {
-        let mut m = HashMap::new();
-        if let Ok(v) = OwnedVariant::try_from(Variant::from(self.data.clone())) {
-            m.insert(teams_cli::api::rooms::BEACON_COMPANY, v);
-        }
-        m
+        advert_data(&self.data)
     }
     /// BlueZ dropped the advertisement (its adapter went away).
     fn release(&self) {
@@ -478,12 +239,7 @@ async fn register(
         .ok_or_else(|| zbus::Error::Failure("not a room id".into()))?;
     let bus = system_bus().await?;
     let objs = objects(&bus).await?;
-    let (adapter, ifaces) =
-        pick_adapter(&objs).ok_or_else(|| zbus::Error::Failure("no Bluetooth adapter".into()))?;
-    if !ifaces.contains_key("org.bluez.LEAdvertisingManager1") {
-        return Err(zbus::Error::Failure("the adapter can't advertise".into()));
-    }
-    let adapter = adapter.clone();
+    let adapter = advertising_adapter(&objs).map_err(|e| zbus::Error::Failure(e.into()))?;
     bus.object_server()
         .at(ADVERT_PATH, Advertisement { data })
         .await?;
@@ -499,56 +255,3 @@ async fn register(
     .await?;
     Ok(adapter)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::future::Future;
-
-    fn counts() -> (u32, u32, bool) {
-        let s = SHARED.lock().unwrap_or_else(|e| e.into_inner());
-        (s.remote_scans, s.companion_scans, s.task)
-    }
-
-    // One test: the counts are process-wide.
-    #[test]
-    fn a_cancelled_check_stops_its_scan_and_a_late_start_rescans() {
-        // A scan task is "running", so the guards start none of their own.
-        SHARED.lock().unwrap_or_else(|e| e.into_inner()).task = true;
-        let (remote, companion, _) = counts();
-        {
-            let _scan = ScanGuard::start(ScanFor::Remote);
-            let _phone = ScanGuard::start(ScanFor::Companion);
-            assert_eq!(counts(), (remote + 1, companion + 1, true));
-            // The task stopping now, with checks still running (they asked
-            // while it was stopping): it scans again for them.
-            assert!(scan_task_ended());
-            assert!(counts().2);
-        }
-        assert_eq!(counts(), (remote, companion, true));
-
-        // A check cancelled midway (its connect timed out: the future is
-        // dropped) stops its scan too.
-        let check = async {
-            let _scan = ScanGuard::start(ScanFor::Remote);
-            std::future::pending::<()>().await;
-        };
-        let mut check = Box::pin(check);
-        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
-        assert!(check.as_mut().poll(&mut cx).is_pending());
-        assert_eq!(counts().0, remote + 1);
-        drop(check);
-        assert_eq!(counts().0, remote);
-
-        // Nothing wants a scan: the task is cleared.
-        if remote == 0 && companion == 0 {
-            SHARED.lock().unwrap_or_else(|e| e.into_inner()).scanning = false;
-            assert!(!scan_task_ended());
-            assert!(!counts().2);
-        }
-    }
-}
-
-#[cfg(test)]
-#[path = "room_ble_more_tests.rs"]
-mod more_tests;

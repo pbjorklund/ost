@@ -148,7 +148,7 @@ Rectangle {
             in_kind: inPlace ? inPlace.kind : "", in_thread: inPlace ? inPlace.thread || "" : "", in_group: inPlace ? inPlace.group || "" : "",
             person_mail: person ? person.mail : "", person_oid: person ? String(person.mri || "").split(":").pop() : "", person_from: !!(person && person.from),
             start: r ? r[0].toISOString() : "", end: r ? r[1].toISOString() : "",
-            mentions: mentions, attachment: attachment, file_type: fileType, grid: fileGrid,
+            mentions: mentions, attachment: attachment, hide_bots: hideBots, file_type: fileType, grid: fileGrid,
         }
     }
     function run() {
@@ -257,7 +257,10 @@ Rectangle {
                 height: 32; radius: 16
                 width: label.implicitWidth + 24
                 color: chosen ? theme.hc(theme.brandTint, theme.hcHighlight) : ph.hovered ? theme.pick("#EBEBEB", "#3D3D3D", "#1AEBFF") : theme.pick("#F5F5F5", "#2E2E2E", "#000000")
-                border.width: 0.67; border.color: chosen ? theme.brand : color
+                // (High contrast: Teams' pills have a white edge, the chosen
+                // one its cyan fill, TASK-0672.)
+                // (Only High contrast fills a resting pill black.)
+                border.width: 0.67; border.color: chosen ? theme.brand : Qt.colorEqual(color, "#000000") ? "#FFFFFF" : color
                 Text {
                     id: label
                     anchors.centerIn: parent
@@ -713,7 +716,8 @@ Rectangle {
         width: Math.min(root.columnWidth, root.resultsWidth - 32)
         y: filterRow.visible ? 101.7 : 61.4; height: root.height - y
     }
-    // Messages without apps' and bots' (Hide apps & bots, the page's own).
+    // Messages without apps' and bots' (Hide apps & bots: the service
+    // leaves them out of the page it sends; this keeps any it missed off).
     function visibleMessages(hits) { return hideBots ? (hits || []).filter(h => !String(h.sender_mri || "").startsWith("28:")) : (hits || []) }
     // What the list shows: [{t: "heading"|"message"|"chat"|"channel"|"file"|"person"|"event"|"image-row"|"more"|"none"|"chatrow"|"channelrow", …}].
     readonly property var rows: {

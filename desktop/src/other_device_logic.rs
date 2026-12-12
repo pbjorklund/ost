@@ -16,6 +16,8 @@ pub(super) fn own_call_ids(calls: &CallIds) -> Vec<String> {
     ]
     .into_iter()
     .flatten()
+    // (the calls held for waiting ones are this device's too)
+    .chain(calls.held_waiting.iter().cloned())
     .filter(|s| !s.is_empty())
     .collect()
 }
@@ -40,6 +42,12 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(own_call_ids(&calls), vec!["placed", "answered", "main"]);
+        let waiting = CallIds {
+            answered: Some("second".into()),
+            held_waiting: vec!["held".into(), "older".into()],
+            ..Default::default()
+        };
+        assert_eq!(own_call_ids(&waiting), vec!["second", "held", "older"]);
         // Empty ids (not known yet) aren't calls.
         let unknown = CallIds {
             placed: Some((String::new(), "19:t".into(), String::new(), String::new())),

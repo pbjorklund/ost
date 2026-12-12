@@ -7,6 +7,10 @@
 
 use super::*;
 
+/// Qt WebEngine's libraries were opened ahead of a web page (TASK-0492).
+static WEBENGINE_PRELOADED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 impl qobject::Backend {
     pub fn start(mut self: Pin<&mut Self>) {
         let _ = QT_THREAD.set(self.qt_thread());
@@ -36,6 +40,10 @@ impl qobject::Backend {
                 }
             });
         }));
+        // The desktop's Do not disturb, when notifications are to follow it.
+        if desktop_dnd_wanted() {
+            runtime().spawn(crate::desktop_dnd::watch());
+        }
         // Teams' headset call controls (HID telephony): its buttons come
         // back here.
         teams_cli::calling::hid_telephony::start(|action| {
@@ -142,7 +150,9 @@ impl qobject::Backend {
             // tokens stored: the chat list doesn't wait for the web view
             // (half a minute on a slow machine). Should they have ended,
             // the load is done again once the renewal is in.
-            self.as_mut().renew_sign_in_if_due();
+            // (Held back 3 s: the start's first frame and reads come first.)
+            self.as_mut()
+                .renew_sign_in_if_due_after(std::time::Duration::from_secs(3));
             self.refresh();
         } else if stored {
             self.refresh();
@@ -418,9 +428,52 @@ impl qobject::Backend {
     }
 
     pub fn renew_sign_in_if_due(self: Pin<&mut Self>) {
+        self.renew_sign_in_if_due_after(std::time::Duration::ZERO);
+    }
+
+    /// The renewal's page imports Qt WebEngine on the UI thread, which
+    /// read and relocated its libraries there (30-50 ms) unless they were
+    /// already open: they're opened first on a thread of their own, ahead
+    /// of the renewal when it's near (this is checked every 10 minutes) and
+    /// before it when it's already due (TASK-0492). Then the page and the
+    /// web profile's files are compiled, also off the UI thread (Main.qml's
+    /// onWebEnginePreloaded), and a due renewal starts once they are.
+    /// `delay` holds that back at start-up, so it doesn't compete with the
+    /// first frame.
+    pub fn renew_sign_in_if_due_after(self: Pin<&mut Self>, delay: std::time::Duration) {
+        use std::sync::atomic::Ordering::SeqCst;
         if teams_cli::auth::browser_renewal_due() {
             tracing::info!("the browser sign-in's refresh token ends soon: renewing it");
-            self.renew_sign_in();
+            if WEBENGINE_PRELOADED.load(SeqCst) {
+                self.renew_sign_in();
+                return;
+            }
+            let qt = self.qt_thread();
+            crate::preload_webengine(delay, move || {
+                WEBENGINE_PRELOADED.store(true, SeqCst);
+                let _ = qt.queue(|b| b.web_engine_preloaded(true));
+            });
+        } else if teams_cli::auth::browser_renewal_due_within(15 * 60)
+            && !WEBENGINE_PRELOADED.swap(true, SeqCst)
+        {
+            let qt = self.qt_thread();
+            crate::preload_webengine(delay, move || {
+                let _ = qt.queue(|b| b.web_engine_preloaded(false));
+            });
+        }
+    }
+
+    pub fn watch_ctrl(self: Pin<&mut Self>, on: bool) {
+        // SAFETY: an atomic store (src/native.cpp).
+        unsafe { crate::ost_watch_ctrl(on) };
+    }
+
+    pub fn preload_web_engine(self: Pin<&mut Self>) {
+        if !WEBENGINE_PRELOADED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            let qt = self.qt_thread();
+            crate::preload_webengine(std::time::Duration::ZERO, move || {
+                let _ = qt.queue(|b| b.web_engine_preloaded(false));
+            });
         }
     }
 
@@ -790,6 +843,8 @@ impl qobject::Backend {
         forget_kept_listings_everywhere();
         // So do the timelines kept on disk (TASK-0493).
         crate::timeline_cache::clear();
+        // And the organization's backgrounds (TASK-0641).
+        crate::video_effects::forget_tenant();
         // And the queued sends, drafts and answered chat requests, of the
         // first account too (its profile stays for the next sign-in).
         forget_signed_out_account_state();
@@ -1429,6 +1484,11 @@ impl qobject::Backend {
                         this.as_mut().set_user_name(QString::from(name.as_str()));
                         this.as_mut().load_profile();
                         this.as_mut().load_engagement();
+                        // Your read receipts setting, as Teams reads it at
+                        // start: on every signed-in start, so also after a
+                        // sign-in from a signed-out start (the one asked
+                        // before it failed, TASK-0685).
+                        SETTINGS_BACKEND.with(|s| s.load_read_receipts());
                         let cfg = teams_cli::config::Config::load().ok();
                         // This device's accounts (Teams' Accounts and orgs).
                         if let Some(c) = &cfg
@@ -1481,6 +1541,9 @@ impl qobject::Backend {
                             c.as_mut().folders_load();
                             c.as_mut().load_activity();
                         });
+                        // Teams' jump list "Up next": today's meetings in
+                        // the launcher's actions.
+                        runtime().spawn(crate::launcher_badge::keep_up_next());
                         // Teams' live settings (ECS), as Teams loads them
                         // at start.
                         runtime().spawn(async {
@@ -1490,10 +1553,15 @@ impl qobject::Backend {
                             }
                             .await;
                             match r {
-                                Ok(()) => tracing::info!(
-                                    "ECS settings loaded (ring {})",
-                                    api::ecs::segment("TeamsRing").unwrap_or_default()
-                                ),
+                                Ok(()) => {
+                                    tracing::info!(
+                                        "ECS settings loaded (ring {})",
+                                        api::ecs::segment("TeamsRing").unwrap_or_default()
+                                    );
+                                    // What it makes the organization enforce
+                                    // on your background (TASK-0641).
+                                    crate::video_effects::ecs_loaded();
+                                }
                                 Err(e) => tracing::warn!("ECS settings: {}", short_error(&e)),
                             }
                             // Write with Copilot needs the licence and the
@@ -2189,6 +2257,42 @@ impl qobject::Backend {
         super::save_call_monitor_clicks(&user, count);
         tracing::info!(count, show, "call monitor minimized");
         show
+    }
+
+    pub fn share_minimizes(&self, x: f64, y: f64, width: f64, height: f64, window: bool) -> bool {
+        use teams_cli::calling::call_monitor::{self, Rect, ShareMinimize};
+        // (The portal says where a shared screen is; a shared window's
+        // place it doesn't.)
+        let shared = if window {
+            None
+        } else {
+            teams_cli::calling::screencast::shared_geometry().and_then(|g| {
+                let ((x, y), (w, h)) = (g.position?, g.size?);
+                Some(Rect {
+                    x: f64::from(x),
+                    y: f64::from(y),
+                    width: f64::from(w),
+                    height: f64::from(h),
+                })
+            })
+        };
+        // (A width of 0: the window's place isn't known, as on Wayland.)
+        let stage = (width > 0.0).then_some(Rect {
+            x,
+            y,
+            width,
+            height,
+        });
+        let minimize =
+            call_monitor::minimize_on_share(&ShareMinimize::from_ecs(), window, shared, stage);
+        tracing::info!(
+            window,
+            ?shared,
+            ?stage,
+            minimize,
+            "sharing: minimize the call window?"
+        );
+        minimize
     }
 
     pub fn call_monitor_suggestion_handled(&self) {
@@ -4663,6 +4767,11 @@ impl qobject::Backend {
     pub fn prepare_banner_window(&self) -> bool {
         // SAFETY: on the Qt thread; the title is a C string.
         unsafe { ost_banner_prepare(BANNER_WINDOW_TITLE.as_ptr()) }
+    }
+
+    pub fn banner_window_keys(&self, on: bool) {
+        // SAFETY: on the Qt thread; the title is a C string.
+        unsafe { ost_banner_keys(BANNER_WINDOW_TITLE.as_ptr(), on) }
     }
 
     pub fn prepare_annotation_overlay(&self, title: &QString) -> bool {

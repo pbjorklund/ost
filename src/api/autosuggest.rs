@@ -2236,3 +2236,7 @@ mod net_tests;
 #[cfg(test)]
 #[path = "autosuggest_more_tests.rs"]
 mod more_tests;
+
+#[cfg(test)]
+#[path = "autosuggest_convert_tests.rs"]
+mod convert_tests;

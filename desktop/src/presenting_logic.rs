@@ -200,6 +200,10 @@ pub(super) fn presenting_json(p: &Presenting) -> String {
         "background": p.background,
         "optimize": p.optimize,
         "control": p.control,
+        // What the share started as: "screen", "window", "any" (the
+        // picker's choice), or "" (Content from camera, or none), whichever
+        // way it was started (the share tray, Cast, a chat, Present an app).
+        "source": p.kind.map(super::super::share_source_name).unwrap_or(""),
     })
     .to_string()
 }

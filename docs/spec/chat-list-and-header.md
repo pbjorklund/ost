@@ -601,9 +601,16 @@ the team." / "We couldn't expand the team.".
   base request plus `actions: [{action: "ReorderFolders", newFoldersOrder:
   [folder ids]}]`. A section's icon is `emojiMetadataId` in the create and
   update bodies (behind `enableSimpleCollabConversationFolderEmojis`, on
-  for OST Test 2 though the bundled config has it off: Teams
-  desktop's Create a new section has **Add icon**, 32 × 32 before the name,
-  opening the emoji picker; menu **Section icon**: **Change** / **Remove**).
+  for OST Test 2 though the bundled config has it off; see §3.2). Its
+  value is the emoticon's service key, as for reactions (module 35652:
+  the client's `like` is `likeWithFaceMSER`, `star` is `starMSER`, `yes`
+  is `like`; the rest as they are), and an update with `""` takes the icon
+  off. Captured from Teams desktop 26304 on 2026-12-11: create `{folderName,
+  emojiMetadataId: "heart", actions: [{action: "AddFolder"}]}`; update
+  `{folderName, emojiMetadataId: ""}` and `{folderName, emojiMetadataId:
+  "likeWithFaceMSER"}`. The section's header draws the icon 20 px at 16
+  in the row (y 4), the name moving from 16 to 40, with the emoticon's
+  name ("Like") as its tooltip.
   Limits: "You've reached the 50-section limit. Remove a section to create
   a new one." and "You've reached the 50-item limit in this section.
   Remove one and try again."
@@ -619,15 +626,33 @@ Every write carries the last `folderHierarchyVersion`.
 
 ### 3.2 Section dialogs
 
-- Create: title **"Create a new section"**, placeholder **"Enter a
-  section name"**, **Create** / **Cancel**; duplicate name: **"This
-  section name already exists."** Sections can carry an emoji icon
-  (**Add icon**, menu **Section icon**: **Change** / **Remove**).
-- Rename: **"Rename section"**, subtitle **"The section will be renamed
-  in both Chat and Channels."**, **Save**.
-- Remove: **"Remove {0}?"**, **"The items in this section will still be
-  available in your list."**, subtitle **"The section will be removed in
-  both Chat and Channels."**, **Remove** / **Cancel**.
+As Teams desktop 26304 draws them (measured 2026-12-11): a 600 px dialog
+(padding 24), the title 20/28 semibold, 8 down to the row, 10 down to the
+96 × 32 buttons.
+- Create: title **"Create a new section"**. The row: the section icon
+  button (32 × 32, white, a #D1D1D1 edge, radius 4) and, 10 after it, the
+  name field (32 tall, #F5F5F5, placeholder **"Enter a section name"**,
+  a 24 px **Clear** button, dismiss-20 #424242, 11 in from its end while
+  it has text). **Create** / **Cancel**; duplicate name: **"This section
+  name already exists."**
+- Rename: **"Rename section"** and the same row, **Save** (enabled once
+  the name or the icon changed).
+- The focus starts on the icon button in Create and Rename (Fluent's
+  first control), on Cancel in Remove.
+- Remove: **"Remove {0}?"**, **Remove** / **Cancel**, 16 from the title
+  to the buttons (600 × 126). (The bundle's
+  "The section will be renamed / removed in both Chat and Channels." and
+  "The items in this section will still be available in your list." are
+  not shown by 26304.)
+- The icon button is **Add icon** (emoji-add-20) and opens the emoji
+  picker: 318 × 427 (radius 4), centred under the button and kept in the
+  window; the search across (286 × 32, "Find something fun"), Recent,
+  the categories and Your org's emoji, no Customize. A pick shows the
+  emoticon on the button (20 px; its name **"Section icon {id}"**) and
+  the focus comes back to it. With an icon the button opens the
+  **Section icon** menu (128 × 96, under the button): **Change** (edit,
+  the picker again) / **Remove** (delete; the button is Add icon again and
+  has the focus).
 
 ## 4. Filter pills (sticky filter, module 855406 `sI`/`Kh`)
 
@@ -1644,9 +1669,8 @@ OST Guest accounts; all were removed afterwards.
   "Delete emoji for org." (delete icon) over "Created by {name} on {date}",
   then "Are you sure you want to delete it?" (600 × 124.7, radius 8,
   padding 24.67, title 20/28 semibold) with Cancel / Delete.
-- **Remove section**: "Remove {section}?", "The items in this section will
-  still be available in your list.", Cancel / Remove; its chats go back to
-  Chats.
+- **Remove section**: "Remove {section}?", Cancel / Remove (§3.2); its
+  chats go back to Chats.
 - **Communities search card** (Search ▸ +3 ▸ Communities, "OST Test
   Community"): a 60 px `search-card` (white, radius 8, shadow 2, padding
   12) with one 36 px row: the 32 px square picture (radius 4; Fluent's
@@ -1865,8 +1889,29 @@ Read from Teams 26304's discover-surface bundles and worker
 
 - Community menu (`Wo`) has these items: **Hide**, **Delete**
   (confirmation **Delete**/**Cancel**), **Leave** (confirmation
-  **Yes**/**No**), **Mark as read**, **Copy link**. → TODO: render
-  order and conditions (the list above is definition order).
+  **Yes**/**No**), **Mark as read**, **Copy link** (definition order).
+  Teams desktop 26304 (OST Test 2's OST Test Community, a member, not an
+  admin; 2026-12-11), "More community options", 163 wide: **Move to
+  section ▸** (Favorites and your sections, a divider, New section;
+  Favorites is listed even when the community is there), **Remove from
+  section** (only in a section), **Hide** | **Copy link** | **Leave**.
+  - Move to section: `conversationFolders` POST `{actions: [{action:
+    "AddItem", folderId, itemId: "19:…@EngageCommunity"}]}` (no index:
+    it goes last); the community then shows in that section and not in
+    Communities. Remove from section: `RemoveItem`, and it's back.
+  - Hide is `unfollowEngageCommunity`: `POST {csa}/v1/teams/users/me/
+    EngageCommunity/Unfollow?communityId={id}`; Leave (after "Are you
+    sure you want to leave {community}?", 600 × 126, **No** / **Yes**)
+    is `…/EngageCommunity/Leave?communityId={id}`. Either way Teams then
+    drops the community from its list (isDeleted). Neither has a way
+    back in Teams.
+  - Copy link: the text `https://teams.microsoft.com/l/entity/683f3525-
+    d193-4a67-8d91-22093beab1ca?context=` + encodeURIComponent of
+    `{"contextType":"engageCommunity","internalId":id,"subEntityId":
+    "{\"deepLinkType\":\"crossapp\",\"path\":\"groups/{groupId}/all\",
+    \"communityId\":id}"}`, and the HTML `<div itemprop="teams-copy-link">
+    <a href="{link}">{community} | Community | Microsoft Teams</a></div>`;
+    no toast.
 - Quick view menu: **Open in new window** (`canOpenInPopOut`), **Start
   reordering**, divider, **Show ▸ Always / When unread** (slice
   gestures), divider, **Hide**.
@@ -2365,11 +2410,21 @@ the channel again, or **Go to channel**, returns to its posts).
 - **The header pill** replaces Meet now (`chat-calling-meeting-buttons`, 126.4 × 34 with Join):
   - frame: 1 px padding on a `linear-gradient(262.62deg, #3EB0F0 19.93%, #AB9EFF 43.11%, #2200FF 67.75%, #AD00FF 100%)`, radius 6, shadow `0 0 2px rgba(0,0,0,.12)`;
   - live roster (`audio-drop-in-live-roster-button`, "View participants"): white, radius 4 0 0 4, padding 4 6; the filled sound-wave icon (20, brand #5B5FC7) at 6, then `participants-live-roster-list` at 32;
-  - avatars: 24 px, each with `margin-right: -10px` (14 apart), at most 5 (`maxVisibleParticipants`), then a "+N" avatar;
+  - avatars: 24 px, each with `margin-right: -10px` (14 apart); people only (isUserMri). The header passes `visibleParticipantsCount` = the count up to 3, else 1 (805363 349182 `l`), with `showHiddenCountersAsTextOnly`: four or more show one avatar and the rest as "+N" text (NeutralForeground2), not a "+N" avatar (the facepile 45583's default of 5 applies elsewhere);
   - one avatar: 62 wide; two: 76;
   - divider: 0.67 × 32, NeutralStroke1 (#D1D1D1);
   - **Join** (`audio-drop-in-join-button`): 45.7 × 32, radius 0 4 4 0, padding 6 10, "Join" 14/600 #242424 on white;
   - in the call, only the live roster shows.
+- **The live roster popover** (TASK-0652; 805363 `J`, `audio-drop-in-participants-popover`; measured on Teams desktop 2026-12-11, testpc1, a Meet now in a test group chat): clicking the live roster opens a popover 16 below it, aligned to its end, 186 wide (wider for long names), Fluent's popover surface (radius 4, shadow 16):
+  - "In this call" (messaging:k3hcxnl6a), 12/16 semibold NeutralForeground3, at 14, 13.5;
+  - everyone in the call, rows 33 tall from 36: a 20 px avatar with presence at 13, the name 14 px at 46;
+  - while you're in the call (`participants.some(id === you)`): a NeutralStroke2 divider (79) and **Ring others to join** (`audio-dropin-add-participants-roster-button`, messaging:kdmm083gw), a transparent button 32 tall at 90 with the people-add icon at 18 and the text 14 px NeutralForeground2 at 47; 132 tall in all.
+- **Ring others to join** (805363 `W`, `audio-dropin-add-participants-dialog-renderer`; measured the same day): a 600-wide dialog, padding 24:
+  - the title (20/28 semibold) at 24 with Close ("close dialog", 32) at the end;
+  - "Call people who haven't joined yet." (messaging:k5a4mkkkp) 12/16 NeutralForeground3 at 60; "Others in the chat" (messaging:kahbhp6bw) 14/20 semibold 9 under it;
+  - the list (aria "ring others to join dialog members not in the call list") 5 under that: the chat's members (`chatMembers(convId)`) except you and anyone in the call, rows 39 apart, each a checkbox (16 px box at 8, 9 down), a 32 px avatar with presence (38, 2 down) and the name (14 px at 79);
+  - **Ring all** (secondary, messaging:k8uh28p9p: rings everyone listed) and **Ring** (primary, messaging:kc3gw56ab: rings the ticked ones), 96 × 32, 8 apart, 8 under the list. Each ring is the `addParticipant` mutation `{teamsCallId, userId}`; OST adds them to the call as its People pane's invite does (`inviteToCall`).
+  - OST: AudioDropInRoster.qml, RingOthersDialog.qml, `audio_dropin.mjs` (who is listed, the avatar count; unit tests).
 - **The chat list row** shows the regular sound-wave icon (14, NeutralForeground3) at (244, 9) in the 288 × 32 row. It sits beside the unread dot when both apply.
 - **Timeline rows.** Start events name the initiator only by MRI (`<name>8:orgid:…</name>`, no display name). Teams shows "{name} started a meeting." with the name from the roster.
 - **Joining** goes through `POST epconv` with `groupChat {threadId, messageId: null}`, no `to`, `suppressDialout: true`:

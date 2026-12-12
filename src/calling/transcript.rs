@@ -217,6 +217,168 @@ pub fn from_live(payload: &Value) -> Vec<Entry> {
     out
 }
 
+/// The speech service's spoken-language check (Teams 527114
+/// onDataReceived: an event `LanguageMismatch` with `detectedLanguage`,
+/// `currentLanguage` and `userId`): (detected, current, whose speech), the
+/// last one in the message.
+pub fn language_mismatch(payload: &Value) -> Option<(String, String, String)> {
+    payload
+        .get("events")?
+        .as_array()?
+        .iter()
+        .rev()
+        .find(|e| s(e, "type") == "LanguageMismatch")
+        .map(|e| {
+            (
+                s(e, "detectedLanguage"),
+                s(e, "currentLanguage"),
+                speaker_mri(&s(e, "userId"), false),
+            )
+        })
+        .filter(|(d, c, _)| !d.is_empty() && !c.is_empty())
+}
+
+/// A detected language's locales in Teams' table (empty when it doesn't
+/// know the language): the meeting's language being one of them ends the
+/// prompt.
+pub fn detected_locales(detected: &str) -> Vec<&'static str> {
+    let d = detected.to_ascii_lowercase();
+    LANGUAGE_LOCALES
+        .iter()
+        .find(|(code, _)| *code == d)
+        .map(|(_, l)| l.to_vec())
+        .unwrap_or_default()
+}
+
+/// Whether a detected language (a code such as "en", "zh" or "zhh")
+/// differs from the meeting's spoken language (a locale such as "en-us",
+/// or the code the service echoes, "es"), as Teams' isLanguageMismatched
+/// decides: only a language its table knows, whose locales don't include
+/// the current one.
+pub fn language_differs(detected: &str, current: &str) -> bool {
+    let d = detected.to_ascii_lowercase();
+    let c = current.to_ascii_lowercase();
+    !c.is_empty()
+        && LANGUAGE_LOCALES
+            .iter()
+            .find(|(code, _)| *code == d)
+            .is_some_and(|(_, locales)| !locales.contains(&c.as_str()))
+}
+
+/// Teams' calling config `languageLocaleMappings`: a detected language's
+/// locales, the language itself first and its default second.
+const LANGUAGE_LOCALES: &[(&str, &[&str])] = &[
+    ("ar", &["ar", "ar-sa", "ar-ae"]),
+    ("da", &["da", "da-dk"]),
+    ("de", &["de", "de-de", "de-ch"]),
+    (
+        "en",
+        &["en", "en-us", "en-gb", "en-in", "en-ca", "en-au", "en-nz"],
+    ),
+    ("es", &["es", "es-mx", "es-es"]),
+    ("fi", &["fi", "fi-fi"]),
+    ("fil", &["fil", "fil-ph"]),
+    ("fr", &["fr", "fr-fr", "fr-ca"]),
+    ("hi", &["hi", "hi-in"]),
+    ("is", &["is", "is-is"]),
+    ("it", &["it", "it-it"]),
+    ("ja", &["ja", "ja-jp"]),
+    ("kk", &["kk", "kk-kz"]),
+    ("ko", &["ko", "ko-kr"]),
+    ("ms", &["ms", "ms-my"]),
+    ("mt", &["mt", "mt-mt"]),
+    ("nb", &["nb", "nb-no"]),
+    ("nl", &["nl", "nl-nl", "nl-be"]),
+    ("pl", &["pl", "pl-pl"]),
+    ("pt", &["pt", "pt-br", "pt-pt"]),
+    ("ru", &["ru", "ru-ru"]),
+    ("sv", &["sv", "sv-se"]),
+    ("zh", &["zh", "zh-cn", "zh-tw"]),
+    ("zhh", &["zh", "zh-hk"]),
+    ("cs", &["cs", "cs-cz"]),
+    ("tr", &["tr", "tr-tr"]),
+    ("vi", &["vi", "vi-vn"]),
+    ("th", &["th", "th-th"]),
+    ("he", &["he", "he-il"]),
+    ("uk", &["uk", "uk-ua"]),
+    ("el", &["el", "el-gr"]),
+    ("hu", &["hu", "hu-hu"]),
+    ("ro", &["ro", "ro-ro"]),
+    ("sk", &["sk", "sk-sk"]),
+    ("cy", &["cy", "cy-gb"]),
+    ("ca", &["ca", "ca-es"]),
+    ("lt", &["lt", "lt-lt"]),
+    ("bg", &["bg", "bg-bg"]),
+    ("lv", &["lv", "lv-lv"]),
+    ("et", &["et", "et-ee"]),
+    ("hr", &["hr", "hr-hr"]),
+    ("sl", &["sl", "sl-si"]),
+    ("sq", &["sq", "sq-al"]),
+    ("id", &["id", "id-id"]),
+    ("sr", &["sr", "sr-rs"]),
+];
+
+/// Teams' `codeSwitchSupportedLanguages`: meetings in these languages mix
+/// in English, so hearing English there isn't a mismatch.
+const CODE_SWITCH_LANGUAGES: &[&str] = &["ja-jp", "zh-cn", "zh-tw", "zh-hk"];
+
+/// Whether the meeting's language mixes English in: a locale in Teams'
+/// list, or the language code the service reports with its check ("ja",
+/// "zh", "zhh") whose locales are.
+fn code_switching(meeting_language: &str) -> bool {
+    let m = meeting_language.to_ascii_lowercase();
+    CODE_SWITCH_LANGUAGES.contains(&m.as_str())
+        || LANGUAGE_LOCALES
+            .iter()
+            .find(|(code, _)| *code == m)
+            .is_some_and(|(_, l)| l.iter().skip(1).any(|x| CODE_SWITCH_LANGUAGES.contains(x)))
+}
+
+/// The locale Teams' spoken-language prompt offers for a detected
+/// language, or None when it asks nothing (its `dealWithLanguageMismatch`
+/// for a meeting that isn't multilingual):
+/// - only a language you read: in your saved spoken languages or your UI
+///   locale (`checkIsMismatchedLanguageUFDAllowed`, "zhh" read as "zh-hk");
+/// - not English in a code-switching meeting language
+///   (`showMismatchedSpokenLanguageUFD`);
+/// - the locale (`getDetectedLanguageWithLocale`): the only one when the
+///   language has one, else a saved spoken language among them, else
+///   your UI locale when it's one of them, else the language's default.
+pub fn mismatch_locale(
+    detected: &str,
+    meeting_language: &str,
+    saved: &[String],
+    ui_locale: &str,
+) -> Option<String> {
+    let d = detected.to_ascii_lowercase();
+    let ui = ui_locale.to_ascii_lowercase().replace('_', "-");
+    let saved: Vec<String> = saved.iter().map(|l| l.to_ascii_lowercase()).collect();
+    let n = if d == "zhh" { "zh-hk" } else { d.as_str() };
+    if n.is_empty() || !(saved.iter().any(|l| l.contains(n)) || ui.contains(n)) {
+        return None;
+    }
+    if d == "en" && code_switching(meeting_language) {
+        return None;
+    }
+    let (_, locales) = LANGUAGE_LOCALES.iter().find(|(code, _)| *code == d)?;
+    match locales.len() {
+        0 | 1 => None,
+        2 => Some(locales[1].to_string()),
+        _ => saved
+            .iter()
+            .find(|l| locales.contains(&l.as_str()))
+            .cloned()
+            .or_else(|| {
+                locales
+                    .iter()
+                    .skip(1)
+                    .find(|l| **l == ui)
+                    .map(|l| l.to_string())
+            })
+            .or_else(|| Some(locales[1].to_string())),
+    }
+}
+
 fn iso_ms(t: &str) -> i64 {
     crate::clock::parse_instant(t)
         .map(crate::clock::millis)
@@ -443,6 +605,62 @@ mod tests {
         assert_eq!(rows.len(), 1);
         let ev = serde_json::json!({"events": [{"type": "LanguageMismatch", "id": "a/59"}]});
         assert!(from_live(&ev).is_empty());
+        assert_eq!(language_mismatch(&ev), None);
+        let mm = serde_json::json!({"events": [{"type": "LanguageMismatch", "id": "a/60",
+            "detectedLanguage": "en", "currentLanguage": "es-es", "userId": "8:orgid:a"}]});
+        assert_eq!(
+            language_mismatch(&mm),
+            Some(("en".into(), "es-es".into(), "8:orgid:a".into()))
+        );
+        assert!(language_differs("en", "es-es"));
+        assert!(!language_differs("en", "en-us"));
+        assert!(!language_differs("es", "es-mx"));
+        assert!(!language_differs("es", "es"));
+        assert!(language_differs("zh", "zh-hk"));
+        assert!(!language_differs("zhh", "zh-hk"));
+        assert!(!language_differs("xx", "en-us"));
+        assert_eq!(detected_locales("zhh"), ["zh", "zh-hk"]);
+        assert!(detected_locales("xx").is_empty());
+        // Teams' prompt: a language you read, at its locale.
+        let saved = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            mismatch_locale("en", "es-es", &[], "en-US").as_deref(),
+            Some("en-us")
+        );
+        assert_eq!(
+            mismatch_locale("en", "es-es", &[], "en_AU").as_deref(),
+            Some("en-au")
+        );
+        assert_eq!(
+            mismatch_locale("en", "es-es", &saved(&["en-gb"]), "en-us").as_deref(),
+            Some("en-gb")
+        );
+        assert_eq!(
+            mismatch_locale("de", "en-us", &[], "de-AT").as_deref(),
+            Some("de-de")
+        );
+        assert_eq!(
+            mismatch_locale("fi", "en-us", &saved(&["fi-fi"]), "en-us").as_deref(),
+            Some("fi-fi")
+        );
+        // Not a language you read; English in a code-switching meeting; no
+        // locale for it.
+        assert_eq!(
+            mismatch_locale("fr", "en-us", &saved(&["en-us"]), "en-us"),
+            None
+        );
+        assert_eq!(mismatch_locale("en", "ja-jp", &[], "en-us"), None);
+        assert_eq!(mismatch_locale("en", "ja", &[], "en-us"), None);
+        assert_eq!(mismatch_locale("en", "zhh", &[], "en-us"), None);
+        assert_eq!(
+            mismatch_locale("en", "es", &[], "en-us").as_deref(),
+            Some("en-us")
+        );
+        assert_eq!(mismatch_locale("xx", "en-us", &[], "xx-yy"), None);
+        assert_eq!(
+            mismatch_locale("zhh", "en-us", &saved(&["zh-hk"]), "en-us").as_deref(),
+            Some("zh-hk")
+        );
     }
 
     #[test]

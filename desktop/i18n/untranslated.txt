@@ -50,6 +50,7 @@
 "%n mention(s) of you"		MeetingRecapsView.qml:1690	
 "%n minutes before"		OutlookEmailReminder.qml:59	
 "%n weeks before"		OutlookEmailReminder.qml:62	
+"(%1 rating)"		MeetingAppsPane.qml:265	
 "(No Message)"		OutlookEmailReminder.qml:121	
 "(Source)"		CrossPostDialog.qml:123	
 "(no subject)"		LoopChromeBar.qml:75	

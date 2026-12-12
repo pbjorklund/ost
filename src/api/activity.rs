@@ -16,7 +16,7 @@ use anyhow::{Context, Result};
 use super::client::TeamsClient;
 
 /// One notification, ready to show.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
 pub struct ActivityItem {
     pub id: String,
     /// "reaction", "mention", "tagMention", "reply", "missedCall", "voicemail",
@@ -62,6 +62,19 @@ pub struct ActivityItem {
     pub icon: String,
     /// An app's activity's link (its `customTapAction`).
     pub link: String,
+    /// The service's `activityType` and `activitySubtype` (Teams' item
+    /// menu turns notifications off by them: "Turn off all likes and
+    /// reactions", "Turn off all channel and team mentions").
+    pub activity_type: String,
+    pub activity_subtype: String,
+    /// An app's activity: the app's name (its "Turn off Calendar").
+    pub app_name: String,
+    /// `sourceThreadType`: "chat", "space" (a channel), "topic" …
+    pub thread_type: String,
+    /// The service's say on a banner (activityContext `displayBanner` /
+    /// `displayBannerV2`: "true", "false", or "GNS" for your settings).
+    pub display_banner: String,
+    pub display_banner_v2: String,
     /// What the second pass (`resolve`) still needs.
     #[serde(skip)]
     pending: Option<Pending>,
@@ -79,24 +92,51 @@ struct Pending {
     /// A channel's activity: its team's name from the activity, and the
     /// thread to read the channel's name from.
     channel_thread: Option<String>,
+    /// An @team or @channel mention: its title names the team or channel,
+    /// known once the thread is read ("team" / "channel", in a thread).
+    group_mention: Option<(&'static str, bool)>,
 }
 
 /// The newest notifications, newest first.
 pub async fn feed(client: &TeamsClient, limit: usize) -> Result<Vec<ActivityItem>> {
+    Ok(feed_page(client, limit, None).await?.0)
+}
+
+/// Teams keeps 30 days of Activity (its feed's retention): older
+/// notifications aren't shown, and paging stops there.
+pub const RETENTION_DAYS: i64 = 30;
+
+/// One page of the feed, newest first, and the token of the page before
+/// it (the chat service's `_metadata.backwardLink` syncState), while
+/// there is one within Teams' 30 days. `sync`: the token of the page to
+/// read (None: the newest).
+pub async fn feed_page(
+    client: &TeamsClient,
+    limit: usize,
+    sync: Option<&str>,
+) -> Result<(Vec<ActivityItem>, Option<String>)> {
     let personal = client.is_personal();
+    let sync_param = sync
+        .map(|t| {
+            format!(
+                "&syncState={}",
+                url::form_urlencoded::byte_serialize(t.as_bytes()).collect::<String>()
+            )
+        })
+        .unwrap_or_default();
     let url = if personal {
         // Teams free keeps the feed in a thread of its own (`19:stream01_…`,
         // threadType streamofnotifications), made when the first activity
         // comes; its chat service serves it as `streams/notifications`
         // (teams.live.com's worker, 2026-11-28).
         format!(
-            "{}/v1/users/ME/streams/notifications/messages?view=msnp24Equivalent|supportsMessageProperties|supportsExtendedHistory&pageSize={}&startTime=1",
+            "{}/v1/users/ME/streams/notifications/messages?view=msnp24Equivalent|supportsMessageProperties|supportsExtendedHistory&pageSize={}&startTime=1{sync_param}",
             client.chat_service_url(),
             limit
         )
     } else {
         format!(
-            "{}/v1/users/ME/conversations/48:notifications/messages?pageSize={}&view=msnp24Equivalent",
+            "{}/v1/users/ME/conversations/48:notifications/messages?pageSize={}&view=msnp24Equivalent{sync_param}",
             client.chat_service_url(),
             limit
         )
@@ -111,7 +151,7 @@ pub async fn feed(client: &TeamsClient, limit: usize) -> Result<Vec<ActivityItem
                         .is_some_and(|h| h.status == 404)
                 }) =>
             {
-                return Ok(Vec::new());
+                return Ok((Vec::new(), None));
             }
             Err(e) => return Err(e),
         }
@@ -123,11 +163,58 @@ pub async fn feed(client: &TeamsClient, limit: usize) -> Result<Vec<ActivityItem
         note_personal_stream(&id);
     }
     let mut items = parse_feed(&text);
+    let raw_count = serde_json::from_str::<serde_json::Value>(&text)
+        .ok()
+        .and_then(|v| v.get("messages").and_then(|m| m.as_array()).map(Vec::len))
+        .unwrap_or(0);
+    let more = serde_json::from_str::<serde_json::Value>(&text)
+        .ok()
+        .and_then(|v| v.get("_metadata").and_then(super::messages::backward_token));
+    let cutoff = retention_cutoff(&crate::clock::now_iso_ms());
+    let (kept, older) = within_retention(items, &cutoff);
+    items = kept;
     if personal {
         name_personal_chats(&mut items);
     }
     resolve(client, &mut items).await;
-    Ok(items)
+    // (An empty page, or one that reached past the 30 days, is the end.)
+    Ok((items, more.filter(|_| raw_count > 0 && !older)))
+}
+
+/// The oldest time Teams' feed shows: `RETENTION_DAYS` before `now` (ISO).
+pub fn retention_cutoff(now_iso: &str) -> String {
+    now_iso
+        .parse::<jiff::Timestamp>()
+        .map(|t| t - jiff::SignedDuration::from_hours(24 * RETENTION_DAYS))
+        .map(|t| t.to_string())
+        .unwrap_or_default()
+}
+
+/// The items within the 30 days, and whether any were older (the feed
+/// reached its end there).
+pub fn within_retention(items: Vec<ActivityItem>, cutoff: &str) -> (Vec<ActivityItem>, bool) {
+    if cutoff.is_empty() {
+        return (items, false);
+    }
+    let before = items.len();
+    let kept: Vec<ActivityItem> = items
+        .into_iter()
+        .filter(|i| i.time.is_empty() || instant_at_or_after(&i.time, cutoff))
+        .collect();
+    let older = kept.len() < before;
+    (kept, older)
+}
+
+/// `t` is at or after `cutoff` (both ISO instants; text that won't parse
+/// counts as within).
+fn instant_at_or_after(t: &str, cutoff: &str) -> bool {
+    match (
+        t.parse::<jiff::Timestamp>(),
+        cutoff.parse::<jiff::Timestamp>(),
+    ) {
+        (Ok(a), Ok(b)) => a >= b,
+        _ => true,
+    }
 }
 
 /// A personal account's Activity thread, once known (from its feed or a
@@ -373,6 +460,23 @@ async fn resolve(client: &TeamsClient, items: &mut Vec<ActivityItem>) {
         }
     }
     if app_ids.is_empty() && threads.is_empty() {
+        // (Nothing to read: a group mention still gets its title, from
+        // the names it carried.)
+        for it in items.iter_mut() {
+            if let Some(p) = it.pending.take()
+                && let Some((what, in_thread)) = p.group_mention
+            {
+                let carried = it.context.clone();
+                it.title = group_mention_title_or(
+                    &it.actor_name,
+                    what,
+                    in_thread,
+                    &carried,
+                    &it.channel,
+                    &carried,
+                );
+            }
+        }
         return;
     }
     let defs = app_definitions(client, &app_ids).await;
@@ -392,6 +496,7 @@ async fn resolve(client: &TeamsClient, items: &mut Vec<ActivityItem>) {
             let Some(def) = defs.get(&it.app_id.to_lowercase()) else {
                 return false;
             };
+            it.app_name = def["name"].as_str().unwrap_or_default().to_string();
             // (a chat it names that can't be read: Teams drops it too)
             if !it.thread_id.is_empty() && facts.get(&it.thread_id).is_some_and(|f| f.is_none()) {
                 return false;
@@ -423,12 +528,40 @@ async fn resolve(client: &TeamsClient, items: &mut Vec<ActivityItem>) {
         {
             it.icon = app_icon(def);
         }
+        let mut team = it.context.clone();
         if p.channel_thread.is_some() {
-            let team = std::mem::take(&mut it.context);
+            team = std::mem::take(&mut it.context);
             (it.context, it.channel) = channel_place(thread.as_ref(), &team);
+        }
+        if let Some((what, in_thread)) = p.group_mention {
+            it.title = group_mention_title_or(
+                &it.actor_name,
+                what,
+                in_thread,
+                &it.context,
+                &it.channel,
+                &team,
+            );
         }
         true
     });
+}
+
+/// A group mention's title, with the names the item carried when its
+/// channel can't be read (no thread, or one OST may not read).
+fn group_mention_title_or(
+    actor: &str,
+    what: &str,
+    in_thread: bool,
+    team: &str,
+    channel: &str,
+    carried: &str,
+) -> String {
+    let unreadable = crate::i18n::tr_id("Unavailable conversation", "activity:ktczwse8");
+    let known = |s: &str| !s.is_empty() && s != unreadable;
+    let team = if known(team) { team } else { carried };
+    let channel = if known(channel) { channel } else { team };
+    group_mention_title(actor, what, in_thread, team, channel)
 }
 
 /// An app's icon (its largeImageUrl; one on Teams' own client path, like
@@ -541,7 +674,13 @@ fn channel_place(f: Option<&ThreadFacts>, team_hint: &str) -> (String, String) {
 
 /// Mark one notification read (Teams does this when it is opened).
 pub async fn mark_item_read(client: &TeamsClient, id: &str) -> Result<()> {
-    if !id.chars().all(|c| c.is_ascii_digit()) {
+    set_item_read(client, id, true).await
+}
+
+/// Mark one notification read or unread (the item's ··· Mark as read /
+/// Mark as unread: its `isread` property).
+pub async fn set_item_read(client: &TeamsClient, id: &str, read: bool) -> Result<()> {
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_digit()) {
         anyhow::bail!("Not a message id");
     }
     let feed = feed_conversation(client).context("No Activity feed yet")?;
@@ -555,10 +694,21 @@ pub async fn mark_item_read(client: &TeamsClient, id: &str) -> Result<()> {
         .chat_request(
             reqwest::Method::PUT,
             &url,
-            &serde_json::json!({ "isread": "true" }),
+            &serde_json::json!({ "isread": if read { "true" } else { "false" } }),
         )
         .await?;
     Ok(())
+}
+
+/// The item's ··· Remove: Teams deletes the notification's message from
+/// the feed (its DeleteActivityFeedItemMessageJob, the chat service's
+/// delete).
+pub async fn remove_item(client: &TeamsClient, id: &str) -> Result<()> {
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_digit()) {
+        anyhow::bail!("Not a message id");
+    }
+    let feed = feed_conversation(client).context("No Activity feed yet")?;
+    super::messages::delete_message(client, &feed, id).await
 }
 
 /// Mark the feed read up to its newest item (Teams does this when the
@@ -586,6 +736,14 @@ pub fn parse_feed(json: &str) -> Vec<ActivityItem> {
 
 fn item_of(m: &serde_json::Value) -> Option<ActivityItem> {
     let props = m.get("properties")?;
+    // A removed notification (its message deleted: the item's ··· Remove)
+    // is gone from the feed, as Teams leaves out deleted messages.
+    if props
+        .get("deletetime")
+        .is_some_and(|t| !t.is_null() && t.as_str() != Some("") && t.as_i64() != Some(0))
+    {
+        return None;
+    }
     // `activity` (and its `activityContext`, and some of that's values)
     // is JSON text, sometimes already an object.
     let json_of = |v: Option<&serde_json::Value>| match v {
@@ -677,6 +835,58 @@ fn item_of(m: &serde_json::Value) -> Option<ActivityItem> {
             },
             String::new(),
         ),
+        // Made an owner of a team (teamMembershipChange_promotedToTeamAdmin:
+        // "{name} made you an owner of {team}").
+        ("teamMembershipChange", "promotedToTeamAdmin") => (
+            "addedToTeam",
+            fill(
+                &tr_id("%1 made you an owner of %2", "activity:k1l1ie1fd"),
+                &[&who, &topic],
+            ),
+            String::new(),
+        ),
+        // Added to a shared channel (AddedToChannelTitle, "A channel owner
+        // added you to a channel" when an app or no one is named).
+        ("teamMembershipChange", "addedToSharedChannel") => (
+            "addedToTeam",
+            if is_app || actor.is_empty() {
+                tr_id(
+                    "A channel owner added you to a channel",
+                    "activity:kah43o5g2",
+                )
+            } else {
+                fill(
+                    &tr_id("%1 added you to a channel", "activity:k9jx411fx"),
+                    &[&who],
+                )
+            },
+            in_where(&thread_type, &topic),
+        ),
+        // A new post in a channel you follow (follow_channelNewMessage:
+        // FollowMessageTitle); its replies read as replies.
+        ("follow", "channelNewMessage") => (
+            "reply",
+            fill(
+                &tr_id("%1 posted a new message", "activity:k7f5hfmo"),
+                &[&who],
+            ),
+            in_where(&thread_type, &topic),
+        ),
+        ("follow", "channelReplyMessage") => (
+            "reply",
+            if in_thread {
+                fill(
+                    &tr_id("%1 replied to message in a thread", "activity:k4jighc2y"),
+                    &[&who],
+                )
+            } else {
+                fill(
+                    &tr_id("%1 replied to message", "activity:k9smm0t7z"),
+                    &[&who],
+                )
+            },
+            in_where(&thread_type, &topic),
+        ),
         // A channel shared with a team you own (Teams'
         // TeamShareTeamOwnerNotifyTitle), in the team's channel.
         ("teamMembershipChange", "teamShareTeamOwnerNotify") => (
@@ -714,6 +924,31 @@ fn item_of(m: &serde_json::Value) -> Option<ActivityItem> {
                 &tr_id("%1 mentioned %2", "activity:k20ny01cj"),
                 &[&who, &c("tagname")],
             ),
+            in_where(&thread_type, &topic),
+        ),
+        // @team / @channel (Teams' mention_team / mention_channel
+        // processors: "{name} mentioned {team or channel}", "… mentioned
+        // General" for a team's General channel; the name once the thread
+        // is read).
+        ("mention", "team" | "channel") => {
+            pending.group_mention =
+                Some((if sub == "team" { "team" } else { "channel" }, in_thread));
+            ("mention", String::new(), in_where(&thread_type, &topic))
+        }
+        // @Everyone in a chat (mention_everyone).
+        ("mention" | "mentionInChat", "everyone") => (
+            "mention",
+            if in_thread {
+                fill(
+                    &tr_id("%1 mentioned Everyone in a thread", "activity:kanlfh0sy"),
+                    &[&who],
+                )
+            } else {
+                fill(
+                    &tr_id("%1 mentioned Everyone", "activity:kdmrx0muf"),
+                    &[&who],
+                )
+            },
             in_where(&thread_type, &topic),
         ),
         ("mention" | "mentionInChat", _) => (
@@ -847,6 +1082,9 @@ fn item_of(m: &serde_json::Value) -> Option<ActivityItem> {
         } else {
             String::new()
         },
+        // (As the feed has it: the manifests are asked for by it. Settings
+        // keys apps in lowercase, which banner_wanted and Activity's Turn
+        // off use.)
         app_id: if graph {
             c("teamsAppId")
         } else {
@@ -862,8 +1100,204 @@ fn item_of(m: &serde_json::Value) -> Option<ActivityItem> {
         } else {
             String::new()
         },
+        activity_type: kind_raw.clone(),
+        activity_subtype: sub.clone(),
+        app_name: String::new(),
+        thread_type: thread_type.clone(),
+        display_banner: c("displayBanner"),
+        display_banner_v2: c("displayBannerV2"),
         pending: needs_more.then_some(pending),
     })
+}
+
+/// An @team or @channel mention's headline, as Teams words it.
+fn group_mention_title(
+    actor: &str,
+    what: &str,
+    in_thread: bool,
+    team: &str,
+    channel: &str,
+) -> String {
+    use crate::i18n::{fill, tr_id};
+    let who = if actor.is_empty() { "Someone" } else { actor };
+    let general = what == "channel" && channel == tr_id("General", "activity:k1y1nokmp");
+    if general {
+        return if in_thread {
+            fill(
+                &tr_id("%1 mentioned General in a thread", "activity:k5ix78utd"),
+                &[who],
+            )
+        } else {
+            fill(&tr_id("%1 mentioned General", "activity:k5apar6z8"), &[who])
+        };
+    }
+    let name = if what == "team" { team } else { channel };
+    if in_thread {
+        fill(
+            &tr_id("%1 mentioned %2 in a thread", "activity:k11bvhxkm"),
+            &[who, name],
+        )
+    } else {
+        fill(
+            &tr_id("%1 mentioned %2", "activity:k20ny01cj"),
+            &[who, name],
+        )
+    }
+}
+
+/// Teams' toast settings where you haven't saved one (its defaults:
+/// shared worker `ue`).
+fn toast_default(key: &str) -> bool {
+    matches!(
+        key,
+        "Mention_Person"
+            | "Mention_Channel"
+            | "Mention_Team"
+            | "Mention_Tag"
+            | "Like"
+            | "LikeInChat_v2"
+            | "Reply"
+            | "ReplyToReply"
+            | "Visible_ChannelMention_v2"
+            | "MentionInChat_Person_v2"
+            | "MentionInChat_Everyone"
+            | "MentionInChat_Nearby"
+            | "Chat"
+            | "DLP_NotifySender"
+            | "DLP_Warning"
+            | "TeamMembershipChange_AddedToTeam"
+            | "TeamMembershipChange_PromotedToTeamAdmin"
+    )
+}
+
+/// Teams drops a toast for an activity older than five minutes (`SB`).
+pub const BANNER_MAX_AGE_MS: i64 = 5 * 60 * 1000;
+
+/// Whether a new Activity item raises Teams' banner (its toast resolvers'
+/// filters, shared worker 26304 `X1t`/`vTe`/`JUt` for channels, `Ext`/`GJ`
+/// for chats, `r1t`/`HUt` for apps): `toast` is userPersonalSettings'
+/// `toastSettings`, `apps` userGraphSettings (per app), `now_ms` the time,
+/// `conversational`: the channel is in the threads layout.
+///
+/// Chat messages and personal @mentions banner from the message itself
+/// (OST's message path, as Teams' chat path), so they're not counted here.
+pub fn banner_wanted(
+    item: &ActivityItem,
+    toast: &serde_json::Value,
+    apps: &serde_json::Value,
+    now_ms: i64,
+) -> bool {
+    if !item.unread || item.deleted {
+        return false;
+    }
+    let ms = |t: &str| t.parse::<jiff::Timestamp>().ok().map(crate::clock::millis);
+    let at = ms(&item.time).unwrap_or(now_ms);
+    if now_ms - at > BANNER_MAX_AGE_MS {
+        return false;
+    }
+    // Notifications paused (Teams' "Pause notifications" until a time).
+    if toast["temporarilyPauseUntil"]
+        .as_str()
+        .and_then(ms)
+        .is_some_and(|until| until > now_ms)
+    {
+        return false;
+    }
+    let set = |k: &str| toast[k].as_bool().unwrap_or_else(|| toast_default(k));
+    let sub = item.activity_subtype.as_str();
+    let kind = item.activity_type.as_str();
+    if kind == "msGraph" {
+        // An app's: its own settings by subtype, else its default (Teams'
+        // defaultAppSettings: Calendar's and Recap's OnlyFeed, no banner;
+        // any other BannerAndFeed). App ids in any case.
+        let id = item.app_id.to_ascii_lowercase();
+        // (The lowercase key, as Settings writes it, before any other
+        // casing an older write left.)
+        let app = apps
+            .as_object()
+            .and_then(|m| {
+                m.get(&id).or_else(|| {
+                    m.iter()
+                        .find(|(k, _)| k.eq_ignore_ascii_case(&id))
+                        .map(|(_, v)| v)
+                })
+            })
+            .unwrap_or(&serde_json::Value::Null);
+        if app["appNotificationEnabled"].as_bool() == Some(false) {
+            return false;
+        }
+        // (The subtype as Settings saved it: the manifest's spelling,
+        // which may differ in case from the feed's.)
+        let saved = app["toastSettings"].as_object().and_then(|m| {
+            m.get(sub).or_else(|| {
+                m.iter()
+                    .find(|(k, _)| k.eq_ignore_ascii_case(sub))
+                    .map(|(_, v)| v)
+            })
+        });
+        return saved.and_then(|v| v.as_bool()).unwrap_or_else(|| {
+            super::app_notifications::default_app_setting(&id) == "BannerAndFeed"
+        });
+    }
+    // (A personal account's chat items carry no sourceThreadType: a chat
+    // reaction is one all the same.)
+    if item.thread_type == "chat" || (item.thread_type.is_empty() && kind == "reactionInChat") {
+        // Chat: reactions (LikeInChat_v2). Mentions and messages come
+        // from the message itself.
+        return kind == "reactionInChat" && !sub.is_empty() && set("LikeInChat_v2");
+    }
+    // A channel's.
+    match item.display_banner_v2.as_str() {
+        "true" => return true,
+        "false" => return false,
+        _ => {}
+    }
+    if item.display_banner_v2 != "GNS" {
+        match item.display_banner.as_str() {
+            "true" => return true,
+            "false" => return false,
+            _ => {}
+        }
+    }
+    let first_up = |s: &str| {
+        let mut c = s.chars();
+        c.next()
+            .map(|f| f.to_uppercase().collect::<String>() + c.as_str())
+            .unwrap_or_default()
+    };
+    match kind {
+        // (A personal one comes from the message.)
+        "mention" => match sub {
+            "team" => set("Mention_Team"),
+            "channel" => set("Visible_ChannelMention_v2"),
+            "tag" => set("Mention_Tag"),
+            _ => false,
+        },
+        "reaction" => !sub.is_empty() && set("Like"),
+        "reply" => set("Reply"),
+        "replyToReply" => set("ReplyToReply"),
+        "follow" => match sub {
+            "channelNewMessage" => item.threaded || set("Visible_ChannelNewMessage_v2"),
+            "channelReplyMessage" => set("Visible_ChannelReplyMessage_v2"),
+            _ => false,
+        },
+        "teamMembershipChange" => {
+            matches!(
+                sub,
+                "addedToSharedChannel"
+                    | "channelOwnerUnshareTeamOwnerNotify"
+                    | "promotedToSharedChannelOwner"
+                    | "teamShareTeamOwnerNotify"
+                    | "teamOwnerUnshareChannelOwnerNotify"
+            ) && set(&format!("TeamMembershipChange_{}", first_up(sub)))
+        }
+        "dLP" => match sub {
+            "notifySender" => set("DLP_NotifySender"),
+            "warning" => set("DLP_Warning"),
+            _ => false,
+        },
+        _ => false,
+    }
 }
 
 /// "In chat with you" for chats, the channel or team name otherwise.
@@ -877,6 +1311,130 @@ fn in_where(thread_type: &str, topic: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn activities_banner_by_teams_settings_per_type() {
+        let now = "2026-12-09T05:00:00Z".parse::<jiff::Timestamp>().unwrap();
+        let now_ms = crate::clock::millis(now);
+        let item = |kind: &str, sub: &str, thread: &str| ActivityItem {
+            unread: true,
+            time: "2026-12-09T04:58:00Z".into(),
+            activity_type: kind.into(),
+            activity_subtype: sub.into(),
+            thread_type: thread.into(),
+            ..Default::default()
+        };
+        let none = serde_json::json!({});
+        let on = |i: &ActivityItem, t: &serde_json::Value| banner_wanted(i, t, &none, now_ms);
+        // Teams' defaults: likes, replies and team/channel/tag mentions
+        // banner; new posts in a channel don't.
+        for (k, s, t, want) in [
+            ("reaction", "like", "space", true),
+            ("reactionInChat", "heart", "chat", true),
+            ("reply", "", "space", true),
+            ("replyToReply", "", "space", true),
+            ("mention", "team", "space", true),
+            ("mention", "channel", "space", true),
+            ("mention", "tag", "space", true),
+            // (a personal @mention and chat messages banner from the message)
+            ("mention", "person", "space", false),
+            ("mentionInChat", "person", "chat", false),
+            ("follow", "channelNewMessage", "space", false),
+            ("follow", "channelReplyMessage", "space", false),
+            ("teamMembershipChange", "addedToTeam", "space", false),
+            (
+                "teamMembershipChange",
+                "addedToSharedChannel",
+                "space",
+                false,
+            ),
+            ("missedCall", "", "chat", false),
+        ] {
+            assert_eq!(on(&item(k, s, t), &none), want, "{k}/{s}");
+        }
+        // Each setting turned to "Only show in Activity" (toast false).
+        for (k, s, t, key) in [
+            ("reaction", "like", "space", "Like"),
+            ("reactionInChat", "like", "chat", "LikeInChat_v2"),
+            ("reply", "", "space", "Reply"),
+            ("replyToReply", "", "space", "ReplyToReply"),
+            ("mention", "team", "space", "Mention_Team"),
+            ("mention", "channel", "space", "Visible_ChannelMention_v2"),
+            ("mention", "tag", "space", "Mention_Tag"),
+        ] {
+            let off = serde_json::json!({ key: false });
+            assert!(!on(&item(k, s, t), &off), "{key} off");
+        }
+        // Turned on: channel posts and shared-channel changes.
+        let all = serde_json::json!({"Visible_ChannelNewMessage_v2": true, "Visible_ChannelReplyMessage_v2": true,
+            "TeamMembershipChange_AddedToSharedChannel": true});
+        assert!(on(&item("follow", "channelNewMessage", "space"), &all));
+        assert!(on(&item("follow", "channelReplyMessage", "space"), &all));
+        assert!(on(
+            &item("teamMembershipChange", "addedToSharedChannel", "space"),
+            &all
+        ));
+        // A threads-layout channel's new posts always do.
+        let mut threaded = item("follow", "channelNewMessage", "space");
+        threaded.threaded = true;
+        assert!(on(&threaded, &none));
+        // The service's own say wins (displayBannerV2, then displayBanner).
+        let mut forced = item("reaction", "like", "space");
+        forced.display_banner = "false".into();
+        assert!(!on(&forced, &none));
+        forced.display_banner_v2 = "true".into();
+        assert!(on(&forced, &none));
+        forced.display_banner_v2 = "GNS".into();
+        assert!(on(&forced, &none));
+        // Read, older than five minutes, or notifications paused: none.
+        let mut read = item("reaction", "like", "space");
+        read.unread = false;
+        assert!(!on(&read, &none));
+        let mut old = item("reaction", "like", "space");
+        old.time = "2026-12-09T04:54:59Z".into();
+        assert!(!on(&old, &none));
+        let paused = serde_json::json!({"temporarilyPauseUntil": "2026-12-09T06:00:00Z"});
+        assert!(!on(&item("reaction", "like", "space"), &paused));
+        let over = serde_json::json!({"temporarilyPauseUntil": "2026-12-09T04:00:00Z"});
+        assert!(on(&item("reaction", "like", "space"), &over));
+        // An app's: on unless its subtype's toast or the app is off.
+        let mut app = item("msGraph", "taskAssigned", "chat");
+        app.app_id = "a1".into();
+        assert!(banner_wanted(&app, &none, &none, now_ms));
+        let apps = serde_json::json!({"a1": {"toastSettings": {"taskAssigned": false}}});
+        assert!(!banner_wanted(&app, &none, &apps, now_ms));
+        let apps = serde_json::json!({"a1": {"appNotificationEnabled": false}});
+        assert!(!banner_wanted(&app, &none, &apps, now_ms));
+        // (Saved under another case, the app's settings still count.)
+        let apps = serde_json::json!({"A1": {"toastSettings": {"taskAssigned": false}}});
+        assert!(!banner_wanted(&app, &none, &apps, now_ms));
+        // Saved under the manifest's spelling of the subtype.
+        let apps = serde_json::json!({"a1": {"toastSettings": {"TaskAssigned": false}}});
+        assert!(!banner_wanted(&app, &none, &apps, now_ms));
+        // Calendar and Recap are OnlyFeed until you choose: no banner;
+        // turned to "Show in Activity and banner", one.
+        let mut cal = item("msGraph", "privateMeetingCreated", "");
+        cal.app_id = "EF56C0DE-36FC-4EF8-B417-3D82BA9D073C".into();
+        assert!(!banner_wanted(&cal, &none, &none, now_ms));
+        let apps = serde_json::json!({"ef56c0de-36fc-4ef8-b417-3d82ba9d073c": {"toastSettings": {"privateMeetingCreated": true}}});
+        assert!(banner_wanted(&cal, &none, &apps, now_ms));
+        // An older upper-case "off" beside Settings' lower-case "on": the
+        // lower-case key wins.
+        let apps = serde_json::json!({
+            "EF56C0DE-36FC-4EF8-B417-3D82BA9D073C": {"appNotificationEnabled": false},
+            "ef56c0de-36fc-4ef8-b417-3d82ba9d073c": {"appNotificationEnabled": true, "toastSettings": {"privateMeetingCreated": true}}
+        });
+        assert!(banner_wanted(&cal, &none, &apps, now_ms));
+        let mut recap = item("msGraph", "recapIsReadyV2", "");
+        recap.app_id = "981bbfd0-5eb8-4393-8158-bfff69d2d6b5".into();
+        assert!(!banner_wanted(&recap, &none, &none, now_ms));
+        // A personal account's chat reaction (no sourceThreadType) is one.
+        assert!(on(&item("reactionInChat", "like", ""), &none));
+        assert!(!on(
+            &item("reactionInChat", "like", ""),
+            &serde_json::json!({"LikeInChat_v2": false})
+        ));
+    }
     use super::*;
 
     fn msg(id: &str, activity: serde_json::Value, read: bool) -> serde_json::Value {
@@ -887,6 +1445,144 @@ mod tests {
                 "isread": read
             }
         })
+    }
+
+    #[test]
+    fn group_mentions_owners_shared_channels_and_followed_posts_read_as_teams() {
+        let item = |a: serde_json::Value| item_of(&msg("1", a, false)).unwrap();
+        let base = |kind: &str, sub: &str| {
+            serde_json::json!({"activityType": kind, "activitySubtype": sub,
+                "sourceUserId": "8:orgid:a", "sourceUserImDisplayName": "Ann",
+                "sourceThreadType": "space", "sourceThreadId": "19:c@thread.tacv2",
+                "sourceThreadTopic": "Design", "sourceMessageId": "5"})
+        };
+        // @team / @channel: named once the thread is read.
+        let team = item(base("mention", "team"));
+        assert_eq!(team.kind, "mention");
+        assert_eq!(
+            team.pending.as_ref().unwrap().group_mention,
+            Some(("team", false))
+        );
+        assert_eq!(
+            group_mention_title("Ann", "team", false, "Design", "Specs"),
+            "Ann mentioned Design"
+        );
+        assert_eq!(
+            group_mention_title("Ann", "channel", false, "Design", "Specs"),
+            "Ann mentioned Specs"
+        );
+        assert_eq!(
+            group_mention_title("Ann", "channel", true, "Design", "Specs"),
+            "Ann mentioned Specs in a thread"
+        );
+        assert_eq!(
+            group_mention_title("Ann", "channel", false, "Design", "General"),
+            "Ann mentioned General"
+        );
+        assert_eq!(
+            group_mention_title("Ann", "channel", true, "Design", "General"),
+            "Ann mentioned General in a thread"
+        );
+        // A channel that can't be read: the names the item carried, never
+        // a blank or "Unavailable conversation".
+        assert_eq!(
+            group_mention_title_or(
+                "Ann",
+                "channel",
+                false,
+                "Unavailable conversation",
+                "",
+                "Design"
+            ),
+            "Ann mentioned Design"
+        );
+        assert_eq!(
+            group_mention_title_or("Ann", "team", false, "", "", "Design"),
+            "Ann mentioned Design"
+        );
+        assert_eq!(
+            group_mention_title("", "team", false, "Design", ""),
+            "Someone mentioned Design"
+        );
+        // @Everyone in a chat.
+        let mut everyone = base("mentionInChat", "everyone");
+        everyone["sourceThreadType"] = "chat".into();
+        assert_eq!(item(everyone).title, "Ann mentioned Everyone");
+        // Made an owner; added to a shared channel (by someone, or not).
+        let owner = item(base("teamMembershipChange", "promotedToTeamAdmin"));
+        assert_eq!(
+            (owner.kind.as_str(), owner.title.as_str()),
+            ("addedToTeam", "Ann made you an owner of Design")
+        );
+        assert_eq!(
+            item(base("teamMembershipChange", "addedToSharedChannel")).title,
+            "Ann added you to a channel"
+        );
+        let mut by_app = base("teamMembershipChange", "addedToSharedChannel");
+        by_app["sourceUserId"] = "28:bot".into();
+        assert_eq!(item(by_app).title, "A channel owner added you to a channel");
+        // A followed channel's new post, and its replies.
+        assert_eq!(
+            item(base("follow", "channelNewMessage")).title,
+            "Ann posted a new message"
+        );
+        assert_eq!(
+            item(base("follow", "channelReplyMessage")).title,
+            "Ann replied to message"
+        );
+    }
+
+    #[test]
+    fn items_carry_their_type_for_the_item_menu_and_removed_ones_are_gone() {
+        let removed = {
+            let mut m = msg(
+                "2",
+                serde_json::json!({"activityType":"reactionInChat","activitySubtype":"like",
+                "sourceUserId":"8:orgid:a","sourceUserImDisplayName":"A","sourceThreadType":"chat"}),
+                false,
+            );
+            m["properties"]["deletetime"] = serde_json::json!("1796789000000");
+            m
+        };
+        let feed = serde_json::json!({ "messages": [
+            msg("1", serde_json::json!({"activityType":"mention","activitySubtype":"channel",
+                "sourceUserId":"8:orgid:a","sourceUserImDisplayName":"A","sourceThreadType":"space",
+                "activityTimestamp":"2026-12-01T10:00:00Z"}), false),
+            removed,
+        ]});
+        let items = parse_feed(&feed.to_string());
+        assert_eq!(items.len(), 1);
+        assert_eq!(
+            (
+                items[0].activity_type.as_str(),
+                items[0].activity_subtype.as_str()
+            ),
+            ("mention", "channel")
+        );
+        assert_eq!(items[0].app_name, "");
+    }
+
+    #[test]
+    fn the_feed_keeps_teams_30_days() {
+        let item = |t: &str| ActivityItem {
+            time: t.into(),
+            ..Default::default()
+        };
+        let cutoff = retention_cutoff("2026-12-31T00:00:00.000Z");
+        assert_eq!(cutoff, "2026-12-01T00:00:00Z");
+        let (kept, older) = within_retention(
+            vec![item("2026-12-30T00:00:00Z"), item("2026-12-01T00:00:00Z")],
+            &cutoff,
+        );
+        assert_eq!((kept.len(), older), (2, false));
+        let (kept, older) = within_retention(
+            vec![item("2026-12-30T00:00:00Z"), item("2026-11-30T23:59:59Z")],
+            &cutoff,
+        );
+        assert_eq!((kept.len(), older), (1, true));
+        // (No time, or one that won't parse: kept.)
+        let (kept, _) = within_retention(vec![item(""), item("soon")], &cutoff);
+        assert_eq!(kept.len(), 2);
     }
 
     #[test]

@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
 
@@ -10,6 +11,8 @@ import QtQuick.Effects
 // the lobby changes.
 Item {
     id: root
+    // The theme (Main.qml registers it), typed for the More info link.
+    readonly property Theme th: theme
     /// Who waits: [{id, name, suspected}].
     property var lobby: []
     /// The People pane is open (Teams dismisses the toast then).
@@ -49,20 +52,20 @@ Item {
         id: surface
         width: parent.width; height: parent.height
         radius: 8
-        color: theme.quoteFill
-        border.color: theme.quoteBorder; border.width: 0.67
+        color: root.th.quoteFill
+        border.color: root.th.quoteBorder; border.width: 0.67
     }
 
     // The waiting notification.
     Item {
         visible: !root.confirming
         anchors.fill: parent
-        FluentIcon { x: 12; y: 12; name: "people-team-20-filled"; size: 16; color: theme.text }
+        FluentIcon { x: 12; y: 12; name: "people-team-20-filled"; size: 16; color: root.th.text }
         Text {
             x: 36; y: 12; height: 20; verticalAlignment: Text.AlignVCenter
             text: qsTr("Waiting in the lobby")
-            font.family: theme.font; font.pixelSize: 12
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 12
+            color: root.th.text
         }
         ToastButton { x: 263.1; y: 14; icon: "alert-snooze-20"; label: qsTr("Mute these notifications"); onClicked: root.mute() }
         ToastButton { x: 290.6; y: 14; icon: "dismiss-20"; label: qsTr("Dismiss"); onClicked: root.dismissedFor = root.signature }
@@ -78,8 +81,8 @@ Item {
                 elide: Text.ElideRight
                 textFormat: Text.PlainText
                 text: root.first.name
-                font.family: theme.font; font.pixelSize: 14
-                color: theme.textSecondary
+                font.family: root.th.font; font.pixelSize: 14
+                color: root.th.textSecondary
             }
             Item { visible: badge.visible; width: 4; height: 1 }
             UnverifiedBadge { id: badge; visible: !!root.first.suspected; anchors.verticalCenter: parent.verticalCenter }
@@ -89,8 +92,8 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
                 text: " +" + (root.lobby.length - 1)
-                font.family: theme.font; font.pixelSize: 14
-                color: theme.textSecondary
+                font.family: root.th.font; font.pixelSize: 14
+                color: root.th.textSecondary
             }
             // One person waiting: Teams' inline "More info" link after
             // their name opens the People pane (523598, ECS
@@ -102,12 +105,8 @@ Item {
                 visible: root.lobby.length === 1
                 anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("More info")
-                // (theme, callBackend and the other context objects Main.qml and Rust
-                // register are invisible to qmllint.)
-                // qmllint disable unqualified
-                font.family: theme.font; font.pixelSize: 14; font.underline: true
-                color: moreInfoHover.hovered ? theme.brandHover : theme.brandForeground1
-                // qmllint enable unqualified
+                font.family: root.th.font; font.pixelSize: 14; font.underline: true
+                color: moreInfoHover.hovered ? root.th.brandHover : root.th.brandForeground1
                 HoverHandler { id: moreInfoHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.viewLobby() }
                 Accessible.role: Accessible.Link
@@ -133,9 +132,9 @@ Item {
                 id: hcFill1
                 visible: root.chatShown
                 width: 32; height: 31.3; radius: 4
-                color: ch.hovered ? theme.menuHover : theme.surface
-                border.color: theme.stroke; border.width: 0.67
-                FluentIcon { anchors.centerIn: parent; name: ch.hovered ? "chat-20-filled" : "chat-20"; size: 20; color: theme.onFill(hcFill1, ch.hovered ? theme.brand : theme.text) }
+                color: ch.hovered ? root.th.menuHover : root.th.surface
+                border.color: root.th.stroke; border.width: 0.67
+                FluentIcon { anchors.centerIn: parent; name: ch.hovered ? "chat-20-filled" : "chat-20"; size: 20; color: root.th.onFill(hcFill1, ch.hovered ? root.th.brand : root.th.text) }
                 HoverHandler { id: ch; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.chatLobby() }
                 Accessible.role: Accessible.Button
@@ -148,14 +147,14 @@ Item {
                     required property var modelData
                     width: (294.7 - (root.chatShown ? 40 : 0) - 8 * (actions.buttons.length - 1)) / actions.buttons.length
                     height: 31.3; radius: 4
-                    color: modelData.primary ? (bh.hovered ? theme.brandHover : theme.brandFill) : (bh.hovered ? theme.menuHover : theme.surface)
-                    border.color: modelData.primary ? "transparent" : theme.stroke; border.width: 0.67
+                    color: modelData.primary ? (bh.hovered ? root.th.brandHover : root.th.brandFill) : (bh.hovered ? root.th.menuHover : root.th.surface)
+                    border.color: modelData.primary ? "transparent" : root.th.stroke; border.width: 0.67
                     Text {
                         anchors.centerIn: parent
                         textFormat: Text.PlainText
                         text: parent.modelData.t
-                        font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                        color: theme.onFill(hcFill2, parent.modelData.primary ? "white" : theme.text)
+                        font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                        color: root.th.onFill(hcFill2, parent.modelData.primary ? "white" : root.th.text)
                     }
                     HoverHandler { id: bh; cursorShape: Qt.PointingHandCursor }
                     TapHandler {
@@ -177,15 +176,15 @@ Item {
     Item {
         visible: root.confirming
         anchors.fill: parent
-        FluentIcon { x: 12; y: 21; name: "alert-snooze-20"; size: 20; color: theme.textSecondary }
+        FluentIcon { x: 12; y: 21; name: "alert-snooze-20"; size: 20; color: root.th.textSecondary }
         Text {
             x: 40; y: 11.7; width: 252.7 - 2
             wrapMode: Text.Wrap
             textFormat: Text.StyledText
-            text: qsTr("Lobby notifications are muted for the rest of the meeting.") + " <a href=\"undo\" style=\"color:" + theme.brandLink + "\">" + qsTr("Undo") + "</a>"
-            linkColor: theme.brandLink
-            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: theme.textSecondary
+            text: qsTr("Lobby notifications are muted for the rest of the meeting.") + " <a href=\"undo\" style=\"color:" + root.th.brandLink + "\">" + qsTr("Undo") + "</a>"
+            linkColor: root.th.brandLink
+            font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+            color: root.th.textSecondary
             onLinkActivated: root.undoMute()
             HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
         }
@@ -199,7 +198,7 @@ Item {
         property string label
         signal clicked()
         width: 16; height: 16
-        FluentIcon { anchors.centerIn: parent; name: tb.icon; size: 20; color: theme.textSecondary }
+        FluentIcon { anchors.centerIn: parent; name: tb.icon; size: 20; color: root.th.textSecondary }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: tb.clicked() }
         Accessible.role: Accessible.Button

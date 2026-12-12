@@ -27,7 +27,17 @@ Popup {
     property var devices: ({ inputs: [], outputs: [] })
     property string mic: ""
     property string speaker: ""
-    property int volume: 100
+    property int volume: 50
+    /// The speaker volume was set (kept as the speakerVolume setting by
+    /// the call window).
+    signal volumeKept(int volume)
+    /// The speaker's mute was pressed: the call window mutes it, or puts
+    /// back the volume it had (one volume to come back to for every
+    /// control), and sets volume to what the speaker has now. Elsewhere
+    /// (the pre-join) the flyout mutes it itself.
+    signal speakerMuteToggled()
+    property bool callMutesSpeaker: false
+    property int volumeBeforeMute: 50
     property int level: 0
     property bool noiseSuppression: true
     /// Joined with Room audio (voice isolation is then unavailable).
@@ -105,7 +115,17 @@ Popup {
                     color: spkHover.hovered ? theme.menuHover : "transparent"
                     FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: "flyout-speaker-20"; size: 20; color: theme.onFill(hcFill1, theme.textStrong) }
                     HoverHandler { id: spkHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { root.volume = root.volume > 0 ? 0 : 100; callBackend.setSpeakerVolume(root.volume) } }
+                    // Muting keeps the volume to come back to (Teams mutes
+                    // the call's speaker; its slider stays where it was).
+                    TapHandler {
+                        onTapped: {
+                            // (The call window sets volume to what it put.)
+                            if (root.callMutesSpeaker) { root.speakerMuteToggled(); return }
+                            if (root.volume > 0) { root.volumeBeforeMute = root.volume; root.volume = 0 }
+                            else root.volume = root.volumeBeforeMute > 0 ? root.volumeBeforeMute : 50
+                            callBackend.setSpeakerVolume(root.volume)
+                        }
+                    }
                     Accessible.role: Accessible.Button
                     Accessible.name: root.volume > 0 ? qsTr("Mute speaker") : qsTr("Unmute speaker")
                 }
@@ -130,6 +150,8 @@ Popup {
                         }
                         onPressed: m => setFrom(m.x)
                         onPositionChanged: m => { if (pressed) setFrom(m.x) }
+                        // Kept once the drag ends (Teams remembers the volume).
+                        onReleased: root.volumeKept(root.volume)
                     }
                     Accessible.role: Accessible.Slider
                     Accessible.name: qsTr("Speaker Volume control")

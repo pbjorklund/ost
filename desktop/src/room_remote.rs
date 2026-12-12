@@ -1368,3 +1368,7 @@ mod tests {
 #[cfg(test)]
 #[path = "room_remote_command_tests.rs"]
 mod command_tests;
+
+#[cfg(test)]
+#[path = "room_remote_controller_tests.rs"]
+mod controller_tests;

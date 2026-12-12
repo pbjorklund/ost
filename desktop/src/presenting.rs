@@ -167,7 +167,7 @@ fn publish(mode: Mode, background: Option<Background>) {
 }
 
 impl calling::qobject::CallBackend {
-    fn show_presenting(self: Pin<&mut Self>) {
+    pub(super) fn show_presenting(self: Pin<&mut Self>) {
         let json = presenting_json(&self.rust().presenting);
         if calling::call_presenting_json().to_string() != json {
             calling::set_call_presenting_json(QString::from(json.as_str()));

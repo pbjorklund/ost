@@ -152,6 +152,7 @@ breakout-assign-20.svg	1.1.347	assets/People Add/SVG/ic_fluent_people_add_20_reg
 briefcase-20.svg	1.1.347	assets/Briefcase/SVG/ic_fluent_briefcase_20_regular.svg	-
 briefcase-medical-20.svg	1.1.347	assets/Briefcase Medical/SVG/ic_fluent_briefcase_medical_20_regular.svg	-
 bug-20.svg	1.1.347	assets/Bug/SVG/ic_fluent_bug_20_regular.svg	-
+building-16-filled.svg	1.1.347	assets/Building/SVG/ic_fluent_building_16_filled.svg	-
 building-20-filled.svg	1.1.347	assets/Building/SVG/ic_fluent_building_20_filled.svg	-
 building-20.svg	1.1.347	assets/Building/SVG/ic_fluent_building_20_regular.svg	-
 building-checkmark-20-filled.svg	1.1.347	assets/Building Checkmark/SVG/ic_fluent_building_checkmark_20_filled.svg	-
@@ -535,6 +536,7 @@ history-16.svg	1.1.347	assets/History/SVG/ic_fluent_history_16_regular.svg	-
 history-20-filled.svg	1.1.347	assets/History/SVG/ic_fluent_history_20_filled.svg	-
 history-20.svg	1.1.347	assets/History/SVG/ic_fluent_history_20_regular.svg	-
 history-copilot-20.svg	1.1.347	assets/History/SVG/ic_fluent_history_20_regular.svg	-
+home-16-filled.svg	1.1.347	assets/Home/SVG/ic_fluent_home_16_filled.svg	-
 home-20-filled.svg	1.1.347	assets/Home/SVG/ic_fluent_home_20_filled.svg	-
 home-20.svg	1.1.347	assets/Home/SVG/ic_fluent_home_20_regular.svg	-
 image-20.svg	1.1.347	assets/Image/SVG/ic_fluent_image_20_regular.svg	-
@@ -577,6 +579,7 @@ local-language-20.svg	1.1.347	assets/Local Language/SVG/ic_fluent_local_language
 location-20-filled.svg	1.1.347	assets/Location/SVG/ic_fluent_location_20_filled.svg	-
 location-20.svg	1.1.272	assets/Location/SVG/ic_fluent_location_20_regular.svg	-
 location-add-20.svg	1.1.347	assets/Location Add/SVG/ic_fluent_location_add_20_regular.svg	-
+location-add-20-filled.svg	1.1.347	assets/Location Add/SVG/ic_fluent_location_add_20_filled.svg	-
 location-live-20-filled.svg	1.1.347	assets/Location Live/SVG/ic_fluent_location_live_20_filled.svg	-
 location-settings-20.svg	1.1.347	assets/Location Settings/SVG/ic_fluent_location_settings_20_regular.svg	-
 lock-closed-16-filled.svg	1.1.310	assets/Lock Closed/SVG/ic_fluent_lock_closed_16_filled.svg	-
@@ -595,6 +598,7 @@ megaphone-loud-20.svg	1.1.347	assets/Megaphone Loud/SVG/ic_fluent_megaphone_loud
 mention-16.svg	1.1.347	assets/Mention/SVG/ic_fluent_mention_16_regular.svg	-
 mention-20-filled.svg	1.1.310	assets/Mention/SVG/ic_fluent_mention_20_filled.svg	-
 mention-20.svg	1.1.310	assets/Mention/SVG/ic_fluent_mention_20_regular.svg	-
+merge-calls.svg	1.1.347	assets/Merge/SVG/ic_fluent_merge_20_regular.svg	-
 mic-20-filled.svg	1.1.347	assets/Mic/SVG/ic_fluent_mic_20_filled.svg	-
 mic-20.svg	1.1.347	assets/Mic/SVG/ic_fluent_mic_20_regular.svg	-
 mic-24.svg	1.1.347	assets/Mic/SVG/ic_fluent_mic_24_regular.svg	-
@@ -603,6 +607,7 @@ mic-off-20.svg	1.1.347	assets/Mic Off/SVG/ic_fluent_mic_off_20_regular.svg	-
 mic-off-24.svg	1.1.347	assets/Mic Off/SVG/ic_fluent_mic_off_24_regular.svg	-
 mic-off-card-20.svg	1.1.347	assets/Mic Off/SVG/ic_fluent_mic_off_20_filled.svg	-
 mic-off.svg	1.1.347	assets/Mic Off/SVG/ic_fluent_mic_off_24_regular.svg	-
+mic-prohibited-20-filled.svg	1.1.347	assets/Mic Prohibited/SVG/ic_fluent_mic_prohibited_20_filled.svg	-
 mic-prohibited-20.svg	1.1.347	assets/Mic Prohibited/SVG/ic_fluent_mic_prohibited_20_regular.svg	-
 microscope-20.svg	1.1.347	assets/Vote/SVG/ic_fluent_vote_20_regular.svg	-
 mic.svg	1.1.347	assets/Mic/SVG/ic_fluent_mic_24_regular.svg	-
@@ -1051,6 +1056,7 @@ video-person-20-filled.svg	1.1.347	assets/Video Person/SVG/ic_fluent_video_perso
 video-person-20.svg	1.1.347	assets/Video Person/SVG/ic_fluent_video_person_20_regular.svg	-
 video-person-call-20.svg	1.1.347	assets/Video Person Call/SVG/ic_fluent_video_person_call_20_regular.svg	-
 video-person-off-20.svg	1.1.347	assets/Video Person Off/SVG/ic_fluent_video_person_off_20_regular.svg	-
+video-prohibited-20-filled.svg	1.1.347	assets/Video Prohibited/SVG/ic_fluent_video_prohibited_20_filled.svg	-
 video-prohibited-20.svg	1.1.310	assets/Video Prohibited/SVG/ic_fluent_video_prohibited_20_regular.svg	-
 video.svg	1.1.347	assets/Video/SVG/ic_fluent_video_24_regular.svg	-
 view-check-16.svg	1.1.347	assets/Checkmark/SVG/ic_fluent_checkmark_20_regular.svg	-

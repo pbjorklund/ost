@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
+import "activity_menu.mjs" as ActivityMenu
 
 // Activity (Ctrl+1), laid out as Teams desktop's (measured at 1x): a
 // 379 px list of what happened to you; the chosen item's chat opens
@@ -49,6 +50,25 @@ Rectangle {
         return out + theme.esc(t.substring(from))
     }
     function hasMark(t) { return !!nameFilter && (t || "").toLowerCase().indexOf(nameFilter) >= 0 }
+    /// An item's ··· menu picked a row (activity_menu.mjs keys: read,
+    /// remove, settings, offReactions, offMentions, offApp, callBack, chat).
+    signal itemAction(var item, string action)
+    /// The ··· menu's rows for an item, worded as Teams' (262631 `F`).
+    function menuRows(item) {
+        const red = theme.redForeground1
+        return ActivityMenu.menuFor(item).map(k => k === "-" ? { separator: true }
+            : k === "read" ? { key: k, label: item.unread ? qsTr("Mark as read") : qsTr("Mark as unread"), icon: item.unread ? "glasses-20" : "glasses-off-20" }
+            : k === "remove" ? { key: k, label: qsTr("Remove"), icon: "dismiss-20" }
+            : k === "settings" ? { key: k, label: qsTr("Notification settings"), icon: "settings-20" }
+            : k === "offReactions" ? { key: k, label: qsTr("Turn off all likes and reactions"), icon: "prohibited-20", iconColor: red }
+            : k === "offMentions" ? { key: k, label: qsTr("Turn off all channel and team mentions"), icon: "prohibited-20", iconColor: red }
+            : k === "offApp" ? { key: k, label: qsTr("Turn off %1").arg(item.app_name || ""), icon: "prohibited-20", iconColor: red }
+            : k === "callBack" ? { key: k, label: qsTr("Call back"), icon: "call-20" }
+            : { key: k, label: qsTr("Chat"), icon: "chat-20" })
+    }
+    /// Older items to read (Teams' 30 days), and the ask for them.
+    property bool more: false
+    signal loadOlder()
     signal openItem(var item)
     signal callBack(var item)
     signal chatWith(var item)
@@ -81,9 +101,37 @@ Rectangle {
         if (!newestPending || !visible || shown.length === 0) return
         newestPending = false
         keys.clicked(shown[0])
+        autoOpening = true
         openItem(shown[0])
+        autoOpening = false
     }
-    onShownChanged: if (newestPending) Qt.callLater(openNewestNow)
+    /// While the newest item opens by itself (not your click or Enter).
+    property bool autoOpening: false
+    // The older page, when the end of the list shows (or nothing does)
+    // and the feed has more; rechecked as pages arrive.
+    function pageIfShort() {
+        if (visible && more && (list.count === 0 || list.atYEnd)) loadOlder()
+    }
+    onItemsChanged: Qt.callLater(pageIfShort)
+    onMoreChanged: Qt.callLater(pageIfShort)
+    onShownChanged: { if (newestPending) Qt.callLater(openNewestNow); if (pendingId) Qt.callLater(openByIdNow) }
+    // A banner's item (its click): open it once the feed shows it.
+    property string pendingId: ""
+    // (A filter that hides it is cleared first, as the banner's item must
+    // show; one that isn't in the feed at all is let go.)
+    function openById(id) {
+        newestPending = false; pendingId = id
+        if (!shown.some(i => i.id === id) && items.some(i => i.id === id)) { chip = ""; actFilter.text = ""; nameFilter = ""; filtering = false }
+        Qt.callLater(openByIdNow)
+    }
+    function openByIdNow() {
+        if (!pendingId) return
+        const it = shown.find(i => i.id === pendingId)
+        if (!it) { if (!items.some(i => i.id === pendingId)) pendingId = ""; return }
+        pendingId = ""
+        keys.clicked(it)
+        openItem(it)
+    }
 
     Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: theme.edge }
 
@@ -144,6 +192,7 @@ Rectangle {
         else actFilter.forceActiveFocus()
     }
     function menuForTest() { return actMenu }
+    function scrollToEndForTest() { list.positionViewAtEnd() }
     function filterFieldForTest() { return actFilter }
     // The pills; under the filter box while it's open (Teams keeps them).
     readonly property real filterBoxH: filtering ? 47 : 0
@@ -236,10 +285,17 @@ Rectangle {
         model: root.visible ? root.shown : []
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+        // The end of the feed: its older notifications, back through Teams'
+        // 30 days.
+        // (Also when a filter leaves the view short or empty: the next
+        // older page, until the view fills or the feed has no more.)
+        onAtYEndChanged: root.pageIfShort()
         delegate: Item {
             id: it
+            // (The view, qualified for qmllint inside the delegate.)
+            readonly property var view: root
             required property var modelData
-            readonly property bool selected: modelData.id === root.selectedId
+            readonly property bool selected: modelData.id === it.view.selectedId
             readonly property bool call: modelData.kind === "missedCall"
             width: list.width
             height: Math.max(64, body.y + body.height + (call ? 34 : 0) + 10)
@@ -330,9 +386,9 @@ Rectangle {
                 width: 273
                 Text {
                     width: 201
-                    readonly property bool marks: root.hasMark(it.modelData.title)
+                    readonly property bool marks: it.view.hasMark(it.modelData.title)
                     textFormat: marks ? Text.RichText : Text.PlainText
-                    text: marks ? root.marked(it.modelData.title) : it.modelData.title
+                    text: marks ? it.view.marked(it.modelData.title) : it.modelData.title
                     wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
                     lineHeight: 20; lineHeightMode: Text.FixedHeight
                     font.family: theme.font; font.pixelSize: theme.base
@@ -344,9 +400,9 @@ Rectangle {
                     width: parent.width
                     // (one line, as Teams: a multi-line message runs on)
                     readonly property string plain: (it.modelData.preview || "").replace(/\s+/g, " ").trim()
-                    readonly property bool marks: root.hasMark(plain)
+                    readonly property bool marks: it.view.hasMark(plain)
                     textFormat: marks ? Text.RichText : Text.PlainText
-                    text: marks ? root.marked(plain) : plain
+                    text: marks ? it.view.marked(plain) : plain
                     maximumLineCount: 1; clip: marks
                     elide: Text.ElideRight
                     lineHeight: 20; lineHeightMode: Text.FixedHeight
@@ -366,9 +422,9 @@ Rectangle {
                         id: placeText
                         width: Math.min(implicitWidth, parent.width - (channelText.visible ? Math.min(channelText.implicitWidth, parent.width / 2) + 20 : 0))
                         readonly property string plain: theme.activityPlace(it.modelData.context)
-                        readonly property bool marks: root.hasMark(plain)
+                        readonly property bool marks: it.view.hasMark(plain)
                         textFormat: marks ? Text.RichText : Text.PlainText
-                        text: marks ? root.marked(plain) : plain
+                        text: marks ? it.view.marked(plain) : plain
                         clip: marks
                         elide: Text.ElideRight
                         font.family: theme.font; font.pixelSize: theme.small
@@ -383,9 +439,9 @@ Rectangle {
                         id: channelText
                         visible: !!it.modelData.channel
                         width: Math.max(0, Math.min(implicitWidth, parent.width - placeText.width - 20))
-                        readonly property bool marks: root.hasMark(it.modelData.channel)
+                        readonly property bool marks: it.view.hasMark(it.modelData.channel)
                         textFormat: marks ? Text.RichText : Text.PlainText
-                        text: marks ? root.marked(it.modelData.channel || "") : (it.modelData.channel || "")
+                        text: marks ? it.view.marked(it.modelData.channel || "") : (it.modelData.channel || "")
                         clip: marks
                         elide: Text.ElideRight
                         font.family: theme.font; font.pixelSize: theme.small
@@ -393,10 +449,36 @@ Rectangle {
                     }
                 }
             }
+            // Teams' hover ··· (More options) in the time's place, its
+            // menu below it, its end level with the button's.
+            readonly property bool moreShown: hov.hovered || itemMenu.opened || moreBtn.activeFocus
+            Rectangle {
+                id: moreBtn
+                readonly property var th: theme
+                visible: it.moreShown
+                x: 345.5 - width; y: 4
+                width: 24; height: 24; radius: 4
+                color: moreBtnHover.hovered || itemMenu.opened ? moreBtn.th.hover : "transparent"
+                FluentIcon { anchors.centerIn: parent; name: "more-20"; size: 20; color: moreBtn.th.onFill(moreBtn, itemMenu.opened || moreBtnHover.hovered ? moreBtn.th.brand : moreBtn.th.textStrong) }
+                HoverHandler { id: moreBtnHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: itemMenu.opened ? itemMenu.close() : itemMenu.open() }
+                activeFocusOnTab: false
+                Keys.onReturnPressed: itemMenu.open()
+                Keys.onSpacePressed: itemMenu.open()
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("More options")
+                MenuPopup {
+                    id: itemMenu
+                    x: parent.width - width; y: parent.height + 2
+                    items: it.view.menuRows(it.modelData)
+                    onPicked: i => { const r = items[i]; if (r && r.key) it.view.itemAction(it.modelData, r.key) }
+                }
+            }
             Text {
+                visible: !it.moreShown
                 x: 345.5 - implicitWidth; y: 6.7
                 textFormat: Text.PlainText
-                text: root.when(it.modelData.time)
+                text: it.view.when(it.modelData.time)
                 font.family: theme.font; font.pixelSize: theme.small
                 color: theme.textStrong
             }
@@ -421,14 +503,20 @@ Rectangle {
                             color: theme.onFill(hcFill3, theme.text)
                         }
                         HoverHandler { id: bh; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: modelData === qsTr("Call") ? root.callBack(it.modelData) : root.chatWith(it.modelData) }
+                        TapHandler { onTapped: modelData === qsTr("Call") ? it.view.callBack(it.modelData) : it.view.chatWith(it.modelData) }
                         Accessible.role: Accessible.Button
                         Accessible.name: modelData
                     }
                 }
             }
             HoverHandler { id: hov }
-            TapHandler { onTapped: { keys.clicked(it.modelData); root.openItem(it.modelData) } }
+            // (Not a tap on ··· (More options): that opens only its menu.)
+            TapHandler {
+                onTapped: eventPoint => {
+                    if (moreBtn.visible && moreBtn.contains(moreBtn.mapFromItem(it, eventPoint.position))) return
+                    keys.clicked(it.modelData); it.view.openItem(it.modelData)
+                }
+            }
             Accessible.role: Accessible.ListItem
             Accessible.name: it.modelData.title
         }

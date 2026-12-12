@@ -548,7 +548,7 @@ pub fn found_from(reply: &serde_json::Value) -> Found {
 
 /// The search service's flights Teams sends (they scope a Files search to
 /// the chat, among others).
-const FLIGHTS: &str = "DisableTeamsSharedFilesFilter,QueryMicroservice,KeepAliveEnabledFlight,RequestFileMetaDataExtension,nwShortenCaptionsForTeamsCtrlfSearch,FakeConversationUXFlight,EnableFileFiltersViaKQL,EnableCAForTeamsFlight,SearchV2Flight,SubstrateSearchFanoutFlight,lutmsearchmsg,TMSParseRefiningQueries";
+pub const FLIGHTS: &str = "DisableTeamsSharedFilesFilter,QueryMicroservice,KeepAliveEnabledFlight,RequestFileMetaDataExtension,nwShortenCaptionsForTeamsCtrlfSearch,FakeConversationUXFlight,EnableFileFiltersViaKQL,EnableCAForTeamsFlight,SearchV2Flight,SubstrateSearchFanoutFlight,lutmsearchmsg,TMSParseRefiningQueries";
 
 /// Send a query (with Teams' headers; `anchor` is "OID:{oid}@{tenant}");
 /// the service's reply.

@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic
@@ -52,7 +53,11 @@ Popup {
     parent: Overlay.overlay
     padding: 0
     width: box ? Math.min(602, box.width) : 602
-    height: content.height
+    height: bodyHeight
+    // What it shows: its height, its custom box and its menu, once made.
+    property real bodyHeight: 0
+    property var customFieldRef: null
+    property var adjustMenuRef: null
     // Placed when it opens and as it grows (mapToItem isn't a binding).
     function place() {
         if (!box) return
@@ -61,7 +66,7 @@ Popup {
         y = postMode && toolbar ? toolbar.mapToItem(Overlay.overlay, 0, 0).y - height : b.y - 6 - height
     }
     onHeightChanged: if (opened) place()
-    onAboutToShow: place()
+    onAboutToShow: { inside.active = true; place() }
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 16; radius: 4; color: theme.pick("#FAFAFA", "#1F1F1F", "#000000") }
 
@@ -109,13 +114,13 @@ Popup {
         const m = ({ concise: [qsTr("Make it concise"), "default", "short"], longer: [qsTr("Make it longer"), "default", "long"],
                      casual: [qsTr("Make it sound casual"), "casual", "medium"], professional: [qsTr("Make it sound professional"), "professional", "medium"],
                      confident: [qsTr("Make it sound confident"), "confident", "medium"], enthusiastic: [qsTr("Make it sound enthusiastic"), "enthusiastic", "medium"] })[key]
-        if (key === "custom") { custom = true; Qt.callLater(() => customField.forceActiveFocus()); return }
+        if (key === "custom") { custom = true; Qt.callLater(() => pop.customFieldRef.forceActiveFocus()); return }
         if (m) ask(m[0], m[1], m[2])
     }
     function askCustom() {
-        const t = customField.text.trim()
+        const t = customFieldRef.text.trim()
         if (!t) return
-        customField.text = ""
+        customFieldRef.text = ""
         ask(t, t, "medium")
     }
     function replace() {
@@ -131,175 +136,188 @@ Popup {
             pop.answers = pop.answers.map(a => a.id === request ? Object.assign({}, a, { html: html || a.html, text: text || a.text, done: done, error: error }) : a)
         }
     }
+    // What it shows, made when it first opens (TASK-0492).
+    Loader {
+        id: inside
+        active: false
+        width: pop.availableWidth; height: pop.availableHeight
+        sourceComponent: Component {
+            Item {
+                Binding { target: pop; property: "bodyHeight"; value: content.height }
+                Component.onCompleted: { pop.customFieldRef = customField; pop.adjustMenuRef = adjustMenu }
+                width: pop.availableWidth; height: pop.availableHeight
 
-    Item {
-        id: content
-        width: pop.width
-        height: pop.shown && !pop.shown.done && !pop.shown.text ? 108 : 58 + card.height + 16.7
+            Item {
+                id: content
+                width: pop.width
+                height: pop.shown && !pop.shown.done && !pop.shown.text ? 108 : 58 + card.height + 16.7
 
-        // The command row.
-        Row {
-            x: 16.7; y: pop.custom ? 17 : 16.7
-            spacing: 10
-            CmdButton { label: pop.custom ? "" : qsTr("Rewrite"); icon: "copilot-rewrite-20"; tip: qsTr("Rewrite"); w: 99; on: !pop.empty && !pop.busy; onClicked: pop.ask(qsTr("Rewrite"), "default", "medium") }
-            CmdButton { visible: pop.proofread; label: pop.custom ? "" : qsTr("Proofread"); icon: "copilot-proofread-20"; tip: qsTr("Proofread"); w: 114.1; on: !pop.empty && !pop.busy; onClicked: pop.ask(qsTr("Proofread this message"), "proofread_scenario", "medium") }
-            CmdButton { id: adjustButton; label: pop.custom ? "" : qsTr("Adjust"); icon: "copilot-adjust-20"; tip: qsTr("Adjust"); w: 108.1; chevron: !pop.custom; on: !pop.empty && !pop.busy; onClicked: adjustMenu.open() }
-            // Custom: "Make it..." and its arrow.
-            Rectangle {
-                visible: pop.custom
-                width: 400.7; height: 32; radius: 4
-                color: theme.surface
-                border.width: 0.67; border.color: customField.activeFocus ? theme.pick("#B3B3B3", "#757575", "#FFFFFF") : theme.pick("#D1D1D1", "#666666", "#FFFFFF")
-                Rectangle {
-                    anchors.bottom: parent.bottom; x: 0.67; width: parent.width - 1.33
-                    height: customField.activeFocus ? 2 : 0.67; radius: 1
-                    color: customField.activeFocus ? theme.brand : theme.pick("#616161", "#ADADAD", "#FFFFFF")
-                }
-                TextInput {
-                    id: customField
-                    x: 12; width: 400.7 - 12 - 34; anchors.verticalCenter: parent.verticalCenter
-                    font.family: theme.font; font.pixelSize: 14; color: pop.ink; clip: true
-                    selectByMouse: true
-                    Keys.onReturnPressed: pop.askCustom()
-                    Keys.onEnterPressed: pop.askCustom()
-                    Text { visible: !customField.text; text: qsTr("Make it..."); font: customField.font; color: theme.pick("#707070", "#ADADAD", "#FFFFFF") }
-                    Accessible.role: Accessible.EditableText
-                    Accessible.name: qsTr("Make it...")
-                }
-                Item {
-                    x: 370; y: 6; width: 20; height: 20
-                    readonly property bool ready: !!customField.text.trim() && !pop.busy
-                    FluentIcon { anchors.centerIn: parent; size: 16; name: "copilot-send-16"; color: parent.ready ? theme.pick("#424242", "#D6D6D6", "#FFFFFF") : theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F") }
-                    HoverHandler { enabled: parent.ready; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { enabled: parent.ready; onTapped: pop.askCustom() }
-                    Accessible.role: Accessible.Button
-                    Accessible.name: qsTr("Custom rewrite")
-                }
-            }
-        }
-        Rectangle {
-            id: closeButton
-            x: pop.width - 16.7 - 32; y: 16.7; width: 32; height: 31.3; radius: 4
-            color: closeHover.hovered ? theme.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; size: 20; name: closeHover.hovered ? "dismiss-20-filled" : "dismiss-20"; color: theme.onFill(closeButton, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
-            HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: pop.close() }
-            Accessible.role: Accessible.Button
-            Accessible.name: qsTr("Close")
-        }
-
-        // Asking.
-        Row {
-            visible: !!pop.shown && !pop.shown.done && !pop.shown.text
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: 64.4; spacing: 8
-            Text { text: qsTr("Generating a response"); font.family: theme.font; font.pixelSize: 12; color: pop.soft; lineHeight: 16; lineHeightMode: Text.FixedHeight }
-            TypingDots { anchors.verticalCenter: parent.verticalCenter }
-        }
-
-        // The card.
-        Rectangle {
-            id: card
-            visible: !(pop.shown && !pop.shown.done && !pop.shown.text)
-            x: 16.7; y: 58; width: pop.width - 33.4
-            height: visible ? (pop.shown ? answerCol.height + 24 : hint.height + 24) : 0
-            radius: 4; color: theme.surface
-            FluentSurface { z: -1; anchors.fill: parent; depth: 2; radius: 4 }
-            Text {
-                id: hint
-                visible: !pop.shown
-                x: 16; y: 12; width: parent.width - 32
-                wrapMode: Text.Wrap
-                text: pop.empty ? qsTr("Copilot can rewrite and adjust your messages to make them even better. Type a message to get started.")
-                                : qsTr("Choose an option above for Copilot to improve your message.")
-                lineHeight: 20; lineHeightMode: Text.FixedHeight
-                font.family: theme.font; font.pixelSize: 14; color: pop.ink
-            }
-            Column {
-                id: answerCol
-                visible: !!pop.shown
-                x: 16; y: 12; width: parent.width - 32
-                spacing: 0
-                Text {
-                    width: parent.width; elide: Text.ElideRight
-                    textFormat: Text.PlainText
-                    text: pop.shown ? pop.shown.label : ""
-                    lineHeight: 16; lineHeightMode: Text.FixedHeight
-                    font.family: theme.font; font.pixelSize: 12; font.weight: Font.Light; color: pop.ink
-                }
-                Item { width: 1; height: 12 }
-                Text {
-                    width: parent.width
-                    wrapMode: Text.Wrap
-                    textFormat: pop.shown && pop.shown.done && !pop.shown.error ? Text.RichText : Text.PlainText
-                    text: !pop.shown ? "" : pop.shown.error ? qsTr("Something went wrong. Please try again.") : pop.shown.done ? pop.shown.html.replace(/^<GENERATED_MESSAGE>/, "").replace(/<p>/g, "").replace(/<\/p>/g, "<br>").replace(/(<br>)+$/, "") : pop.shown.text
-                    lineHeight: 20; lineHeightMode: Text.FixedHeight
-                    font.family: theme.font; font.pixelSize: 14; color: pop.ink
-                }
-                Item { width: 1; height: 16 }
-                Item {
-                    width: parent.width; height: 31.3
+                // The command row.
+                Row {
+                    x: 16.7; y: pop.custom ? 17 : 16.7
+                    spacing: 10
+                    CmdButton { label: pop.custom ? "" : qsTr("Rewrite"); icon: "copilot-rewrite-20"; tip: qsTr("Rewrite"); w: 99; on: !pop.empty && !pop.busy; onClicked: pop.ask(qsTr("Rewrite"), "default", "medium") }
+                    CmdButton { visible: pop.proofread; label: pop.custom ? "" : qsTr("Proofread"); icon: "copilot-proofread-20"; tip: qsTr("Proofread"); w: 114.1; on: !pop.empty && !pop.busy; onClicked: pop.ask(qsTr("Proofread this message"), "proofread_scenario", "medium") }
+                    CmdButton { id: adjustButton; label: pop.custom ? "" : qsTr("Adjust"); icon: "copilot-adjust-20"; tip: qsTr("Adjust"); w: 108.1; chevron: !pop.custom; on: !pop.empty && !pop.busy; onClicked: adjustMenu.open() }
+                    // Custom: "Make it..." and its arrow.
                     Rectangle {
-                        id: replaceButton
-                        readonly property bool on: !!pop.shown && pop.shown.done && !pop.shown.error
-                        width: 96; height: 31.3; radius: 4
-                        color: on ? (replaceHover.hovered ? theme.brandHover : theme.brandFill) : theme.pick("#F0F0F0", "#2E2E2E", "#000000")
-                        Text {
-                            anchors.centerIn: parent; text: qsTr("Replace")
-                            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                            color: theme.onFill(replaceButton, parent.on ? "white" : theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F"))
+                        visible: pop.custom
+                        width: 400.7; height: 32; radius: 4
+                        color: theme.surface
+                        border.width: 0.67; border.color: customField.activeFocus ? theme.pick("#B3B3B3", "#757575", "#FFFFFF") : theme.pick("#D1D1D1", "#666666", "#FFFFFF")
+                        Rectangle {
+                            anchors.bottom: parent.bottom; x: 0.67; width: parent.width - 1.33
+                            height: customField.activeFocus ? 2 : 0.67; radius: 1
+                            color: customField.activeFocus ? theme.brand : theme.pick("#616161", "#ADADAD", "#FFFFFF")
                         }
-                        HoverHandler { id: replaceHover; enabled: parent.on; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { enabled: parent.on; onTapped: pop.replace() }
-                        Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("Replace")
+                        TextInput {
+                            id: customField
+                            x: 12; width: 400.7 - 12 - 34; anchors.verticalCenter: parent.verticalCenter
+                            font.family: theme.font; font.pixelSize: 14; color: pop.ink; clip: true
+                            selectByMouse: true
+                            Keys.onReturnPressed: pop.askCustom()
+                            Keys.onEnterPressed: pop.askCustom()
+                            Text { visible: !customField.text; text: qsTr("Make it..."); font: customField.font; color: theme.pick("#707070", "#ADADAD", "#FFFFFF") }
+                            Accessible.role: Accessible.EditableText
+                            Accessible.name: qsTr("Make it...")
+                        }
+                        Item {
+                            x: 370; y: 6; width: 20; height: 20
+                            readonly property bool ready: !!customField.text.trim() && !pop.busy
+                            FluentIcon { anchors.centerIn: parent; size: 16; name: "copilot-send-16"; color: parent.ready ? theme.pick("#424242", "#D6D6D6", "#FFFFFF") : theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F") }
+                            HoverHandler { enabled: parent.ready; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { enabled: parent.ready; onTapped: pop.askCustom() }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: qsTr("Custom rewrite")
+                        }
                     }
-                    // Previous / n of m / Next.
-                    Row {
-                        visible: pop.answers.length > 1
-                        x: 111; spacing: 10
-                        PagerButton { icon: "chevron-left-20"; tip: qsTr("Previous response"); on: pop.index > 0 && !pop.busy; onClicked: pop.index-- }
+                }
+                Rectangle {
+                    id: closeButton
+                    x: pop.width - 16.7 - 32; y: 16.7; width: 32; height: 31.3; radius: 4
+                    color: closeHover.hovered ? theme.menuHover : "transparent"
+                    FluentIcon { anchors.centerIn: parent; size: 20; name: closeHover.hovered ? "dismiss-20-filled" : "dismiss-20"; color: theme.onFill(closeButton, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
+                    HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: pop.close() }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Close")
+                }
+
+                // Asking.
+                Row {
+                    visible: !!pop.shown && !pop.shown.done && !pop.shown.text
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    y: 64.4; spacing: 8
+                    Text { text: qsTr("Generating a response"); font.family: theme.font; font.pixelSize: 12; color: pop.soft; lineHeight: 16; lineHeightMode: Text.FixedHeight }
+                    TypingDots { anchors.verticalCenter: parent.verticalCenter }
+                }
+
+                // The card.
+                Rectangle {
+                    id: card
+                    visible: !(pop.shown && !pop.shown.done && !pop.shown.text)
+                    x: 16.7; y: 58; width: pop.width - 33.4
+                    height: visible ? (pop.shown ? answerCol.height + 24 : hint.height + 24) : 0
+                    radius: 4; color: theme.surface
+                    FluentSurface { z: -1; anchors.fill: parent; depth: 2; radius: 4 }
+                    Text {
+                        id: hint
+                        visible: !pop.shown
+                        x: 16; y: 12; width: parent.width - 32
+                        wrapMode: Text.Wrap
+                        text: pop.empty ? qsTr("Copilot can rewrite and adjust your messages to make them even better. Type a message to get started.")
+                                        : qsTr("Choose an option above for Copilot to improve your message.")
+                        lineHeight: 20; lineHeightMode: Text.FixedHeight
+                        font.family: theme.font; font.pixelSize: 14; color: pop.ink
+                    }
+                    Column {
+                        id: answerCol
+                        visible: !!pop.shown
+                        x: 16; y: 12; width: parent.width - 32
+                        spacing: 0
                         Text {
-                            anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width; elide: Text.ElideRight
                             textFormat: Text.PlainText
-                            text: (pop.index + 1) + " of " + pop.answers.length
-                            font.family: theme.font; font.pixelSize: 12; color: pop.ink
+                            text: pop.shown ? pop.shown.label : ""
+                            lineHeight: 16; lineHeightMode: Text.FixedHeight
+                            font.family: theme.font; font.pixelSize: 12; font.weight: Font.Light; color: pop.ink
                         }
-                        PagerButton { icon: "chevron-right-20"; tip: qsTr("Next response"); on: pop.index < pop.answers.length - 1 && !pop.busy; onClicked: pop.index++ }
-                    }
-                    Row {
-                        anchors.right: parent.right; anchors.rightMargin: -0.6
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 8
+                        Item { width: 1; height: 12 }
                         Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: qsTr("AI-generated content may be incorrect")
-                            font.family: theme.font; font.pixelSize: 10; color: theme.pick("#707070", "#ADADAD", "#FFFFFF")
+                            width: parent.width
+                            wrapMode: Text.Wrap
+                            textFormat: pop.shown && pop.shown.done && !pop.shown.error ? Text.RichText : Text.PlainText
+                            text: !pop.shown ? "" : pop.shown.error ? qsTr("Something went wrong. Please try again.") : pop.shown.done ? pop.shown.html.replace(/^<GENERATED_MESSAGE>/, "").replace(/<p>/g, "").replace(/<\/p>/g, "<br>").replace(/(<br>)+$/, "") : pop.shown.text
+                            lineHeight: 20; lineHeightMode: Text.FixedHeight
+                            font.family: theme.font; font.pixelSize: 14; color: pop.ink
                         }
-                        Thumb { icon: "copilot-like-20"; tip: qsTr("Content is correct"); key: "like" }
-                        Thumb { icon: "copilot-dislike-20"; tip: qsTr("Content is incorrect"); key: "dislike" }
+                        Item { width: 1; height: 16 }
+                        Item {
+                            width: parent.width; height: 31.3
+                            Rectangle {
+                                id: replaceButton
+                                readonly property bool on: !!pop.shown && pop.shown.done && !pop.shown.error
+                                width: 96; height: 31.3; radius: 4
+                                color: on ? (replaceHover.hovered ? theme.brandHover : theme.brandFill) : theme.pick("#F0F0F0", "#2E2E2E", "#000000")
+                                Text {
+                                    anchors.centerIn: parent; text: qsTr("Replace")
+                                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                                    color: theme.onFill(replaceButton, parent.on ? "white" : theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F"))
+                                }
+                                HoverHandler { id: replaceHover; enabled: parent.on; cursorShape: Qt.PointingHandCursor }
+                                TapHandler { enabled: parent.on; onTapped: pop.replace() }
+                                Accessible.role: Accessible.Button
+                                Accessible.name: qsTr("Replace")
+                            }
+                            // Previous / n of m / Next.
+                            Row {
+                                visible: pop.answers.length > 1
+                                x: 111; spacing: 10
+                                PagerButton { icon: "chevron-left-20"; tip: qsTr("Previous response"); on: pop.index > 0 && !pop.busy; onClicked: pop.index-- }
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    textFormat: Text.PlainText
+                                    text: (pop.index + 1) + " of " + pop.answers.length
+                                    font.family: theme.font; font.pixelSize: 12; color: pop.ink
+                                }
+                                PagerButton { icon: "chevron-right-20"; tip: qsTr("Next response"); on: pop.index < pop.answers.length - 1 && !pop.busy; onClicked: pop.index++ }
+                            }
+                            Row {
+                                anchors.right: parent.right; anchors.rightMargin: -0.6
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 8
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: qsTr("AI-generated content may be incorrect")
+                                    font.family: theme.font; font.pixelSize: 10; color: theme.pick("#707070", "#ADADAD", "#FFFFFF")
+                                }
+                                Thumb { icon: "copilot-like-20"; tip: qsTr("Content is correct"); key: "like" }
+                                Thumb { icon: "copilot-dislike-20"; tip: qsTr("Content is incorrect"); key: "dislike" }
+                            }
+                        }
                     }
                 }
             }
-        }
-    }
 
-    // Adjust.
-    MenuPopup {
-        id: adjustMenu
-        parent: adjustButton
-        x: 0; y: -implicitHeight
-        rowHeight: 38; separatorHeight: 8.67; perItemIcons: true; minRowWidth: 170.7; labelInset: -1
-        items: [
-            { label: qsTr("Custom"), icon: "copilot-custom-20" },
-            { separator: true },
-            { heading: qsTr("Make it") },
-            { label: qsTr("Concise") }, { label: qsTr("Longer") },
-            { separator: true },
-            { heading: qsTr("Make it sound") },
-            { label: qsTr("Casual") }, { label: qsTr("Professional") }, { label: qsTr("Confident") }, { label: qsTr("Enthusiastic") }
-        ]
-        onPicked: i => pop.adjust(["custom", "", "", "concise", "longer", "", "", "casual", "professional", "confident", "enthusiastic"][i])
+            // Adjust.
+            MenuPopup {
+                id: adjustMenu
+                parent: adjustButton
+                x: 0; y: -implicitHeight
+                rowHeight: 38; separatorHeight: 8.67; perItemIcons: true; minRowWidth: 170.7; labelInset: -1
+                items: [
+                    { label: qsTr("Custom"), icon: "copilot-custom-20" },
+                    { separator: true },
+                    { heading: qsTr("Make it") },
+                    { label: qsTr("Concise") }, { label: qsTr("Longer") },
+                    { separator: true },
+                    { heading: qsTr("Make it sound") },
+                    { label: qsTr("Casual") }, { label: qsTr("Professional") }, { label: qsTr("Confident") }, { label: qsTr("Enthusiastic") }
+                ]
+                onPicked: i => pop.adjust(["custom", "", "", "concise", "longer", "", "", "casual", "professional", "confident", "enthusiastic"][i])
+            }
+            }
+        }
     }
 
     component CmdButton: Rectangle {
@@ -401,8 +419,8 @@ Popup {
     function actForTest(what, arg) {
         if (what === "rewrite") ask("Rewrite", "default", "medium")
         else if (what === "proofread") ask("Proofread this message", "proofread_scenario", "medium")
-        else if (what === "custom") { adjust("custom"); customField.text = arg || ""; askCustom() }
-        else if (what === "menu") adjustMenu.open()
+        else if (what === "custom") { adjust("custom"); customFieldRef.text = arg || ""; askCustom() }
+        else if (what === "menu") adjustMenuRef.open()
         else if (what === "prev") { if (index > 0) index-- }
         else if (what === "replace") replace()
         else adjust(what)

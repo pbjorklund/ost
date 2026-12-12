@@ -34,6 +34,11 @@ pub mod qobject {
         #[qproperty(bool, call_camera_on)]
         /// The global call keys the desktop bound: a JSON list of ids.
         #[qproperty(QString, global_shortcuts_bound)]
+        /// The camera is being turned on (Teams' "Turning on camera…").
+        #[qproperty(bool, call_camera_pending)]
+        /// Another app has the camera (Teams' "in use by another app" reason,
+        /// after its fifth failed start in this call).
+        #[qproperty(bool, call_camera_busy)]
         /// The call is a Teams meeting (joined from its link).
         #[qproperty(bool, call_meeting)]
         /// The meeting's participants: [{id, name, role, active, server_muted, muted, …}].
@@ -62,6 +67,10 @@ pub mod qobject {
         #[qproperty(i32, call_muted_remotely)]
         /// Teams' network strength for the call: "Good", "Poor" or "Bad".
         #[qproperty(QString, call_network_strength)]
+        /// The speech service heard another language than the meeting's
+        /// spoken language (TASK-0646): JSON {detected, current, speaker,
+        /// at}, or "".
+        #[qproperty(QString, call_language_mismatch)]
         /// The meeting is locked (Teams' Lock the meeting).
         #[qproperty(bool, call_meeting_locked)]
         /// The call is a scheduled meeting joined from its link (not a
@@ -189,6 +198,9 @@ pub mod qobject {
         /// details ({title, start, end}; "" until known): what Teams'
         /// pre-join shows for a meeting opened from a link.
         #[qproperty(QString, prejoin_info_json)]
+        /// The pre-join's CAPTCHA (TASK-0625): {loading, error, dataUrl,
+        /// kind ("Visual" / "Audio")}, "" when none was asked for.
+        #[qproperty(QString, prejoin_captcha_json)]
         /// The meeting's notes link the call shares (its
         /// collabResources.notes meeting state), "" until someone made them.
         #[qproperty(QString, call_notes_url)]
@@ -257,6 +269,9 @@ pub mod qobject {
         /// A second call ringing while we're in a call (Teams' call waiting
         /// toast): {"name", "id", "video"}, or empty.
         #[qproperty(QString, call_waiting_json)]
+        /// The ringing call's toast (Teams' header and lines, from the
+        /// invitation: `call_toast::toast_json`), or empty.
+        #[qproperty(QString, call_toast_json)]
         /// The frame a 1:1 call shows the other person's camera from: empty
         /// for "remote" (peer to peer), a receive slot's once the call runs
         /// on Teams' mixer (after a hold, TASK-0504).
@@ -268,10 +283,23 @@ pub mod qobject {
         #[qproperty(QString, call_e2ee_numbers)]
         /// The pickup code of the call you just parked ("" when none).
         #[qproperty(QString, call_park_code)]
+        /// A transfer of this call: "transferring" while it's out, "failed"
+        /// once the target didn't take it (the call stays held), "" else.
+        #[qproperty(QString, call_transfer)]
+        /// Another call of yours held for this one (call waiting): JSON
+        /// {name, peerId}, or "" (Merge Calls, TASK-0631).
+        #[qproperty(QString, call_held_call_json)]
+        /// Every call held for a waiting one, the newest first: JSON
+        /// [{name, peerId, callId, since, meeting}], or "" (the held-call
+        /// bar, TASK-0631).
+        #[qproperty(QString, call_held_calls_json)]
         /// The next "connected" is the same call carried on (a transfer,
         /// merge or park retrieve replaced it without closing the window),
         /// so the call clock keeps running instead of restarting.
         #[qproperty(bool, call_continues)]
+        /// When the call shown connected (ms since the epoch; the window's
+        /// clock): kept with a held call and given back when it returns.
+        #[qproperty(f64, call_connected_at_ms)]
         /// The call is Teams' voicemail greeting call (Record a greeting):
         /// titled Voicemail, no Chat, People, hold, transfer or park.
         #[qproperty(bool, call_voicemail)]
@@ -341,6 +369,10 @@ pub mod qobject {
         #[qproperty(QString, call_held_meeting_json)]
         /// Calls history as JSON (newest first).
         #[qproperty(QString, calls_json)]
+        /// The voicemail the Calls history's Details plays (TASK-0630):
+        /// {key, transcript, confidence, durationS, audio (its file),
+        /// isRead}; {key, error} when it can't be read; empty before.
+        #[qproperty(QString, voicemail_json)]
         type CallBackend = super::CallRust;
     }
 
@@ -358,6 +390,18 @@ pub mod qobject {
         /// Your own backgrounds ([{id, thumb (file URL)}], oldest first).
         #[qinvokable]
         fn video_uploads(self: Pin<&mut CallBackend>) -> QString;
+        /// Your organization's backgrounds ({loaded, images: [{id, name,
+        /// isRequired, thumb (file URL)}]}, in the policy's order;
+        /// TASK-0641) as loaded; until they have, a call loads them and
+        /// video_tenant_backgrounds_ready follows.
+        #[qinvokable]
+        fn video_tenant_backgrounds(self: Pin<&mut CallBackend>) -> QString;
+        /// What Teams' effects pane reads from ECS Calling for the
+        /// backgrounds: {policy (customVideoBackgroundsFilterByPolicy:
+        /// NoFilters, BlurOnly, BlurAndDefaultBackgrounds, AllFilters),
+        /// tenantOn, mandatoryTenant, requiredOn, bannerOn, mandatoryBlur}.
+        #[qinvokable]
+        fn video_background_policy(self: &CallBackend) -> QString;
         /// Teams' Add new: keep the picture at `url` (a decoded file URL or
         /// a path) as one of your backgrounds, on a worker (decoding and
         /// scaling a large picture takes a while); `eventsReply(tag, …)`
@@ -422,6 +466,10 @@ pub mod qobject {
         /// opens: "" while the chosen one is missing)}.
         #[qinvokable]
         fn video_devices(self: Pin<&mut CallBackend>) -> QString;
+        /// How many cameras there are, for the call bar (-1 while that
+        /// would mean asking the Camera portal for access).
+        #[qinvokable]
+        fn camera_count_quietly(self: &CallBackend) -> i32;
         /// Use this camera (a V4L2 path), switching a running call's camera
         /// to it at once.
         #[qinvokable]
@@ -539,6 +587,10 @@ pub mod qobject {
         /// Teams' background catalog loaded (video_backgrounds).
         #[qsignal]
         fn video_backgrounds_ready(self: Pin<&mut CallBackend>);
+        /// Your organization's backgrounds loaded (video_tenant_backgrounds),
+        /// or the background policy changed (ECS loaded): read both again.
+        #[qsignal]
+        fn video_tenant_backgrounds_ready(self: Pin<&mut CallBackend>);
         /// The Custom Filters app's definition loaded (video_filters).
         #[qsignal]
         fn video_filters_ready(self: Pin<&mut CallBackend>);
@@ -562,6 +614,18 @@ pub mod qobject {
         #[qinvokable]
         fn call_quality_survey(self: Pin<&mut CallBackend>, kind: &QString, video: bool)
         -> QString;
+        /// Teams' short-call prompt (TASK-0628) for a call you hung up
+        /// within its cutoff (5 s connected, 8 s in a meeting):
+        /// {short, header, question, categories} with the same opt-in as
+        /// the survey (always sampled), else "". `since_start_s`: seconds
+        /// since the call began, for "Call ended: <n>".
+        #[qinvokable]
+        fn call_short_survey(
+            self: Pin<&mut CallBackend>,
+            kind: &QString,
+            connected_ms: i32,
+            since_start_s: i32,
+        ) -> QString;
         /// Report a problem's details for the survey's "Had issues"
         /// (`reasons_json`: the ticked item ids): the reasons and the
         /// call's technical details, no one's name.
@@ -591,6 +655,9 @@ pub mod qobject {
         /// we're in a call or meeting, which goes on hold, as Teams does.
         #[qinvokable]
         fn accept_waiting_call(self: Pin<&mut CallBackend>, with_video: bool);
+        /// Resume the held call `call_id`; the call shown goes on hold.
+        #[qinvokable]
+        fn resume_held_call(self: Pin<&mut CallBackend>, call_id: &QString);
         /// Call waiting: decline the second call; the call goes on.
         #[qinvokable]
         fn decline_waiting_call(self: Pin<&mut CallBackend>);
@@ -644,6 +711,10 @@ pub mod qobject {
         /// again.
         #[qinvokable]
         fn rejoin_meeting(self: Pin<&mut CallBackend>);
+        /// Rejoin a call that dropped: a group chat's (by its thread) joins
+        /// that chat's call again; anything else rejoins the last meeting.
+        #[qinvokable]
+        fn rejoin_call(self: Pin<&mut CallBackend>, thread: &QString, title: &QString);
         /// End the current call.
         #[qinvokable]
         fn hang_up(self: Pin<&mut CallBackend>);
@@ -798,6 +869,23 @@ pub mod qobject {
         /// whether the meeting offers Phone audio (prejoin_phone_json).
         #[qinvokable]
         fn check_prejoin_phone(self: Pin<&mut CallBackend>, join_url: &QString);
+        /// Fetch a CAPTCHA for the pre-join (Teams' getChallenge, "Visual"
+        /// or "Audio") into prejoin_captcha_json.
+        #[qinvokable]
+        fn fetch_prejoin_captcha(self: Pin<&mut CallBackend>, kind: &QString);
+        /// The meeting last joined ({url, title}): a check a direct join
+        /// was refused for opens its pre-join.
+        #[qinvokable]
+        fn last_join_json(self: &CallBackend) -> QString;
+        /// The pre-join's answers for its next Join now: the CAPTCHA's
+        /// solution ("" for none) and whether the pre-meeting consent was
+        /// accepted.
+        #[qinvokable]
+        fn set_prejoin_answers(
+            self: Pin<&mut CallBackend>,
+            captcha_solution: &QString,
+            consent: bool,
+        );
         /// The pre-join window's Join now: the preheated call is joined
         /// for real (with the mic as chosen; `with_audio` false: Don't use
         /// audio or Phone audio), else the meeting is joined as before.
@@ -1033,9 +1121,18 @@ pub mod qobject {
         /// Deny someone waiting in the lobby (Teams' Deny).
         #[qinvokable]
         fn deny_from_lobby(self: Pin<&mut CallBackend>, id: &QString, name: &QString);
-        /// Transfer the call to a person (AAD object id).
+        /// Transfer the call to a person (AAD object id), as Teams' Transfer
+        /// the call dialog: `to` "audio" or "voicemail" (their work
+        /// voicemail), the call topic for their toast ("" for none) and
+        /// Ring back if there's no answer.
         #[qinvokable]
-        fn transfer_call(self: Pin<&mut CallBackend>, oid: &QString);
+        fn transfer_call(
+            self: Pin<&mut CallBackend>,
+            oid: &QString,
+            to: &QString,
+            topic: &QString,
+            ring_back: bool,
+        );
         /// Consult by call (Teams' Consult ▸ Start a call): hold this call
         /// and call that person.
         #[qinvokable]
@@ -1064,6 +1161,17 @@ pub mod qobject {
         /// Call a phone number typed in the Calls app (Teams' dial pad).
         #[qinvokable]
         fn call_phone_number(self: Pin<&mut CallBackend>, text: &QString);
+        /// Teams' Merge Calls with the call held for this one (call
+        /// waiting): the held person joins this call, which becomes a
+        /// group call on the chat of everyone in both.
+        #[qinvokable]
+        fn merge_held_call(self: Pin<&mut CallBackend>, call_id: &QString);
+        /// Call several people at once (the Calls app's dial box with more
+        /// than one person; `oids_json` a JSON array of their object ids),
+        /// as Teams does: the group chat of exactly them and you (an
+        /// existing one, else a new one) rings them all.
+        #[qinvokable]
+        fn call_people(self: Pin<&mut CallBackend>, oids_json: &QString, title: &QString);
         /// Read your dial plan for the Calls app's dial pad.
         #[qinvokable]
         fn prepare_dial_pad(self: Pin<&mut CallBackend>);
@@ -1276,6 +1384,10 @@ pub mod qobject {
         /// connection isn't good.
         #[qinvokable]
         fn nsi_always_shown(self: &CallBackend) -> bool;
+        /// How long ago the call's media path last answered (ms; -1 before
+        /// it ever did): the call window's reconnect watch (TASK-0628).
+        #[qinvokable]
+        fn call_media_path_age_ms(self: &CallBackend) -> i32;
         /// Report a problem's details for the network indicator's "This
         /// was not accurate" (`state_json`: networkStrength, isVideoOn,
         /// isIncomingVideoOn, wired, participantsCount), with the call's
@@ -1325,6 +1437,10 @@ pub mod qobject {
         /// for them (Teams' green room Start meeting / End event).
         #[qinvokable]
         fn set_event_live(self: Pin<&mut CallBackend>, live: bool);
+        /// Teams' Restart event (Leave ▾, after its confirmation): the
+        /// event's live state to "restarting".
+        #[qinvokable]
+        fn restart_event(self: Pin<&mut CallBackend>);
         /// Save the attendance list to Downloads (Teams' Download
         /// attendance list).
         #[qinvokable]
@@ -1363,6 +1479,10 @@ pub mod qobject {
         /// Remove a call from the Calls history (Teams' Remove from view).
         #[qinvokable]
         fn remove_call(self: Pin<&mut CallBackend>, message_id: &QString);
+        /// Read a call log's voicemail (its `voicemailInternetMessageId`)
+        /// and its audio, into voicemail_json.
+        #[qinvokable]
+        fn load_voicemail(self: Pin<&mut CallBackend>, internet_message_id: &QString);
         /// Report a call to Microsoft (Teams' Report a concern); `reported`
         /// is the other person's MRI, empty for a group call.
         #[qinvokable]
@@ -1435,6 +1555,9 @@ pub(crate) fn call_can_video() -> bool {
 pub(crate) fn set_call_can_video(v: bool) {
     CALL.with(|o| o.set_call_can_video(v));
 }
+pub(crate) fn set_call_camera_pending(v: bool) {
+    CALL.with(|o| o.set_call_camera_pending(v));
+}
 pub(crate) fn call_camera_on() -> bool {
     CALL.with(|o| *o.call_camera_on()).unwrap_or_default()
 }
@@ -1448,8 +1571,16 @@ pub(crate) fn set_call_meeting(v: bool) {
     CALL.with(|o| o.set_call_meeting(v));
 }
 pub(crate) fn set_call_roster_json(v: QString) {
+    // How many are in the call now, for code off the Qt thread (Teams'
+    // network report is skipped at first in a meeting of 100 or more).
+    let people =
+        serde_json::from_str::<Vec<serde::de::IgnoredAny>>(&v.to_string()).map_or(0, |r| r.len());
+    ROSTER_PEOPLE.store(people, std::sync::atomic::Ordering::Relaxed);
     CALL.with(|o| o.set_call_roster_json(v));
 }
+/// The call's roster size as last shown (0 without a call).
+pub(crate) static ROSTER_PEOPLE: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
 pub(crate) fn call_video_json() -> QString {
     CALL.with(|o| o.call_video_json().clone())
         .unwrap_or_default()
@@ -1506,6 +1637,9 @@ pub(crate) fn call_network_strength() -> QString {
 }
 pub(crate) fn set_call_network_strength(v: QString) {
     CALL.with(|o| o.set_call_network_strength(v));
+}
+pub(crate) fn set_call_language_mismatch(v: QString) {
+    CALL.with(|o| o.set_call_language_mismatch(v));
 }
 pub(crate) fn call_meeting_locked() -> bool {
     CALL.with(|o| *o.call_meeting_locked()).unwrap_or_default()
@@ -1733,6 +1867,13 @@ pub(crate) fn set_prejoin_event_json(v: QString) {
 pub(crate) fn set_prejoin_info_json(v: QString) {
     CALL.with(|o| o.set_prejoin_info_json(v));
 }
+pub(crate) fn prejoin_info_json() -> QString {
+    CALL.with(|o| o.prejoin_info_json().clone())
+        .unwrap_or_default()
+}
+pub(crate) fn set_prejoin_captcha_json(v: QString) {
+    CALL.with(|o| o.set_prejoin_captcha_json(v));
+}
 pub(crate) fn set_call_notes_url(v: QString) {
     CALL.with(|o| o.set_call_notes_url(v));
 }
@@ -1858,6 +1999,12 @@ pub(crate) fn set_call_muted(v: bool) {
 pub(crate) fn call_held() -> bool {
     CALL.with(|o| *o.call_held()).unwrap_or_default()
 }
+pub(crate) fn call_connected_at_ms() -> f64 {
+    CALL.with(|o| *o.call_connected_at_ms()).unwrap_or_default()
+}
+pub(crate) fn set_call_connected_at_ms(v: f64) {
+    CALL.with(|o| o.set_call_connected_at_ms(v));
+}
 pub(crate) fn set_call_held(v: bool) {
     CALL.with(|o| o.set_call_held(v));
 }
@@ -1869,6 +2016,9 @@ pub(crate) fn set_call_held_by_peer(v: bool) {
 }
 pub(crate) fn set_call_waiting_json(v: QString) {
     CALL.with(|o| o.set_call_waiting_json(v));
+}
+pub(crate) fn set_call_toast_json(v: QString) {
+    CALL.with(|o| o.set_call_toast_json(v));
 }
 pub(crate) fn call_remote_frame() -> QString {
     CALL.with(|o| o.call_remote_frame().clone())
@@ -1885,6 +2035,19 @@ pub(crate) fn set_call_e2ee_numbers(v: QString) {
 }
 pub(crate) fn set_call_park_code(v: QString) {
     CALL.with(|o| o.set_call_park_code(v));
+}
+pub(crate) fn call_transfer() -> String {
+    CALL.with(|o| o.call_transfer().to_string())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_transfer(v: &str) {
+    CALL.with(|o| o.set_call_transfer(QString::from(v)));
+}
+pub(crate) fn set_call_held_call_json(v: QString) {
+    CALL.with(|o| o.set_call_held_call_json(v));
+}
+pub(crate) fn set_call_held_calls_json(v: QString) {
+    CALL.with(|o| o.set_call_held_calls_json(v));
 }
 pub(crate) fn set_call_continues(v: bool) {
     CALL.with(|o| o.set_call_continues(v));
@@ -2023,6 +2186,8 @@ pub struct CallRust {
     call_video_offered: bool,
     call_meeting: bool,
     call_can_video: bool,
+    call_camera_pending: bool,
+    call_camera_busy: bool,
     call_camera_on: bool,
     global_shortcuts_bound: QString,
     call_roster_json: QString,
@@ -2036,6 +2201,7 @@ pub struct CallRust {
     call_muted_remotely: i32,
     call_meeting_locked: bool,
     call_network_strength: QString,
+    call_language_mismatch: QString,
     call_scheduled: bool,
     call_adhoc_meeting: bool,
     call_group: bool,
@@ -2075,6 +2241,7 @@ pub struct CallRust {
     prejoin_phone_json: QString,
     prejoin_event_json: QString,
     prejoin_info_json: QString,
+    prejoin_captcha_json: QString,
     other_device_call_json: QString,
     call_notes_url: QString,
     call_end_reason: QString,
@@ -2101,11 +2268,16 @@ pub struct CallRust {
     call_held: bool,
     call_held_by_peer: bool,
     call_waiting_json: QString,
+    call_toast_json: QString,
     call_remote_frame: QString,
     call_e2ee: bool,
     call_e2ee_numbers: QString,
     call_park_code: QString,
+    call_transfer: QString,
+    call_held_call_json: QString,
+    call_held_calls_json: QString,
     call_continues: bool,
+    call_connected_at_ms: f64,
     call_voicemail: bool,
     call_attendant_test: bool,
     call_can_park: bool,
@@ -2209,9 +2381,9 @@ pub struct CallRust {
     /// The post whose thread the next channel Meet now goes in (a reply's
     /// Meet Now), or empty.
     pub(super) meet_now_root: String,
-    /// Call waiting: the held call's content sharing, for when the window
-    /// goes back to it (TASK-0502).
-    pub(super) held_content: Option<content_share::ContentShare>,
+    /// Call waiting: the held calls' content sharing, for when the window
+    /// goes back to each (TASK-0502, TASK-0631).
+    pub(super) held_content: Vec<content_share::ContentShare>,
 
     /// Room mode: the call the room is in leaves by itself once nobody
     /// else is left (Teams Rooms' auto exit), and someone else was there.
@@ -2253,6 +2425,7 @@ pub struct CallRust {
     /// Others' videos are turned off (View › More options).
     pub(super) incoming_video_off: bool,
     calls_json: QString,
+    voicemail_json: QString,
 }
 
 impl Drop for CallRust {
@@ -2296,6 +2469,46 @@ impl qobject::CallBackend {
         }
         let json: Vec<serde_json::Value> = list.iter().map(|e| e.json()).collect();
         QString::from(serde_json::Value::Array(json).to_string().as_str())
+    }
+
+    pub fn video_tenant_backgrounds(self: Pin<&mut Self>) -> QString {
+        // Loaded once (Teams reads them with its policies; an empty list is
+        // an answer too), with the thumbnails still missing; after a failed
+        // load, again only a while later (the ready signal reads this
+        // again: no request loop).
+        let _ = crate::video_effects::PICKER_QT.set(self.qt_thread());
+        if !crate::video_effects::tenant_loaded() || crate::video_effects::tenant_thumbs_missing() {
+            let qt = self.qt_thread();
+            crate::video_effects::start_tenant_load(move || {
+                let _ = qt.queue(|this| this.video_tenant_backgrounds_ready());
+            });
+        }
+        let images: Vec<serde_json::Value> = crate::video_effects::tenant()
+            .iter()
+            .map(|e| e.json())
+            .collect();
+        let v = serde_json::json!({ "loaded": crate::video_effects::tenant_loaded(), "images": images });
+        QString::from(v.to_string().as_str())
+    }
+
+    pub fn video_background_policy(&self) -> QString {
+        let raw = |k: &str| teams_cli::api::ecs::setting("calling", k);
+        let flag = crate::video_effects::ecs_flag;
+        let policy = raw("customVideoBackgroundsFilterByPolicy")
+            .and_then(|v| v.as_str().map(str::to_string))
+            .filter(|p| !p.is_empty())
+            .unwrap_or_else(|| "AllFilters".into());
+        let v = serde_json::json!({
+            "policy": policy,
+            "tenantOn": flag("enableTenantMeetingBackgroundImages", true),
+            "mandatoryTenant": flag("enableMandatoryTenantBackground", true),
+            "requiredOn": flag("enableRequiredTenantBackground", true),
+            "bannerOn": flag("enableManagedBackgroundEffectsBanner", true),
+            // Teams: enableMandatoryBackground and the tenant's
+            // enableMandatoryBackgroundPolicy.
+            "mandatoryBlur": flag("enableMandatoryBackground", true) && flag("enableMandatoryBackgroundPolicy", false),
+        });
+        QString::from(v.to_string().as_str())
     }
 
     pub fn video_filters(self: Pin<&mut Self>) -> QString {
@@ -2529,6 +2742,11 @@ impl qobject::CallBackend {
         i32::try_from(teams_cli::calling::meeting_media::SLOT_COUNT).unwrap_or(i32::MAX)
     }
 
+    pub fn camera_count_quietly(&self) -> i32 {
+        teams_cli::calling::camera::camera_count_quietly()
+            .map_or(-1, |n| i32::try_from(n).unwrap_or(i32::MAX))
+    }
+
     pub fn video_devices(self: Pin<&mut Self>) -> QString {
         // (The list is being shown: a node only opening it tells about
         // may be asked, once.)
@@ -2560,12 +2778,15 @@ impl qobject::CallBackend {
         )
     }
 
-    pub fn set_camera_device(self: Pin<&mut Self>, path: &QString) {
+    pub fn set_camera_device(mut self: Pin<&mut Self>, path: &QString) {
         let path = path.to_string();
         settings::set_setting(
             &QString::from("cameraDevice"),
             &QString::from(path.as_str()),
         );
+        // Another camera: the busy one's failures were its own.
+        note_camera_start(call_generation(), false);
+        self.as_mut().set_call_camera_busy(false);
         if !*self.call_camera_on() {
             return;
         }
@@ -2745,8 +2966,12 @@ impl qobject::CallBackend {
             .into_iter()
             .map(|(id, name)| json!({ "id": id, "name": name }))
             .collect();
+        // A microphone named in OST_MIC_DEVICE (a PipeWire source the
+        // capture opens itself) counts as one even when the device list
+        // doesn't show it.
+        let mic_named = std::env::var_os("OST_MIC_DEVICE").is_some_and(|v| !v.is_empty());
         QString::from(
-            json!({ "inputs": inputs, "outputs": outputs, "defaultInput": default_input, "defaultOutput": default_output, "groups": groups, "inputDevices": input_ids })
+            json!({ "inputs": inputs, "outputs": outputs, "defaultInput": default_input, "defaultOutput": default_output, "groups": groups, "inputDevices": input_ids, "micNamed": mic_named })
                 .to_string()
                 .as_str(),
         )
@@ -3303,6 +3528,8 @@ impl qobject::CallBackend {
                     if let Some(id) = rung.call_id() {
                         slot.left_calls.push(id);
                     }
+                    // (and its tagged ones, if it was probed for video)
+                    slot.left_tags.extend(rung.callback_tag());
                     slot.group_invite_at = Some(std::time::Instant::now());
                 }
             });
@@ -3570,6 +3797,163 @@ impl qobject::CallBackend {
             QString::from(tr("Parked call")),
             String::new(),
         );
+    }
+
+    /// Merge Calls with a call held for a waiting one (Teams' mergeCalls):
+    /// the held person added to the call shown, in a group chat of the
+    /// three of you, then the held call left once they're moved.
+    pub fn merge_held_call(self: Pin<&mut Self>, call_id: &QString) {
+        // ("Choose a call to merge" picked one of the held calls; "" the
+        // newest)
+        let chosen = call_id.to_string();
+        let shown_peer = calling::call_peer_id().to_string();
+        let shown_name = calling::call_peer().to_string();
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let my_mri = teams_cli::config::Config::load()
+                .ok()
+                .and_then(|c| c.self_mri())
+                .context("Not signed in");
+            let client = TeamsClient::new().await;
+            let auth = answered_call_auth().await;
+            let Some(((held_mri, held_name, held_leg), token)) = ({
+                let mut slot = call_slot().lock().await;
+                // (one merge at a time: its outcome leaves the call it's for)
+                if call_waiting::merge_pending(&slot) {
+                    tracing::info!("merge: another merge is still out");
+                    return;
+                }
+                let target = (!chosen.is_empty()).then(|| chosen.clone());
+                let person = call_waiting::held_person(&slot, target.as_deref());
+                if person.is_none() && target.is_some() {
+                    tracing::info!("merge: the call chosen isn't held any more");
+                }
+                // (the call merged, fixed before the request goes out)
+                person.map(|p| {
+                    let me = my_mri.as_ref().ok().cloned();
+                    let token = call_waiting::begin_merge(
+                        &mut slot,
+                        p.0.clone(),
+                        me,
+                        format!("{shown_name}, {}", p.1),
+                        target,
+                    );
+                    (p, token)
+                })
+            }) else {
+                return;
+            };
+            let shown_mri = if shown_peer.contains(':') {
+                shown_peer.clone()
+            } else {
+                teams_cli::identity::user_mri(&shown_peer)
+            };
+            // Teams' mergeCalls: the chat of everyone in both calls (its
+            // getCallingConversationWith), then the held person added to
+            // the call shown with the leg they leave (ReplaceParticipant).
+            let result = async {
+                let members = vec![my_mri?, held_mri.clone(), shown_mri];
+                let thread = api::create_group_chat(&client?, &members, "").await?;
+                call_waiting::merge_thread(&mut *call_slot().lock().await, token, &thread);
+                let person = outgoing::MergePerson {
+                    id: held_mri.clone(),
+                    participant_id: uuid::Uuid::new_v4().to_string(),
+                    display_name: Some(held_name.clone()).filter(|n| !n.is_empty()),
+                    replacement: held_leg.clone(),
+                };
+                let request = {
+                    let slot = call_slot().lock().await;
+                    // (only into the call it was asked for: one that ended
+                    // meanwhile, a held call shown in its place, isn't)
+                    anyhow::ensure!(
+                        call_waiting::merge_still_for_shown(&slot, token),
+                        "The call shown changed"
+                    );
+                    match (slot.active.as_ref(), slot.outgoing.as_ref()) {
+                        (Some(call), _) => loaded_auth(&auth).map(|a| {
+                            call.merge_in_request(a, &thread, std::slice::from_ref(&person))
+                        })?,
+                        (None, Some(call)) => {
+                            call.merge_in_request(&thread, std::slice::from_ref(&person))
+                        }
+                        _ => anyhow::bail!("No call"),
+                    }
+                };
+                request.await?;
+                anyhow::Ok(thread)
+            }
+            .await;
+            match result {
+                Ok(thread) => {
+                    tracing::info!(silent = held_leg.is_some(), "held call merged");
+                    // (a silent merge moves the held person's leg: the held
+                    // call is left once they're added)
+                    // The window turns to the merged call once it's done.
+                    call_waiting::merge_requested(
+                        &mut *call_slot().lock().await,
+                        token,
+                        held_leg.is_some(),
+                        thread,
+                    );
+                }
+                Err(e) => {
+                    call_waiting::merge_abandoned(&mut *call_slot().lock().await, token);
+                    tracing::warn!("merge held call: {}", short_error(&e));
+                    let _ = qt
+                        .queue(|_| core_status(QString::from(tr("Couldn't merge calls").as_str())));
+                }
+            }
+        });
+    }
+
+    /// Call several people at once (the Calls app's dial box with more
+    /// than one picked): their group chat's call, ringing everyone.
+    pub fn call_people(self: Pin<&mut Self>, oids_json: &QString, title: &QString) {
+        let oids: Vec<String> = serde_json::from_str(&oids_json.to_string()).unwrap_or_default();
+        if oids.len() < 2 || !calling::call_state().is_empty() {
+            return;
+        }
+        // Teams' dial box (calls-main-app `onStartCall`, Teams on the web
+        // 26304, 2026-12-09): the call goes to the chat of exactly those
+        // people (Teams reused ost-test3's chat with ost-test1 and
+        // ost-test2) as a group call ringing them (`participants.to`).
+        let group_chats = group_chat_ids(&chat::chats_json().to_string());
+        let title = title.to_string();
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let result = async {
+                let client = TeamsClient::new().await?;
+                let targets: Vec<serde_json::Value> = oids
+                    .iter()
+                    .map(|o| serde_json::json!({ "kind": "person", "oid": o }))
+                    .collect();
+                picked_conversation(&client, &targets, &group_chats).await
+            }
+            .await;
+            match result {
+                Ok(thread) => {
+                    tracing::info!(people = oids.len(), "calling several people");
+                    let _ = qt.queue(move |this| {
+                        // (another call may have started while the chat was
+                        // found: it stays)
+                        if !calling::call_state().is_empty() {
+                            return;
+                        }
+                        this.start_group_call(
+                            thread,
+                            QString::from(title.as_str()),
+                            Some(teams_cli::calling::signaling::GroupCallKind::Ring),
+                        );
+                    });
+                }
+                Err(e) => {
+                    tracing::warn!("call people: {}", short_error(&e));
+                    let _ = qt.queue(|_| {
+                        core_status(QString::from(tr("Couldn't start the call").as_str()))
+                    });
+                }
+            }
+        });
     }
 
     /// Call what's typed in the Calls app's dial pad (Teams' dial pad
@@ -4610,6 +4994,25 @@ impl qobject::CallBackend {
         runtime().spawn(async move { load_controls(qt, link, changes).await });
     }
 
+    pub fn rejoin_call(self: Pin<&mut Self>, thread: &QString, title: &QString) {
+        let thread = thread.to_string();
+        if !outgoing::is_group_chat(&thread) {
+            self.rejoin_meeting();
+            return;
+        }
+        if calling::call_state().to_string() == "ended" {
+            calling::set_call_state(QString::default());
+        }
+        if !calling::call_state().is_empty() {
+            return;
+        }
+        self.start_group_call(
+            thread,
+            title.clone(),
+            Some(teams_cli::calling::signaling::GroupCallKind::Join),
+        );
+    }
+
     pub fn rejoin_meeting(mut self: Pin<&mut Self>) {
         let (url, title) = self.rust().last_join.clone();
         if url.is_empty() {
@@ -4696,11 +5099,14 @@ impl qobject::CallBackend {
                 tracing::info!("joining as an attendee (Preview as Attendee)");
             }
             let without_audio = JOIN_WITHOUT_AUDIO.swap(false, std::sync::atomic::Ordering::SeqCst);
+            // (A pre-join's answers to the meeting's checks, if it had any.)
+            let answers = if undo.is_none() { take_prejoin_answers() } else { None };
             let how = outgoing::JoinHow {
                 meeting_data_wait: moving.then_some(std::time::Duration::from_secs(2)),
                 kept: kept.as_ref(),
                 as_attendee,
                 without_audio,
+                answers: answers.as_ref(),
             };
             if kept.is_some() {
                 tracing::info!("back to the main meeting through its kept conversation");
@@ -4728,7 +5134,7 @@ impl qobject::CallBackend {
                 call_tag = outgoing::new_call_tag();
                 let (retry_tx, retry_rx) = tokio::sync::oneshot::channel();
                 placing_id = set_cancel_placing(retry_tx);
-                let how = outgoing::JoinHow { meeting_data_wait: how.meeting_data_wait, kept: kept.as_ref(), as_attendee: how.as_attendee, without_audio: how.without_audio };
+                let how = outgoing::JoinHow { meeting_data_wait: how.meeting_data_wait, kept: kept.as_ref(), as_attendee: how.as_attendee, without_audio: how.without_audio, answers: answers.as_ref() };
                 result = outgoing::join_meeting_with(&link, &call_tag, how, retry_rx).await;
             }
             let mut slot = call_slot().lock().await;
@@ -5013,10 +5419,19 @@ impl qobject::CallBackend {
                 None
             };
             // (A waiting group call's late callbacks are its own.)
-            if slot.waiting_held.is_some()
-                && let Some(c) = &outgoing
-            {
-                slot.left_tags.push(c.call_tag().to_string());
+            if slot.waiting_held.is_some() {
+                slot.left_tags
+                    .extend(
+                        outgoing
+                            .as_ref()
+                            .map(|c| c.call_tag().to_string())
+                            .or_else(|| {
+                                active
+                                    .as_ref()
+                                    .and_then(|c| c.call_tag())
+                                    .map(str::to_string)
+                            }),
+                    );
             }
             if (outgoing.is_some() || active.is_some()) && call_waiting::restore(&qt, &mut slot) {
                 // The held call keeps the echo canceller.
@@ -5708,6 +6123,8 @@ impl qobject::CallBackend {
         calling::set_call_rtt_initiator(false);
         calling::set_call_captions_json(QString::from("[]"));
         calling::set_call_captions_on(false);
+        // The last meeting's spoken-language check doesn't carry over.
+        calling::set_call_language_mismatch(QString::default());
     }
 
     pub(super) fn show_timers(
@@ -6435,8 +6852,81 @@ impl qobject::CallBackend {
         });
     }
 
+    pub fn fetch_prejoin_captcha(self: Pin<&mut Self>, kind: &QString) {
+        use teams_cli::calling::join_checks::{CaptchaKind, fetch_captcha_signed_in};
+        let kind = if kind.to_string() == "Audio" {
+            CaptchaKind::Audio
+        } else {
+            CaptchaKind::Visual
+        };
+        calling::set_prejoin_captcha_json(QString::from(
+            serde_json::json!({ "loading": true, "kind": kind.as_str() })
+                .to_string()
+                .as_str(),
+        ));
+        let qt = self.qt_thread();
+        // Only the newest request's answer counts (Refresh or a switch of
+        // type while one is pending).
+        let request = CAPTCHA_REQUESTS.fetch_add(1, Ordering::SeqCst) + 1;
+        let current = move || CAPTCHA_REQUESTS.load(Ordering::SeqCst) == request;
+        // (Teams' X-Client-UI-Language: its locale, English when untranslated.)
+        let language = Some(teams_cli::i18n::locale())
+            .filter(|l| !l.is_empty())
+            .unwrap_or_else(|| "en-US".to_string());
+        runtime().spawn(async move {
+            let fetched = fetch_captcha_signed_in(kind, &language).await;
+            if !current() {
+                return;
+            }
+            let json = match fetched {
+                Ok(ch) => {
+                    let json = serde_json::json!({ "loading": false, "kind": kind.as_str(), "dataUrl": ch.data_url() });
+                    *PREJOIN_CAPTCHA.lock().unwrap_or_else(|e| e.into_inner()) = Some(ch);
+                    json
+                }
+                Err(e) => {
+                    tracing::warn!("pre-join CAPTCHA: {}", short_error(&e));
+                    serde_json::json!({ "loading": false, "kind": kind.as_str(), "error": short_error(&e) })
+                }
+            };
+            let _ = qt.queue(move |_| {
+                if current() {
+                    calling::set_prejoin_captcha_json(QString::from(json.to_string().as_str()));
+                }
+            });
+        });
+    }
+
+    pub fn last_join_json(&self) -> QString {
+        let (url, title) = &self.rust().last_join;
+        QString::from(
+            serde_json::json!({ "url": url.to_string(), "title": title.to_string() })
+                .to_string()
+                .as_str(),
+        )
+    }
+
+    pub fn set_prejoin_answers(self: Pin<&mut Self>, captcha_solution: &QString, consent: bool) {
+        let solution = captcha_solution.to_string();
+        let captcha = (!solution.is_empty())
+            .then(|| {
+                PREJOIN_CAPTCHA
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .as_ref()
+                    .map(|ch| teams_cli::calling::join_checks::captcha_answer(ch, &solution))
+            })
+            .flatten();
+        set_prejoin_answers(Some(teams_cli::calling::join_checks::JoinAnswers {
+            captcha,
+            consent,
+        }));
+    }
+
     pub fn check_prejoin_phone(self: Pin<&mut Self>, join_url: &QString) {
         let url = join_url.to_string();
+        // (A new pre-join: nothing answered for another meeting carries over.)
+        clear_prejoin_answers();
         calling::set_prejoin_phone_json(QString::from(r#"{"checked":false,"available":false}"#));
         calling::set_prejoin_event_json(QString::default());
         calling::set_prejoin_info_json(QString::default());
@@ -6707,7 +7197,12 @@ impl qobject::CallBackend {
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let muted = !mic_on || !with_audio;
-            match call.join_preheated(muted, with_audio).await {
+            // (The pre-join's answers to the meeting's checks, if any.)
+            let answers = take_prejoin_answers();
+            match call
+                .join_preheated_with(muted, with_audio, answers.as_ref())
+                .await
+            {
                 // Cancel stopped it while it was being promoted: leave.
                 // (Cancel already ended the call view.)
                 Ok(()) if prejoin_stopped(join) => {
@@ -6782,6 +7277,8 @@ impl qobject::CallBackend {
         if self.rust().prejoin_picking {
             return;
         }
+        // Abandoned: its answers (a consent, a CAPTCHA) go with it.
+        clear_prejoin_answers();
         runtime().spawn(async {
             let mut slot = call_slot().lock().await;
             // Join now is waiting for it: the window closing is the join.
@@ -6852,6 +7349,7 @@ impl qobject::CallBackend {
         // the latest one changes the window, or undoes a failed start.
         let turn = CAMERA_TURNS.fetch_add(1, Ordering::SeqCst) + 1;
         let latest = move || CAMERA_TURNS.load(Ordering::SeqCst) == turn;
+        calling::set_call_camera_pending(on);
         runtime().spawn(async move {
             /// What follows once the call slot is let go.
             enum Next {
@@ -6866,11 +7364,20 @@ impl qobject::CallBackend {
             let next = {
                 let mut guard = call_slot().lock().await;
                 let slot = &mut *guard;
+                let gone = |qt: &cxx_qt::CxxQtThread<qobject::CallBackend>| {
+                    let _ = qt.queue(move |_| {
+                        if latest() {
+                            calling::set_call_camera_pending(false);
+                        }
+                    });
+                };
                 let Some(mut call) = MediaCall::of(slot) else {
+                    gone(&qt);
                     return;
                 };
                 if !is_expected(&call, expected.as_deref()) {
                     tracing::info!("camera: the call changed; not turned");
+                    gone(&qt);
                     return;
                 }
                 // As Teams does, the camera line sends only while the
@@ -6930,14 +7437,21 @@ impl qobject::CallBackend {
                 }
                 Next::Done(result) => result,
             };
-            let _ = qt.queue(move |mut this| match result {
-                // Shown only for the call it was asked in.
-                _ if call_generation() != generation || !latest() => {}
-                Ok(Some(c)) => this.as_mut().show_call_camera(c),
-                Ok(None) => {}
-                Err(e) => {
-                    tracing::info!("camera: {}", short_error(&e));
-                    core_status(QString::from(tr("Your camera failed").as_str()));
+            let _ = qt.queue(move |mut this| {
+                // The turn is over (a later one keeps its own pending).
+                if latest() {
+                    calling::set_call_camera_pending(false);
+                }
+                match result {
+                    // Shown only for the call it was asked in.
+                    _ if call_generation() != generation || !latest() => {}
+                    Ok(Some(c)) => this.as_mut().show_call_camera(c),
+                    Ok(None) => {}
+                    Err(e) if on => this.as_mut().camera_start_failed(&e),
+                    Err(e) => {
+                        tracing::info!("camera: {}", short_error(&e));
+                        core_status(QString::from(tr("Your camera failed").as_str()));
+                    }
                 }
             });
         });
@@ -6945,16 +7459,42 @@ impl qobject::CallBackend {
 
     /// The call's camera as it now is. On, it works (again), so "Your
     /// camera failed" goes.
-    pub(super) fn show_call_camera(self: Pin<&mut Self>, on: bool) {
+    pub(super) fn show_call_camera(mut self: Pin<&mut Self>, on: bool) {
         calling::set_call_camera_on(on);
         if on {
+            // It works (again): a busy camera's count starts over.
+            self.as_mut()
+                .set_call_camera_busy(note_camera_start(call_generation(), false));
             self.clear_camera_failed();
         }
     }
 
-    /// Take "Your camera failed" (and nothing else) off the status bar.
+    /// The call's camera didn't start (a camera turn, or a 1:1 call's
+    /// re-offer answer): one another app has counts toward Teams' in-use
+    /// reason and says so (Teams' toast), anything else is OST's "Your
+    /// camera failed".
+    pub(super) fn camera_start_failed(mut self: Pin<&mut Self>, e: &anyhow::Error) {
+        tracing::info!("camera: {}", short_error(e));
+        let busy = teams_cli::calling::camera::in_use_by_another_app(e);
+        if busy {
+            let shown = note_camera_start(call_generation(), true);
+            self.as_mut().set_call_camera_busy(shown);
+        }
+        core_status(QString::from(
+            if busy {
+                camera_busy_text()
+            } else {
+                tr("Your camera failed")
+            }
+            .as_str(),
+        ));
+    }
+
+    /// Take "Your camera failed" or the busy camera's message (and nothing
+    /// else) off the status bar.
     pub(super) fn clear_camera_failed(self: Pin<&mut Self>) {
-        if core_get(|b| b.status_text().to_string()) == tr("Your camera failed") {
+        let shown = core_get(|b| b.status_text().to_string());
+        if shown == tr("Your camera failed") || shown == camera_busy_text() {
             core_status(QString::default());
         }
     }
@@ -7004,6 +7544,10 @@ impl qobject::CallBackend {
     pub fn toggle_hold(self: Pin<&mut Self>) {
         let held = !calling::call_held();
         calling::set_call_held(held);
+        // Resumed: a transfer that failed is behind it.
+        if !held {
+            calling::set_call_transfer("");
+        }
         let qt = self.qt_thread();
         let generation = call_generation();
         // The call it's for (not one that replaced it meanwhile).
@@ -7117,6 +7661,7 @@ impl qobject::CallBackend {
         camera.set_preview(false);
         // Control (Teams: give control is for screens and windows).
         self.as_mut().rust_mut().presenting.kind = None;
+        self.as_mut().show_presenting();
         let action = format!("contentCamera:{}", String::from(device));
         let qt = self.qt_thread();
         // Offered only to the call it was asked in, and shown only there
@@ -7195,6 +7740,7 @@ impl qobject::CallBackend {
         };
         if on {
             self.as_mut().rust_mut().presenting.kind = Some(kind);
+            self.as_mut().show_presenting();
         }
         let qt = self.qt_thread();
         // The result is shown only for the call it was asked in (the call
@@ -7397,18 +7943,34 @@ impl qobject::CallBackend {
         });
     }
 
-    pub fn transfer_call(self: Pin<&mut Self>, oid: &QString) {
+    pub fn transfer_call(
+        self: Pin<&mut Self>,
+        oid: &QString,
+        to: &QString,
+        topic: &QString,
+        ring_back: bool,
+    ) {
         let target = teams_cli::identity::user_mri(&oid.to_string());
+        let how = teams_cli::calling::incoming::TransferHow {
+            replaces: None,
+            to_voicemail: to.to_string() == "voicemail",
+            topic: Some(topic.to_string()).filter(|t| !t.trim().is_empty()),
+            ring_back,
+        };
+        // Teams' Transferring state: the bar waits until the target takes
+        // the call (transferCompletion) or doesn't.
+        calling::set_call_transfer("transferring");
         let qt = self.qt_thread();
+        let generation = call_generation();
         runtime().spawn(async move {
             let auth = answered_call_auth().await;
             let request = {
                 let slot = call_slot().lock().await;
                 match (slot.active.as_ref(), slot.outgoing.as_ref()) {
                     (Some(call), _) => {
-                        loaded_auth(&auth).map(|auth| call.transfer_request(auth, &target, None))
+                        loaded_auth(&auth).map(|auth| call.transfer_request(auth, &target, &how))
                     }
-                    (None, Some(call)) => Ok(call.transfer_request(&target, None)),
+                    (None, Some(call)) => Ok(call.transfer_request(&target, &how)),
                     _ => Err(anyhow::anyhow!("No call")),
                 }
             };
@@ -7416,15 +7978,24 @@ impl qobject::CallBackend {
                 Ok(request) => request.await,
                 Err(e) => Err(e),
             };
-            let text = match &result {
-                Ok(()) => tr("Transferring..."),
-                Err(e) => {
-                    tracing::warn!("transfer: {}", short_error(e));
-                    tr("Transfer failed")
-                }
-            };
-            tracing::info!(ok = result.is_ok(), "transfer requested");
-            let _ = qt.queue(move |_| core_status(QString::from(text.as_str())));
+            if let Err(e) = &result {
+                tracing::warn!("transfer: {}", short_error(e));
+            }
+            tracing::info!(
+                ok = result.is_ok(),
+                voicemail = how.to_voicemail,
+                topic = how.topic.is_some(),
+                ring_back = how.ring_back,
+                "transfer requested"
+            );
+            if result.is_err() {
+                let _ = qt.queue(move |_| {
+                    // (still this call's: not one that came after it)
+                    if call_generation() == generation {
+                        calling::set_call_transfer("failed");
+                    }
+                });
+            }
         });
     }
 
@@ -7561,6 +8132,9 @@ impl qobject::CallBackend {
             if action != Action::SendTransfer {
                 return;
             }
+            // Teams' Transferring state for the held call (its outcome comes
+            // back on transferCompletion).
+            let _ = qt.queue(|_| calling::set_call_transfer("transferring"));
             let target = next.target().map(|t| t.mri.clone()).unwrap_or_default();
             slot.consult_state = next;
             publish_consult(&qt, &slot);
@@ -7572,10 +8146,15 @@ impl qobject::CallBackend {
             // transfer is out).
             let tag = slot.consult_tag.clone();
             tracing::info!(replaces = replaces.is_some(), "consult transfer");
+            let how = teams_cli::calling::incoming::TransferHow {
+                replaces,
+                ..Default::default()
+            };
             let request = match (slot.active.as_ref(), slot.outgoing.as_ref()) {
-                (Some(call), _) => loaded_auth(&auth)
-                    .map(|auth| call.transfer_request(auth, &target, replaces.as_deref())),
-                (None, Some(call)) => Ok(call.transfer_request(&target, replaces.as_deref())),
+                (Some(call), _) => {
+                    loaded_auth(&auth).map(|auth| call.transfer_request(auth, &target, &how))
+                }
+                (None, Some(call)) => Ok(call.transfer_request(&target, &how)),
                 _ => Err(anyhow::anyhow!("No call")),
             };
             drop(slot);
@@ -7606,7 +8185,11 @@ impl qobject::CallBackend {
                     resume_first(&qt, &first).await;
                 }
                 let msg = tr("Transfer failed");
-                let _ = qt.queue(move |_| core_status(QString::from(msg.as_str())));
+                let _ = qt.queue(move |_| {
+                    // (the call it was for is back, not transferring)
+                    calling::set_call_transfer("");
+                    core_status(QString::from(msg.as_str()));
+                });
             }
         });
     }
@@ -7717,8 +8300,8 @@ impl qobject::CallBackend {
                     let first_outgoing = slot.outgoing.take();
                     // The held call's ends (it ends as we leave it, or as
                     // the service moves its person) aren't the group call's.
-                    if first_active.is_some() {
-                        slot.superseded_untagged = true;
+                    if let Some(c) = &first_active {
+                        slot.supersede_answered(c.call_tag());
                     }
                     if let Some(call) = &first_outgoing {
                         slot.left_tags.push(call.call_tag().to_string());
@@ -7748,6 +8331,7 @@ impl qobject::CallBackend {
                     let names = format!("{first_name}, {}", target.name);
                     let _ = qt.queue(move |_| {
                         calling::set_call_held(false);
+                        calling::set_call_transfer("");
                         calling::set_call_peer(QString::from(names.as_str()));
                         calling::set_call_thread_id(QString::from(thread.as_str()));
                         core_status(QString::from(tr("Calls merged")));
@@ -8168,6 +8752,8 @@ impl qobject::CallBackend {
         self.as_mut().rust_mut().queued_invites.clear();
         // Invitations still on their way were for this call.
         CALL_GENERATION.fetch_add(1, Ordering::SeqCst);
+        // So was a busy camera's count (note_camera_start, by generation).
+        self.as_mut().set_call_camera_busy(false);
     }
 
     /// Show the call as over; the UI fades it out from "ended".
@@ -8222,10 +8808,15 @@ impl qobject::CallBackend {
         }
         calling::set_call_held(false);
         calling::set_call_held_by_peer(false);
+        // The next call's media path starts afresh (the reconnect watch).
+        teams_cli::calling::call_health::forget_path();
         calling::set_call_e2ee(false);
         calling::set_call_e2ee_numbers(QString::default());
         calling::set_call_can_park(false);
         calling::set_call_park_code(QString::default());
+        calling::set_call_transfer("");
+        calling::set_call_held_call_json(QString::default());
+        calling::set_call_held_calls_json(QString::default());
         calling::set_call_continues(false);
         calling::set_call_voicemail(false);
         calling::set_call_attendant_test(false);
@@ -8297,6 +8888,30 @@ impl qobject::CallBackend {
         // The call's media as Call health last showed it.
         self.as_mut().rust_mut().cqf_metrics = Self::call_health_metrics();
         QString::from(cqf::questionnaire(kind, video, rand).to_string().as_str())
+    }
+
+    pub fn call_short_survey(
+        mut self: Pin<&mut Self>,
+        kind: &QString,
+        connected_ms: i32,
+        since_start_s: i32,
+    ) -> QString {
+        use teams_cli::calling::quality_survey as cqf;
+        if !teams_cli::policy::current().feedback_allowed() {
+            return QString::default();
+        }
+        let kind = cqf::CallKind::parse(&kind.to_string());
+        let (opted_in, _) = self.cqf_opt_in();
+        if !opted_in || !cqf::is_short_call(kind, connected_ms.max(0) as u64) {
+            return QString::default();
+        }
+        let rand = |n: usize| (uuid::Uuid::new_v4().as_u128() % n.max(1) as u128) as usize;
+        let Some(q) = cqf::short_questionnaire(kind, since_start_s.max(0) as u64, rand) else {
+            return QString::default();
+        };
+        tracing::info!(?kind, connected_ms, "short call prompt");
+        self.as_mut().rust_mut().cqf_metrics = Self::call_health_metrics();
+        QString::from(q.to_string().as_str())
     }
 
     pub fn call_quality_details(
@@ -9758,6 +10373,28 @@ impl qobject::CallBackend {
     /// curtain state, three seconds, the new live state, the curtain
     /// removed. call_event_json shows "starting" / "ending" meanwhile and
     /// "start" / "end" in `failed` when it didn't work.
+    pub fn restart_event(self: Pin<&mut Self>) {
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let r = queued_op(
+                |s| s.outgoing.as_mut(),
+                OutgoingCall::queue,
+                outgoing_by_queue,
+                |call: &mut OutgoingCall| Some(call.restart_event_op()),
+            )
+            .await;
+            match r {
+                Some(Ok(())) => tracing::info!("event: restarting"),
+                Some(Err(e)) => {
+                    tracing::warn!("event restart: {}", short_error(&e));
+                    let _ = qt
+                        .queue(|_| core_status(QString::from(tr("Something went wrong").as_str())));
+                }
+                None => {}
+            }
+        });
+    }
+
     pub fn set_event_live(self: Pin<&mut Self>, live: bool) {
         let qt = self.qt_thread();
         runtime().spawn(async move {
@@ -9979,7 +10616,21 @@ impl qobject::CallBackend {
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
-                let mut calls = api::call_history(&client, CALL_HISTORY_LIMIT).await?;
+                // Teams 26304 reads the call history service (each missed
+                // call with its voicemail, TASK-0606), as many as ECS
+                // callHistoryItemLimits.personal allows (100 unless set:
+                // ost-test1 gets 3000); the call logs when it can't.
+                let limit = api::ecs::setting("calling", "callHistoryItemLimits")
+                    .and_then(|v| v.get("personal").and_then(|n| n.as_u64()))
+                    .map_or(CALL_HISTORY_DEFAULT_LIMIT, |n| n as usize)
+                    .clamp(1, CALL_HISTORY_LIMIT);
+                let mut calls = match api::call_history_service(&client, limit).await {
+                    Ok(calls) => calls,
+                    Err(e) => {
+                        tracing::warn!("call history service failed: {}", short_error(&e));
+                        api::call_history(&client, limit).await?
+                    }
+                };
                 enrich_calls(&client, &mut calls).await;
                 anyhow::Ok(calls)
             }
@@ -9993,6 +10644,71 @@ impl qobject::CallBackend {
                 }
                 Err(e) => tracing::warn!("call history failed: {}", short_error(&e)),
             }
+        });
+    }
+
+    pub fn load_voicemail(self: Pin<&mut Self>, internet_message_id: &QString) {
+        // Only the voicemail asked for last is shown: an earlier one that
+        // finishes later neither writes the audio file nor replaces it.
+        static LATEST: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+        let latest = |k: &str| *LATEST.lock().unwrap_or_else(|e| e.into_inner()) == k;
+        let key = internet_message_id.to_string();
+        key.clone_into(&mut LATEST.lock().unwrap_or_else(|e| e.into_inner()));
+        // Back to the one already loaded (another may be loading): it's
+        // the latest again, kept as it is; one that failed loads again.
+        let loaded = serde_json::from_str::<serde_json::Value>(&self.voicemail_json().to_string())
+            .ok()
+            .is_some_and(|j| j["key"].as_str() == Some(key.as_str()) && j.get("error").is_none());
+        if loaded {
+            return;
+        }
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let result = async {
+                let client = TeamsClient::new().await?;
+                let vm = api::voicemail::by_internet_message_id(&client, &key)
+                    .await?
+                    .ok_or_else(|| anyhow::anyhow!("Voicemail not in the mailbox"))?;
+                let (bytes, kind) = api::voicemail::audio(&client, &vm.id).await?;
+                let ext = if kind.contains("wav") {
+                    "wav"
+                } else if kind.contains("mp4") || kind.contains("m4a") {
+                    "m4a"
+                } else {
+                    "mp3"
+                };
+                if !latest(&key) {
+                    return Ok(None);
+                }
+                // One at a time, in OST's private runtime folder.
+                let path =
+                    teams_cli::private_files::write_new(&format!("voicemail.{ext}"), &bytes)?;
+                anyhow::Ok(Some(serde_json::json!({
+                    "key": key,
+                    "transcript": vm.transcript,
+                    "confidence": vm.confidence,
+                    "durationS": vm.duration_s,
+                    "isRead": vm.is_read,
+                    "audio": path.to_string_lossy(),
+                })))
+            }
+            .await;
+            if !latest(&key) {
+                return;
+            }
+            let json = match result {
+                Ok(Some(v)) => v,
+                Ok(None) => return,
+                Err(e) => {
+                    tracing::warn!("voicemail: {}", short_error(&e));
+                    serde_json::json!({ "key": key, "error": true })
+                }
+            };
+            let text = json.to_string();
+            let _ = qt.queue(move |mut this| {
+                this.as_mut()
+                    .set_voicemail_json(QString::from(text.as_str()))
+            });
         });
     }
 
@@ -10131,6 +10847,12 @@ impl qobject::CallBackend {
         let asked = opted_in && (always || cqf::nsi_feedback_sampled(form_on, &ring, roll));
         tracing::info!(opted_in, form_on, ring, asked, "network indicator feedback");
         asked
+    }
+
+    pub fn call_media_path_age_ms(&self) -> i32 {
+        teams_cli::calling::call_health::current()
+            .path_age_ms()
+            .map_or(-1, |a| a.min(i32::MAX as u64) as i32)
     }
 
     pub fn nsi_always_shown(&self) -> bool {

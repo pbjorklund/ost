@@ -430,7 +430,7 @@ FluentSurface {
                         : pr.kind === "seemore" ? theme.esc(qsTr("See more messages for")) + " <b>" + theme.esc(pr.it.query) + "</b>"
                         : pr.kind === "chat" ? theme.esc(pr.kql) + root.bold(root.chatName(pr.it))
                         : theme.esc(pr.kql) + root.bold(pr.it.plain_name && pr.kql ? pr.it.plain_name : (pr.it.name || pr.it.title || ""))
-                    font.family: theme.font; font.pixelSize: 14; color: theme.onFill(pr, theme.text)
+                    font.family: theme.font; font.pixelSize: 14; color: theme.onFill(prf, theme.text)
                 }
                 Text {
                     visible: !pr.glyph && pr.sub.length > 0
@@ -438,7 +438,7 @@ FluentSurface {
                     lineHeight: 16; lineHeightMode: Text.FixedHeight
                     text: pr.kind === "person" || (pr.kind === "chat" && root.mode === "goto") ? root.bold(pr.sub) : theme.esc(pr.sub)
                     font.family: theme.font; font.pixelSize: pr.kind === "person" ? 12 : 11
-                    color: theme.onFill(pr, pr.kind === "person" ? theme.text : theme.textStrong)
+                    color: theme.onFill(prf, pr.kind === "person" ? theme.text : theme.textStrong)
                 }
             }
             Accessible.role: Accessible.ListItem
@@ -456,8 +456,8 @@ FluentSurface {
             property var it: ({})
             readonly property var th: theme
             width: parent ? parent.width : 0; height: 32
-            RowFill { it: sr.it }
-            FluentIcon { visible: sr.it.kind === "moreapps"; x: 16; anchors.verticalCenter: parent.verticalCenter; name: "apps-20"; size: 16; color: sr.th.onFill(sr, sr.th.textStrong) }
+            RowFill { id: srf; it: sr.it }
+            FluentIcon { visible: sr.it.kind === "moreapps"; x: 16; anchors.verticalCenter: parent.verticalCenter; name: "apps-20"; size: 16; color: sr.th.onFill(srf, sr.th.textStrong) }
             Text {
                 id: srName
                 x: sr.it.kind === "moreapps" ? 40 : 16; anchors.verticalCenter: parent.verticalCenter
@@ -465,7 +465,7 @@ FluentSurface {
                 textFormat: Text.PlainText
                 text: sr.it.kind === "moreapps" ? sr.it.title : "/" + sr.it.name
                 font.family: sr.th.font; font.pixelSize: 14; font.italic: !!sr.it.suggested
-                color: sr.th.onFill(sr, sr.th.text)
+                color: sr.th.onFill(srf, sr.th.text)
             }
             Text {
                 visible: sr.it.kind !== "moreapps"
@@ -475,7 +475,7 @@ FluentSurface {
                 textFormat: Text.PlainText
                 text: String(sr.it.desc || "").replace(/<[^>]*>/g, "")
                 font.family: sr.th.font; font.pixelSize: 12; font.italic: !!sr.it.suggested || /<i>/.test(String(sr.it.desc || ""))
-                color: sr.th.onFill(sr, sr.th.textStrong)
+                color: sr.th.onFill(srf, sr.th.textStrong)
             }
             Accessible.role: Accessible.ListItem
             Accessible.name: sr.it.kind === "moreapps" ? sr.it.title : "/" + sr.it.name + ", " + String(sr.it.desc || "").replace(/<[^>]*>/g, "")
@@ -505,14 +505,14 @@ FluentSurface {
                 clip: true
                 Row {
                     spacing: 4
-                    Text { textFormat: Text.StyledText; text: root.bold(er.it.title); lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(er, theme.text) }
+                    Text { textFormat: Text.StyledText; text: root.bold(er.it.title); lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(erf, theme.text) }
                     FluentIcon { visible: !!er.it.recurring; anchors.verticalCenter: parent.verticalCenter; name: "arrow-repeat-all-16"; size: 16; color: theme.textStrong }
                 }
                 Row {
                     spacing: 6
-                    Text { textFormat: Text.StyledText; text: root.eventTime(er.it); lineHeight: 17; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(er, theme.text) }
+                    Text { textFormat: Text.StyledText; text: root.eventTime(er.it); lineHeight: 17; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(erf, theme.text) }
                     Rectangle { visible: !!er.it.who; anchors.verticalCenter: parent.verticalCenter; width: 0.67; height: 14; color: theme.pick("#D1D1D1", "#666666", "#FFFFFF") }
-                    Text { textFormat: Text.PlainText; text: er.it.who || ""; lineHeight: 17; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(er, theme.text) }
+                    Text { textFormat: Text.PlainText; text: er.it.who || ""; lineHeight: 17; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(erf, theme.text) }
                 }
             }
             Accessible.role: Accessible.ListItem
@@ -529,7 +529,7 @@ FluentSurface {
             property var it: ({})
             width: parent ? parent.width : 0
             height: Math.max(56, mtext.height + 5 + 15.7 + 14)
-            RowFill { it: mr.it }
+            RowFill { id: mrf; it: mr.it }
             Avatar { x: 16; y: 7; size: 32; name: mr.it.sender || ""; photoId: mr.it.sender_mri || "" }
             Text {
                 id: mtext
@@ -537,7 +537,7 @@ FluentSurface {
                 wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
                 textFormat: Text.StyledText; lineHeight: 20; lineHeightMode: Text.FixedHeight
                 text: theme.esc(mr.it.prefix) + root.bold(String(mr.it.title || "").replace(/\s+/g, " ").trim())
-                font.family: theme.font; font.pixelSize: 14; color: theme.onFill(mr, theme.text)
+                font.family: theme.font; font.pixelSize: 14; color: theme.onFill(mrf, theme.text)
             }
             Row {
                 x: 58; y: mtext.y + mtext.height + 5; spacing: 4
@@ -581,7 +581,7 @@ FluentSurface {
             id: cr
             property var it: ({})
             width: parent ? parent.width : 0; height: 50
-            RowFill { it: cr.it }
+            RowFill { id: crf; it: cr.it }
             Rectangle {
                 x: 16; anchors.verticalCenter: parent.verticalCenter
                 width: 32; height: 32; radius: 16
@@ -593,7 +593,7 @@ FluentSurface {
                 x: 58; width: parent.width - 74; anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.StyledText; elide: Text.ElideRight
                 text: qsTr("Ask Copilot about") + " <b>" + theme.esc(cr.it.title) + "</b>"
-                font.family: theme.font; font.pixelSize: 14; color: theme.onFill(cr, theme.text)
+                font.family: theme.font; font.pixelSize: 14; color: theme.onFill(crf, theme.text)
             }
             Accessible.role: Accessible.ListItem
             Accessible.name: qsTr("Ask Copilot about") + " " + cr.it.title

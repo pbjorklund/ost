@@ -183,7 +183,9 @@ Requirements: Rust (stable), Qt 6.9 or newer (developed on 6.11) with
 Qt Quick, Qt Quick Controls, Qt Multimedia (video clips in messages),
 Qt WebEngine and Qt WebChannel (embedded apps), Qt PDF and Qt SVG, the Qt
 shader tools, FFmpeg's libraries (editing recorded clips, playing video
-backgrounds), a C++ compiler, clang, lld (the link: GNU ld drops some of
+backgrounds; OST opens them the first time it needs them rather than
+linking them, so the build needs their headers and the run their libraries
+of the same major version), a C++ compiler, clang, lld (the link: GNU ld drops some of
 the Qt and FFmpeg objects) and CMake (for CXX-Qt), the ALSA development
 files (calls), NASM (openh264, video), Opus, the PipeWire development files
 (screen sharing; at run time an xdg-desktop-portal backend for your

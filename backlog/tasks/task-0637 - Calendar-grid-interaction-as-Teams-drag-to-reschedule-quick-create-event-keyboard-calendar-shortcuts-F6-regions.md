@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-09T01:05:00Z'
-updated_date: '2026-12-09T11:57:00Z'
+updated_date: '2026-12-10T13:10:00Z'
 labels:
   - parity
   - desktop
@@ -28,10 +28,10 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Dragging an event to another slot or day reschedules it as Teams does (series scope prompt where Teams asks), and the change shows in Teams
+- [x] #1 Dragging an event to another slot or day reschedules it as Teams does (series scope prompt where Teams asks), and the change shows in Teams
 - [x] #2 Clicking an empty slot behaves exactly as Teams 26304 does (quick create or full form), checked side by side
 - [x] #3 Events take keyboard focus; Enter, Delete, Ctrl+J and Tab do what they do in Teams
-- [ ] #4 Teams' calendar shortcuts and F6 region navigation work in OST's calendar
+- [x] #4 Teams' calendar shortcuts and F6 region navigation work in OST's calendar
 - [x] #5 Harness or node tests cover the drag maths and the key bindings
 - [x] #6 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: no agenda pane in Month view, and Alt+Shift+5 isn't bound (CalendarView.qml handles only Escape, :1128); Alt+1..7 isn't bound in Calendar (Main.qml:529 uses Alt+n for conversation tabs); Ctrl+Enter send and Esc discard aren't bound (only Ctrl+S, MeetingForm.qml:821); Alt+Shift+S isn't bound; the Ctrl+Alt+F shortcut (Forward is menu-only, CalendarView.qml:2908); the Ctrl+P shortcut (Print is menu-only, CalendarView.qml:2901, 3032)
 <!-- AC:END -->
@@ -65,6 +65,19 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
   - #1: the series scope when dragging an occurrence isn't checked.
   - #4: F6 and Alt+F1 aren't checked on Teams desktop; Teams on the web leaves F6 to the browser.
 - PR #349.
+
+- 2026-12-10, series drag (AC #1):
+  - Teams on the web (OST Test 2): dragging an occurrence of a weekly series moves only that occurrence, with no prompt, and it becomes an exception. Only a meeting with attendees asks "Event time has changed".
+  - OST (testpc1, OST Test 3, a three-week test series): the same. --cal-drag moved Thursday 12/10 10:00 to Friday 12/11 10:00 with one patchEvent and no prompt. Next week's occurrence stays on Thursday 12/17 10:00.
+  - The test series is deleted afterwards.
+- 2026-12-10, F6 and Alt+F1 (AC #4), on Teams desktop on testpc1 (WebView2 CDP, ost-test1):
+  - F6 and Shift+F6 leave the focus in the grid, as on the web.
+  - Alt+F1 at a narrow width opens the pane over the calendar and puts the focus on the mini month's Date selector. A second Alt+F1 leaves it open; Esc closes it.
+  - OST now does the same in overlay mode: it opens the pane rather than toggling it, and focuses the Date selector, which shows a focus ring. Wide windows still toggle the pane.
+
+- 2026-12-10: OST on testpc1, 760 px wide: Alt+F1 opens the pane over the calendar with the focus (and ring) on the Date selector, and a second Alt+F1 leaves it open (--cal-keys logs {overlay: true, open: true, focus: "Date selector"}). F6 matches Teams, which does nothing in the page.
+
+- Correction (2026-12-10, agy on #370): the earlier "F6 matches Teams, which does nothing in the page" is wrong about OST. OST's F6 and Shift+F6 still cycle the calendar's regions (the pane, Today, the grid; #349), which is the F6 region navigation AC #4 asks for. Teams' page does nothing with F6 itself; any handling by the desktop host isn't visible over CDP. So Alt+F1 was matched to Teams, and F6 keeps OST's region cycling.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

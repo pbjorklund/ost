@@ -139,14 +139,8 @@ pub fn page_from(v: &serde_json::Value) -> DiscoverPage {
 
 fn base(client: &TeamsClient) -> String {
     // CSA through the AFD front door, by region (as conversationFolders).
-    let region = client
-        .chat_service_url()
-        .split("//")
-        .nth(1)
-        .and_then(|h| h.split('.').next())
-        .unwrap_or("amer")
-        .to_string();
-    format!("https://teams.microsoft.com/api/csa/{region}/api/v1/teams/users/me/discover")
+    let csa = client.csa_base();
+    format!("{csa}/api/v1/teams/users/me/discover")
 }
 
 async fn token() -> Result<String> {

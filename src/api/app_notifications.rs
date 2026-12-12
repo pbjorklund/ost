@@ -34,6 +34,31 @@ pub fn default_customizations() -> Value {
     ])
 }
 
+/// The activityCustomizations in force: ECS's when it sends them (as
+/// Settings' rows use), else Teams 26304's defaults.
+pub fn effective_customizations() -> Value {
+    super::ecs::setting("activity", "activityCustomizations")
+        .filter(|c| c.is_array())
+        .unwrap_or_else(default_customizations)
+}
+
+/// An app's notifications before you choose (Teams' `defaultAppSettings`
+/// from activity.activityCustomizations, `S`): "BannerAndFeed" unless
+/// they say "OnlyFeed" or "Off".
+pub fn default_app_setting(app_id: &str) -> &'static str {
+    let c = effective_customizations();
+    let set = c.as_array().into_iter().flatten().find(|c| {
+        c["appId"]
+            .as_str()
+            .is_some_and(|a| a.eq_ignore_ascii_case(app_id))
+    });
+    match set.and_then(|c| c["defaultAppSettings"].as_str()) {
+        Some("OnlyFeed") => "OnlyFeed",
+        Some("Off") => "Off",
+        _ => "BannerAndFeed",
+    }
+}
+
 /// The app ids in the order Teams meets them: the feed's (newest first),
 /// then the saved settings'.
 pub fn app_ids(

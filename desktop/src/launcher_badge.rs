@@ -215,18 +215,218 @@ fn exec_value(exe: &Path) -> Option<String> {
 /// `MimeType` line has them: Teams' own msteams: and web+msteams:.
 const MIME_TYPES: &str = "MimeType=x-scheme-handler/msteams;x-scheme-handler/web+msteams;";
 
+/// Teams' jump list Tasks (Schedule Meeting, New Message) as the entry's
+/// actions, each a Teams link OST opens; the "Up next" meetings come
+/// before them.
+const JUMP_TASKS: &str = "ScheduleMeeting;NewMessage;";
+
+/// One of Teams' jump list "Up next" meetings: its label ("7:32 PM -
+/// Weekly sync") and the Teams link that opens it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpNext {
+    pub label: String,
+    pub link: String,
+}
+
+/// A link as an `Exec` argument: quoted (`"`, `` ` ``, `$`, `\` escaped),
+/// `%` as `%%`, then escaped again as a string value. None for a link
+/// with control characters.
+fn link_arg(link: &str) -> Option<String> {
+    if link.chars().any(char::is_control) || link.is_empty() {
+        return None;
+    }
+    let mut arg = String::from("\"");
+    for c in link.chars() {
+        match c {
+            '"' | '`' | '$' | '\\' => {
+                arg.push('\\');
+                arg.push(c);
+            }
+            '%' => arg.push_str("%%"),
+            c => arg.push(c),
+        }
+    }
+    arg.push('"');
+    Some(arg.replace('\\', "\\\\"))
+}
+
+/// A `Name` value: one line, `\` escaped.
+fn name_value(name: &str) -> String {
+    name.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect::<String>()
+        .replace('\\', "\\\\")
+}
+
 /// The desktop entry OST writes for itself: the packaged entry's fields,
 /// started with the binary (or AppImage) now running, with `%u` for the
-/// Teams link the desktop passes.
-fn entry_text(exe: &Path) -> Option<String> {
+/// Teams link the desktop passes, and Teams' jump list: the "Up next"
+/// meetings, then Schedule Meeting and New Message.
+fn entry_text(exe: &Path, up_next: &[UpNext]) -> Option<String> {
+    entry_text_for(exe, up_next, None)
+}
+
+/// The same, its meetings opened in `profile`'s account (`OST_PROFILE`,
+/// which routes a launch to that account's instance): the account whose
+/// calendar they came from.
+fn entry_text_for(exe: &Path, up_next: &[UpNext], profile: Option<&str>) -> Option<String> {
     let exec = exec_value(exe)?;
+    // (Profile names are folder names; anything else is left out.)
+    let account = profile
+        .filter(|p| {
+            !p.is_empty()
+                && p.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
+        })
+        .map(|p| format!("env OST_PROFILE={p} "))
+        .unwrap_or_default();
+    let meetings: Vec<(usize, &str, String)> = up_next
+        .iter()
+        .enumerate()
+        .filter_map(|(i, m)| Some((i + 1, m.label.as_str(), link_arg(&m.link)?)))
+        .collect();
+    let ids: String = meetings
+        .iter()
+        .map(|(i, _, _)| format!("UpNext{i};"))
+        .collect();
+    let actions: String = meetings
+        .iter()
+        .map(|(i, label, link)| {
+            format!(
+                "[Desktop Action UpNext{i}]\nName={}\nExec={account}{exec} {link}\n\n",
+                name_value(label)
+            )
+        })
+        .collect();
     Some(format!(
         "[Desktop Entry]\nType=Application\nName=OST\nGenericName=Team chat and calls\n\
          Comment=Native client for Microsoft Teams chats, calls and meetings\n\
          Exec={exec} %u\nIcon={APP_ID}\nTerminal=false\n\
          Categories=Network;InstantMessaging;Chat;VideoConference;\n\
-         {MIME_TYPES}\nStartupWMClass=ost-desktop\n{GENERATED_KEY}\n"
+         {MIME_TYPES}\nStartupWMClass=ost-desktop\n{GENERATED_KEY}\n\
+         Actions={ids}{JUMP_TASKS}\n\n\
+         {actions}\
+         [Desktop Action ScheduleMeeting]\nName=Schedule Meeting\nExec={exec} msteams:/l/meeting/new\n\n\
+         [Desktop Action NewMessage]\nName=New Message\nExec={exec} msteams:/l/chat/0/0\n"
     ))
+}
+
+/// Whether an entry lists Teams' jump list tasks.
+fn has_jump_tasks(text: &str) -> bool {
+    text.lines()
+        .any(|l| l.trim().starts_with("Actions=") && l.trim().ends_with(JUMP_TASKS))
+}
+
+/// Put Teams' "Up next" meetings in OST's own desktop entry (one it wrote
+/// in the user's folder; a package's is never touched), rewriting it only
+/// when they changed.
+pub fn set_up_next(up_next: &[UpNext]) {
+    let (Some(home), _) = data_dirs() else {
+        return;
+    };
+    let path = home.join(format!("applications/{APP_ID}.desktop"));
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return;
+    };
+    if !text.lines().any(|l| l.trim() == GENERATED_KEY) {
+        return;
+    }
+    let Some(new) = entry_exec(&text)
+        .and_then(|exe| entry_text_for(&exe, up_next, teams_cli::config::profile().as_deref()))
+    else {
+        return;
+    };
+    if new == text {
+        return;
+    }
+    let tmp = path.with_extension("ost-tmp");
+    if let Err(e) = std::fs::write(&tmp, new).and_then(|()| std::fs::rename(&tmp, &path)) {
+        tracing::debug!("desktop entry not updated: {e}");
+    }
+}
+
+/// How many meetings Teams' jump list shows under "Up next".
+const UP_NEXT_MAX: usize = 3;
+
+/// Today's meetings still to come or under way, as Teams' jump list shows
+/// them: online meetings not cancelled, by start, "7:32 PM - Subject".
+pub fn up_next_of(
+    events: &[teams_cli::api::calendar::CalendarEvent],
+    now: jiff::Timestamp,
+) -> Vec<UpNext> {
+    let today = teams_cli::clock::local(now).date();
+    let mut list: Vec<(jiff::Timestamp, UpNext)> = events
+        .iter()
+        .filter(|e| !e.is_cancelled && !e.is_all_day)
+        .filter_map(|e| {
+            let start = teams_cli::clock::parse_instant(&e.start_utc)?;
+            let end = teams_cli::clock::parse_instant(&e.end_utc)?;
+            // (Only a Teams meeting's join link: anything else would be a
+            // broken action, or an option on OST's command line.)
+            let link = e.join_url.clone().filter(|l| {
+                matches!(
+                    crate::teams_link::parse(l),
+                    Some(
+                        crate::teams_link::TeamsLink::Meeting { .. }
+                            | crate::teams_link::TeamsLink::MeetingId { .. }
+                            | crate::teams_link::TeamsLink::PersonalMeeting { .. }
+                    )
+                )
+            })?;
+            let local = teams_cli::clock::local(start);
+            (end > now && local.date() == today).then(|| {
+                let subject = if e.subject.is_empty() {
+                    crate::backend::tr("No title")
+                } else {
+                    e.subject.clone()
+                };
+                (
+                    start,
+                    UpNext {
+                        label: format!(
+                            "{} - {subject}",
+                            teams_cli::api::regional::short_time(&local)
+                        ),
+                        link,
+                    },
+                )
+            })
+        })
+        .collect();
+    list.sort_by_key(|(s, _)| *s);
+    list.into_iter().take(UP_NEXT_MAX).map(|(_, u)| u).collect()
+}
+
+/// Keep the entry's "Up next" meetings current: read today's calendar now
+/// and every 15 minutes.
+pub async fn keep_up_next() {
+    static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if STARTED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    loop {
+        let now = jiff::Timestamp::now();
+        let tomorrow = teams_cli::clock::add_days(teams_cli::clock::local(now).date(), 1);
+        let end = teams_cli::clock::local_earliest(tomorrow.at(0, 0, 0, 0))
+            .map(|z| z.timestamp())
+            .unwrap_or(now);
+        let events = async {
+            let client = teams_cli::api::client::TeamsClient::new().await?;
+            // (Whole seconds: Graph refuses more than 7 fraction digits.)
+            teams_cli::api::calendar::calendar_view(
+                &client,
+                &teams_cli::clock::iso_secs(now),
+                &teams_cli::clock::iso_secs(end),
+            )
+            .await
+        }
+        .await;
+        match events {
+            Ok(ev) => set_up_next(&up_next_of(&ev, now)),
+            Err(e) => tracing::debug!("up next meetings unavailable: {e:#}"),
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(15 * 60)).await;
+    }
 }
 
 /// What [`register_desktop_entry`] should do, from what is installed.
@@ -241,12 +441,17 @@ enum EntryPlan {
 /// `installed`: the first entry with OST's id in the data directories,
 /// with its text. OST writes its own only where there is none, or where
 /// the one there is OST's own and its binary is gone (a moved AppImage,
-/// a deleted build) or it is from before OST took Teams links.
+/// a deleted build) or it is from before OST took Teams links or had
+/// Teams' jump list tasks.
 fn plan(installed: Option<&str>, exe_exists: impl Fn(&Path) -> bool) -> EntryPlan {
     match installed {
         None => EntryPlan::Write,
         Some(text) if text.lines().any(|l| l.trim() == GENERATED_KEY) => match entry_exec(text) {
-            Some(p) if exe_exists(&p) && text.lines().any(|l| l.trim() == MIME_TYPES) => {
+            Some(p)
+                if exe_exists(&p)
+                    && text.lines().any(|l| l.trim() == MIME_TYPES)
+                    && has_jump_tasks(text) =>
+            {
                 EntryPlan::Keep
             }
             _ => EntryPlan::Write,
@@ -318,7 +523,7 @@ pub fn register_desktop_entry() {
     if !has_icon && let Err(e) = write(&home.join(&icon), ICON_PNG) {
         tracing::warn!("desktop entry: icon not written: {e}");
     }
-    let Some(text) = entry_text(&exe) else {
+    let Some(text) = entry_text(&exe, &[]) else {
         tracing::warn!("desktop entry: not written: the binary's path can't be in one");
         return;
     };
@@ -361,7 +566,7 @@ mod tests {
     #[test]
     fn writes_only_where_no_working_entry_is() {
         let packaged = "[Desktop Entry]\nExec=ost-desktop\n";
-        let ours = entry_text(Path::new("/home/u/OST.AppImage")).unwrap();
+        let ours = entry_text(Path::new("/home/u/OST.AppImage"), &[]).unwrap();
         assert_eq!(plan(None, |_| true), EntryPlan::Write);
         // A package's entry is never touched, whatever its Exec.
         assert_eq!(plan(Some(packaged), |_| false), EntryPlan::Keep);
@@ -373,6 +578,94 @@ mod tests {
             .replace(&format!("{MIME_TYPES}\n"), "")
             .replace(" %u", "");
         assert_eq!(plan(Some(&older), |_| true), EntryPlan::Write);
+        // One from before the jump list's tasks, too.
+        let no_tasks = ours.replace(&format!("Actions={JUMP_TASKS}\n"), "");
+        assert_eq!(plan(Some(&no_tasks), |_| true), EntryPlan::Write);
+        // Its tasks open Teams' links with the same binary.
+        assert!(ours.contains("[Desktop Action ScheduleMeeting]\nName=Schedule Meeting\nExec=\"/home/u/OST.AppImage\" msteams:/l/meeting/new\n"));
+        assert!(ours.contains("[Desktop Action NewMessage]\nName=New Message\nExec=\"/home/u/OST.AppImage\" msteams:/l/chat/0/0\n"));
+        // With "Up next" meetings it's still up to date.
+        let meeting = UpNext {
+            label: "7:32 PM - Sync".into(),
+            link: "https://teams.microsoft.com/l/meetup-join/19%3ameeting_x".into(),
+        };
+        let with = entry_text(Path::new("/home/u/OST.AppImage"), &[meeting]).unwrap();
+        assert_eq!(plan(Some(&with), |_| true), EntryPlan::Keep);
+    }
+
+    #[test]
+    fn up_next_is_todays_online_meetings_not_over_by_start_three_at_most() {
+        use teams_cli::api::calendar::CalendarEvent;
+        let day = jiff::civil::date(2026, 12, 9);
+        let at = |h: i8, m: i8| {
+            teams_cli::clock::local_earliest(day.at(h, m, 0, 0))
+                .unwrap()
+                .timestamp()
+        };
+        let ev =
+            |subject: &str, s: jiff::Timestamp, e: jiff::Timestamp, link: &str| CalendarEvent {
+                subject: subject.into(),
+                start_utc: teams_cli::clock::format(s, "%Y-%m-%dT%H:%M:%SZ"),
+                end_utc: teams_cli::clock::format(e, "%Y-%m-%dT%H:%M:%SZ"),
+                join_url: (!link.is_empty()).then(|| link.to_string()),
+                ..Default::default()
+            };
+        let join = |n: &str| {
+            format!(
+                "https://teams.microsoft.com/l/meetup-join/19%3ameeting_{n}%40thread.v2/0?context=%7b%22Tid%22%3a%2272f988bf-86f1-41af-91ab-2d7cd011db47%22%2c%22Oid%22%3a%228b5d8b6a-36a5-4a18-a3a6-0dd1d6a6c0a8%22%7d"
+            )
+        };
+        let now = at(10, 0);
+        let mut cancelled = ev("Cancelled", at(11, 0), at(12, 0), &join("c"));
+        cancelled.is_cancelled = true;
+        let list = [
+            ev("Later", at(15, 0), at(16, 0), &join("later")),
+            ev("Over", at(8, 0), at(9, 0), &join("over")),
+            ev("Now", at(9, 30), at(10, 30), &join("now")),
+            ev("No link", at(11, 0), at(12, 0), ""),
+            cancelled,
+            // (Not a Teams meeting's link: no action for it.)
+            ev("Zoom", at(10, 15), at(10, 45), "https://zoom.us/j/123"),
+            ev("Flag", at(10, 20), at(10, 50), "--room"),
+            ev("Soon", at(11, 0), at(11, 30), &join("soon")),
+            ev("Late", at(17, 0), at(18, 0), &join("late")),
+        ];
+        let up = up_next_of(&list, now);
+        let subjects: Vec<&str> = up
+            .iter()
+            .map(|u| u.label.split(" - ").nth(1).unwrap())
+            .collect();
+        assert_eq!(subjects, ["Now", "Soon", "Later"]);
+        assert_eq!(up[0].link, join("now"));
+        assert!(up[0].label.ends_with(" - Now"));
+    }
+
+    #[test]
+    fn up_next_meetings_come_first_as_actions_opening_their_links() {
+        let list = [
+            UpNext { label: "7:32 PM - Sync \\ plan".into(), link: "https://teams.microsoft.com/l/meetup-join/19%3ameeting_x%40thread.v2/0?context=%7b%22Tid%22%7d".into() },
+            UpNext { label: "9:00 PM - Bad".into(), link: "https://x/\nrm".into() },
+            UpNext { label: "10:00 PM - Wrap\nup".into(), link: "msteams:/l/meetup-join/19:a".into() },
+        ];
+        // A second account's meetings open in that account.
+        let other = entry_text_for(Path::new("/opt/ost"), &list[..1], Some("work2")).unwrap();
+        assert!(
+            other.contains("Exec=env OST_PROFILE=work2 \"/opt/ost\" "),
+            "{other}"
+        );
+        let odd = entry_text_for(Path::new("/opt/ost"), &list[..1], Some("a b;rm")).unwrap();
+        assert!(!odd.contains("OST_PROFILE"), "{odd}");
+        let text = entry_text(Path::new("/opt/ost"), &list).unwrap();
+        // (A link an entry can't hold is left out.)
+        assert!(
+            text.contains("Actions=UpNext1;UpNext3;ScheduleMeeting;NewMessage;\n"),
+            "{text}"
+        );
+        assert!(text.contains("[Desktop Action UpNext1]\nName=7:32 PM - Sync \\\\ plan\nExec=\"/opt/ost\" \"https://teams.microsoft.com/l/meetup-join/19%%3ameeting_x%%40thread.v2/0?context=%%7b%%22Tid%%22%%7d\"\n"), "{text}");
+        assert!(text.contains("[Desktop Action UpNext3]\nName=10:00 PM - Wrap up\n"));
+        assert!(!text.contains("UpNext2"));
+        // Read back as the desktop does, the action's Exec starts OST.
+        assert_eq!(entry_exec(&text), Some(PathBuf::from("/opt/ost")));
     }
 
     #[test]
@@ -380,7 +673,7 @@ mod tests {
         // Quoting inside the argument, then the desktop-entry string's own
         // escapes (every backslash doubled). The same paths were launched
         // through GLib's loader (Gio.DesktopAppInfo) to check them.
-        let text = entry_text(Path::new("/tmp/a \"b\"/done/$x`y\\z")).unwrap();
+        let text = entry_text(Path::new("/tmp/a \"b\"/done/$x`y\\z"), &[]).unwrap();
         assert!(text.contains("Exec=\"/tmp/a \\\\\"b\\\\\"/done/\\\\$x\\\\`y\\\\\\\\z\" %u\n"));
         assert!(text.contains("MimeType=x-scheme-handler/msteams;"));
         assert!(text.contains(&format!("Icon={APP_ID}\n")));
@@ -391,13 +684,13 @@ mod tests {
             "/home/u/OST.AppImage",
         ] {
             assert_eq!(
-                entry_exec(&entry_text(Path::new(p)).unwrap()),
+                entry_exec(&entry_text(Path::new(p), &[]).unwrap()),
                 Some(PathBuf::from(p))
             );
         }
         // Paths an entry can't hold.
-        assert!(entry_text(Path::new("/tmp/a\nb")).is_none());
-        assert!(entry_text(Path::new("/tmp/100%done/ost-desktop")).is_none());
+        assert!(entry_text(Path::new("/tmp/a\nb"), &[]).is_none());
+        assert!(entry_text(Path::new("/tmp/100%done/ost-desktop"), &[]).is_none());
     }
 }
 

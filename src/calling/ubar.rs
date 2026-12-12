@@ -286,6 +286,121 @@ pub fn e2ee_hidden(name: &str) -> bool {
         .contains(name)
 }
 
+/// Why Teams disables a control that is shown (`forceDisabledReason`, its
+/// `Vt` enum; `propagateCallConfigChanges` in unified-bar-container-manager):
+/// the first that holds, in this order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum ForceDisabled {
+    /// The call is on hold (yours or the other side's: LocalHold or
+    /// RemoteHold) and the control isn't marked `isOnHold`.
+    OnHold,
+    /// The call is disconnecting or over, and the control isn't marked
+    /// `isDisconnected`.
+    Disconnected,
+    /// Waiting in the lobby, and the control isn't marked `isLobbyEnabled`
+    /// (only Leave is).
+    InLobby,
+    /// The staging room (the call state Staging, or an event's attendee
+    /// before it goes live), and the control isn't marked `isStagingRoom`.
+    StagingRoom,
+    /// A presenter in an event's green room, and the control is marked
+    /// `isGreenRoomDisabled` (React, most View options, recording…).
+    GreenRoom,
+}
+
+/// The call-state flags Teams' presets give a control (each `false` unless
+/// the preset, or the layout's override of it, says otherwise:
+/// `xQ.defaultConfig`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct StateFlags {
+    pub on_hold: bool,
+    pub disconnected: bool,
+    pub lobby: bool,
+    pub staging_room: bool,
+    pub green_room_disabled: bool,
+}
+
+impl StateFlags {
+    fn apply(&mut self, o: &serde_json::Map<String, Value>) {
+        let set = |f: &mut bool, k: &str| {
+            if let Some(v) = o.get(k).and_then(Value::as_bool) {
+                *f = v;
+            }
+        };
+        set(&mut self.on_hold, "isOnHold");
+        set(&mut self.disconnected, "isDisconnected");
+        set(&mut self.lobby, "isLobbyEnabled");
+        set(&mut self.staging_room, "isStagingRoom");
+        set(&mut self.green_room_disabled, "isGreenRoomDisabled");
+    }
+}
+
+/// Every control's [`StateFlags`] in a preset (`centered`: the
+/// `InlineCentered` one), with `layout`'s overrides applied on top.
+pub fn state_flags(
+    centered: bool,
+    personal: bool,
+    layout: LayoutName,
+) -> std::sync::Arc<std::collections::HashMap<String, StateFlags>> {
+    type Cache = std::collections::HashMap<
+        (bool, bool, &'static str),
+        std::sync::Arc<std::collections::HashMap<String, StateFlags>>,
+    >;
+    // Built once per preset and layout: the bar is arranged again on every
+    // resize and state change.
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<Cache>> = std::sync::OnceLock::new();
+    let key = (centered, personal, layout.config_name());
+    let mut cache = CACHE
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    cache
+        .entry(key)
+        .or_insert_with(|| std::sync::Arc::new(build_state_flags(centered, personal, layout)))
+        .clone()
+}
+
+fn build_state_flags(
+    centered: bool,
+    personal: bool,
+    layout: LayoutName,
+) -> std::collections::HashMap<String, StateFlags> {
+    fn walk(v: &Value, out: &mut std::collections::HashMap<String, StateFlags>) {
+        match v {
+            Value::Object(o) => {
+                if let Some(n) = o.get("name").and_then(Value::as_str) {
+                    out.entry(n.to_string()).or_default().apply(o);
+                }
+                o.values().for_each(|c| walk(c, out));
+            }
+            Value::Array(a) => a.iter().for_each(|c| walk(c, out)),
+            _ => {}
+        }
+    }
+    static RAW: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    let raw = RAW.get_or_init(|| serde_json::from_str(CONFIG).unwrap_or_default());
+    let mut out = std::collections::HashMap::new();
+    walk(&raw[if centered { "centered" } else { "preset" }], &mut out);
+    let entries = if personal {
+        &raw["lifeOverrides"]
+    } else {
+        &Value::Null
+    };
+    let entry = [entries, &raw["overrides"]]
+        .into_iter()
+        .find_map(|e| e.get(layout.config_name()).or_else(|| e.get("default")))
+        .cloned()
+        .unwrap_or_default();
+    if let Some(slots) = entry.get("overrides").and_then(Value::as_object) {
+        for o in slots.values().filter_map(Value::as_array).flatten() {
+            if let (Some(n), Some(o)) = (o.get("name").and_then(Value::as_str), o.as_object()) {
+                out.entry(n.to_string()).or_default().apply(o);
+            }
+        }
+    }
+    out
+}
+
 fn config() -> &'static Config {
     static C: std::sync::OnceLock<Config> = std::sync::OnceLock::new();
     C.get_or_init(|| serde_json::from_str(CONFIG).expect("ubar_layout.json"))
@@ -703,6 +818,9 @@ pub struct Facts {
     pub pstn: bool,
     /// A consult call.
     pub consult: bool,
+    /// Another call of yours is on hold (call waiting): Merge Calls merges
+    /// it into this one (Teams desktop 26304, measured 2026-12-09).
+    pub held_call: bool,
     /// A scheduled meeting (joined from its link), not a chat's group call
     /// or Meet now.
     pub scheduled: bool,
@@ -764,6 +882,9 @@ pub struct Facts {
     pub event_phase: String,
     /// The meeting's Q&A is on (`yammerQNAEnabled`).
     pub qna: bool,
+    /// The meeting's app tabs (Teams' PlatformTabSection shows one bar
+    /// button each, `enableTabsInMeetings` on).
+    pub app_tabs: u32,
     /// The call is end-to-end encrypted (Teams hides what its presets mark
     /// `isE2EEHidden`).
     pub e2ee: bool,
@@ -791,6 +912,105 @@ pub struct Facts {
     pub ppt_viewing: bool,
     /// A personal account's call (Teams for personal use).
     pub personal: bool,
+    /// The other side put the call on hold (Teams' RemoteHold: everything
+    /// not marked `isOnHold` is disabled, as on your own hold).
+    pub remote_hold: bool,
+    /// The call is disconnecting or over (Teams' isDisconnected).
+    pub disconnected: bool,
+    /// Waiting in the meeting's lobby (Teams' isLobby).
+    pub lobby: bool,
+    /// Teams' isStagingRoom: the call state Staging, or an event's
+    /// attendee, connected, with the green room on and the event not live.
+    pub staging_room: bool,
+    /// You manage the meeting's breakout rooms without organizing it
+    /// (`breakoutRoomManagers`: Teams' management role Manager).
+    pub breakout_manager: bool,
+    /// You were a breakout rooms manager and the organizer made you an
+    /// attendee (Teams shows Rooms disabled: "demoted manager").
+    pub demoted_manager: bool,
+    /// A participant with rooms open to pick from (Teams'
+    /// SelfAssigningParticipant: open rooms in the call's
+    /// `allBreakoutRooms`, its openBreakoutRoomsCount).
+    pub self_select: bool,
+    /// The meeting's policy turns breakout rooms off
+    /// (`meetingCapability.allowBreakoutRooms` false: Teams'
+    /// isBreakoutRoomsAllowed).
+    pub breakout_rooms_blocked: bool,
+    /// The meeting was cancelled (`meetingInformation.isCancelled`).
+    pub cancelled: bool,
+    /// A screen-share call (a share started from chat: Teams'
+    /// extendedCallType isScreenShareCall).
+    pub screen_share_call: bool,
+    /// Your meeting policy turns off IP audio (Teams'
+    /// isAVOverIPBlocked: `ipAudioMode` Disabled, so IP video too): no
+    /// Camera, Mic or device settings.
+    pub av_over_ip_blocked: bool,
+    /// Your mic is muted.
+    pub muted: bool,
+    /// Your camera is on.
+    pub camera_on: bool,
+    /// The organizer turned attendees' mics off and you're an attendee
+    /// (Teams' isAttendeeAudioRestricted).
+    pub mic_restricted: bool,
+    /// The organizer turned attendees' cameras off and you're an attendee
+    /// (Teams' isAttendeeWithVideoRestricted).
+    pub video_restricted: bool,
+    /// No microphone to use (none connected, or the chosen one gone:
+    /// Teams' "no device selected").
+    pub no_mic: bool,
+    /// No audio device at all, microphone or speaker (Teams'
+    /// areDevicesAvailable false).
+    pub no_audio_devices: bool,
+    /// No camera is connected (Teams' cameraCount 0).
+    pub no_camera: bool,
+    /// The camera failed to start because another application holds it.
+    pub camera_busy: bool,
+    /// Video over IP is off: your meeting policy's `ipVideoMode` (not in a
+    /// 1:1 call), or the meeting's `allowIPVideo`.
+    pub ip_video_blocked: bool,
+    /// The meeting's own `allowIPVideo` false (any call type).
+    pub meeting_video_blocked: bool,
+}
+
+/// Why Teams disables the Mic button, the first that holds
+/// (`useComputeMicrophoneState`, module 467033): the tooltip it shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum MicReason {
+    /// Attendee mics are off, before the event starts ("Unavailable until
+    /// the meeting starts").
+    RestrictedStaging,
+    /// Attendee mics are off ("Only select participants can unmute": the
+    /// live enableRestrictingAnAttendeeAudio wording).
+    Restricted,
+    /// "No audio devices available": no microphone or speaker at all.
+    NoDevices,
+    /// "No Device Selected": no microphone to use (measured on testpc1,
+    /// Teams 26304 with speakers and no microphone, 2026-12-09).
+    NoDeviceSelected,
+    /// IP audio off by policy outside a 1:1 call ("Microphone disabled due
+    /// to policy.").
+    Policy,
+}
+
+/// Why Teams disables the Camera button, the first that holds (`$5`/`j5`
+/// in unified-bar-container-manager): the tooltip it shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum CameraReason {
+    /// "Your camera is being used by another application. Close the other
+    /// application, then rejoin the call to share video."
+    InUse,
+    /// "No available camera found" (camera off).
+    NoCamera,
+    /// "Video sharing is disabled by the administrator" (camera off).
+    Admin,
+    /// Attendee cameras off before the event starts ("Unavailable until
+    /// the meeting starts").
+    RestrictedStaging,
+    /// "Only select participants can share video".
+    Restricted,
+    /// "Video call is disabled": the camera off while the other side
+    /// holds the call.
+    General,
 }
 
 impl Facts {
@@ -809,6 +1029,84 @@ impl Facts {
             && !self.echo
             && !self.voicemail
             && !self.attendant_test
+    }
+
+    /// Teams' Rooms button (StartBreakoutRoomButton: `B8` and `_8` in
+    /// unified-bar-container-manager): a meeting (Teams' isMeeting: a Meet
+    /// now too, measured), not a town
+    /// hall, a screen-share call or a cancelled meeting; for its organizer
+    /// or a breakout rooms manager (not when the meeting's policy turns
+    /// breakout rooms off), a participant who picks their own room, or
+    /// (disabled) a demoted manager.
+    pub fn rooms_shown(&self) -> bool {
+        if !self.is_meeting() || self.town_hall || self.screen_share_call || self.cancelled {
+            return false;
+        }
+        if self.organizer || self.breakout_manager {
+            // (Inside a room too: Teams hides it there only without
+            // enableSelfSelect, which is on.)
+            return !self.breakout_rooms_blocked;
+        }
+        self.demoted_manager || self.self_select
+    }
+
+    /// Why Teams disables `control` (shown, with `flags` from its preset),
+    /// if it does: [`ForceDisabled`]'s order.
+    pub fn force_disabled(&self, flags: StateFlags) -> Option<ForceDisabled> {
+        if (self.on_hold || self.remote_hold) && !flags.on_hold {
+            Some(ForceDisabled::OnHold)
+        } else if self.disconnected && !flags.disconnected {
+            Some(ForceDisabled::Disconnected)
+        } else if self.lobby && !flags.lobby {
+            Some(ForceDisabled::InLobby)
+        } else if self.staging_room && !flags.staging_room {
+            Some(ForceDisabled::StagingRoom)
+        } else if self.green_room && flags.green_room_disabled {
+            Some(ForceDisabled::GreenRoom)
+        } else {
+            None
+        }
+    }
+
+    /// Teams' Mic disabled reason, if any.
+    pub fn mic_reason(&self) -> Option<MicReason> {
+        if self.mic_restricted {
+            Some(if self.staging_room {
+                MicReason::RestrictedStaging
+            } else {
+                MicReason::Restricted
+            })
+        } else if self.no_audio_devices {
+            Some(MicReason::NoDevices)
+        } else if self.no_mic {
+            Some(MicReason::NoDeviceSelected)
+        } else if self.av_over_ip_blocked && !self.p2p {
+            Some(MicReason::Policy)
+        } else {
+            None
+        }
+    }
+
+    /// Teams' Camera disabled reason, if any.
+    pub fn camera_reason(&self) -> Option<CameraReason> {
+        let off = !self.camera_on;
+        if self.camera_busy {
+            Some(CameraReason::InUse)
+        } else if off && self.no_camera {
+            Some(CameraReason::NoCamera)
+        } else if off && (self.ip_video_blocked && !self.p2p || self.meeting_video_blocked) {
+            Some(CameraReason::Admin)
+        } else if self.video_restricted {
+            Some(if self.staging_room {
+                CameraReason::RestrictedStaging
+            } else {
+                CameraReason::Restricted
+            })
+        } else if off && self.remote_hold {
+            Some(CameraReason::General)
+        } else {
+            None
+        }
     }
 
     /// Whether Teams shows `control` (bar controls and More's items OST
@@ -856,8 +1154,12 @@ impl Facts {
             }
             "ChatButton" => !self.pstn && !self.echo && !self.voicemail,
             "RosterButton" => !self.echo && !self.voicemail,
-            "ViewModeButton" | "VideoButton" | "MicrophoneButton" | "ShareButton"
-            | "CallButton" | "DialpadButton" => true,
+            "ViewModeButton" | "ShareButton" | "CallButton" | "DialpadButton" => true,
+            // Teams' shouldShowCamera / shouldShowMicrophone: not when the
+            // meeting policy blocks audio and video over IP.
+            // (A meeting policy: a 1:1 call keeps them, as its Mic reason
+            // leaves P2P out.)
+            "VideoButton" | "MicrophoneButton" => !self.av_over_ip_blocked || self.p2p,
             // Not in 1:1 calls (the component renders nothing for P2P).
             // The new controls raise hands from React's menu
             // (showRaiseHandInReactionMenu).
@@ -872,17 +1174,24 @@ impl Facts {
             // !isChannelMeeting) && (isPrivateMeeting || channel notes)`, so
             // not an ad hoc channel meeting (OST's Meet now) or a group call.
             "MeetingDetailsButton" => self.scheduled && !self.breakout_room,
-            "StartBreakoutRoomButton" => self.is_meeting() && self.organizer && !self.town_hall,
+            "StartBreakoutRoomButton" => self.rooms_shown(),
             "ReturnToBreakoutRoomButton" => self.room_to_join,
             "BreakoutRoomReturnToMainButton" => self.can_return_to_main,
             // The test call's classic bar has no Apps either (measured
             // 2026-11-18: Raise, React, View, Controls, Copilot, More).
-            "MeetingAppsAddButton" => !self.pstn && !self.echo,
+            // Not in a town hall either (Teams'
+            // enableTownhallAppsInstallationInMeeting is off), nor for an
+            // attendee (measured in the same meeting, TASK-0629).
+            "MeetingAppsAddButton" => !self.pstn && !self.echo && !self.town_hall && !self.attendee,
+            // Resume takes Hold's place while held (Teams on the web 26304,
+            // 2026-12-09: on hold the bar has Resume and no Hold).
             "HoldButton" => self.p2p && !self.on_hold && !self.voicemail,
-            "MergeCallsButton" => self.consult,
+            "MergeCallsButton" => self.consult || (self.p2p && self.held_call && !self.on_hold),
             "CallParkButton" => self.p2p && self.can_park && !self.on_hold && !self.voicemail,
             // In More (live: the AV framework replaces Devices with these).
-            "AudioSettingsButton" | "CameraEffectsButton" => true,
+            // (CameraEffectsButton: not when AV over IP is blocked.)
+            "AudioSettingsButton" => true,
+            "CameraEffectsButton" => !self.av_over_ip_blocked || self.p2p,
             // Meetings (Teams' isMeeting), not a chat's group call.
             "MeetingInfoButton" => self.is_meeting(),
             // Record and transcribe ▸ (the meeting's call recorder).
@@ -954,6 +1263,11 @@ impl Facts {
             "StagingRoomEndMeetingButton" => self.event_phase == "active" && !self.attendee,
             // Q&A (Viva Engage's meeting Q&A) where the meeting has it on.
             "YammerQnaButton" => self.qna,
+            // The meeting's app tabs (PlatformTabSection; town hall
+            // attendees only with enableTownhallAppsForAttendees, off).
+            "PlatformTabSection" => {
+                self.app_tabs > 0 && self.is_meeting() && !(self.town_hall && self.attendee)
+            }
             "ToggleHideMyselfButton" | "ByodMeetingRoomModeButton" => self.centered && !self.p2p,
             _ => false,
         }
@@ -977,6 +1291,7 @@ pub fn personal_hidden(control: &str) -> bool {
             | "BreakoutRoomReturnToMainButton"
             | "MeetingCollabButton"
             | "MeetingAppsAddButton"
+            | "PlatformTabSection"
             | "MeetingDetailsButton"
             | "FacilitatorButton"
             | "AiInterpretationButtonForAll"
@@ -1006,8 +1321,13 @@ pub struct Arranged {
     /// More's own sections (each a list of control names; a menu control
     /// is followed by its sections).
     pub more: Vec<MenuSection>,
-    /// Controls Teams keeps enabled on hold (the rest are disabled).
-    pub on_hold: Vec<String>,
+    /// The controls Teams disables, with why (every control of the bar,
+    /// the end slot and More's menus).
+    pub disabled: std::collections::BTreeMap<String, ForceDisabled>,
+    /// Why the Mic is disabled, if it is (its tooltip).
+    pub mic_reason: Option<MicReason>,
+    /// Why the Camera is disabled, if it is.
+    pub camera_reason: Option<CameraReason>,
     /// The new controls: each customizable group's controls in order (for
     /// Move before / Move after and Unpin).
     pub movable: Vec<Vec<String>>,
@@ -1034,14 +1354,51 @@ pub fn arrange(
         .iter()
         .map(|c| c.map_or_else(|| "|".to_string(), |c| c.name.clone()))
         .collect();
-    let on_hold = layout
+    let flags = state_flags(
+        facts.centered,
+        facts.personal,
+        layout_for(facts.p2p, facts.pstn, facts.consult, facts.streaming),
+    );
+    let reason = |n: &str| facts.force_disabled(flags.get(n).copied().unwrap_or_default());
+    let mut disabled: std::collections::BTreeMap<String, ForceDisabled> = layout
         .middle
         .iter()
         .flat_map(|g| &g.controls)
         .chain(&layout.end)
-        .filter(|c| c.on_hold)
-        .map(|c| c.name.clone())
+        .filter_map(|c| reason(&c.name).map(|r| (c.name.clone(), r)))
         .collect();
+    /// More's rows; a menu control (Language and speech, Settings, Join
+    /// info) stays open while anything in it is usable (its own preset
+    /// lacks the flags its items carry). Whether every row was disabled.
+    fn menu_disabled(
+        sections: &[MenuSection],
+        reason: &dyn Fn(&str) -> Option<ForceDisabled>,
+        out: &mut std::collections::BTreeMap<String, ForceDisabled>,
+    ) -> bool {
+        let mut all = true;
+        for i in sections.iter().flat_map(|s| &s.items) {
+            let off = if i.sections.is_empty() || menu_disabled(&i.sections, reason, out) {
+                reason(&i.name)
+            } else {
+                None
+            };
+            all &= off.is_some();
+            if let Some(r) = off {
+                out.insert(i.name.clone(), r);
+            }
+        }
+        all
+    }
+    menu_disabled(&layout.more, &reason, &mut disabled);
+    // The green room also disables View's isGreenRoomDisabled options
+    // (Speaker, Sign language…), which View's own menu shows.
+    if facts.green_room {
+        for (n, f) in flags.iter().filter(|(_, f)| f.green_room_disabled) {
+            if let Some(r) = facts.force_disabled(*f) {
+                disabled.entry(n.clone()).or_insert(r);
+            }
+        }
+    }
     let movable = layout
         .middle
         .iter()
@@ -1053,7 +1410,9 @@ pub fn arrange(
         end: layout.end.iter().map(|c| c.name.clone()).collect(),
         overflowed,
         more: layout.more,
-        on_hold,
+        disabled,
+        mic_reason: facts.mic_reason(),
+        camera_reason: facts.camera_reason(),
         movable,
     }
 }
@@ -1497,8 +1856,21 @@ mod tests {
         assert!(wide.overflowed.is_empty());
         assert_eq!(wide.bar.first().map(String::as_str), Some("ChatButton"));
         assert_eq!(wide.end, ["CallButton"]);
-        assert!(wide.on_hold.contains(&"MicrophoneButton".to_string()));
-        assert!(!wide.on_hold.contains(&"VideoButton".to_string()));
+        assert!(wide.disabled.is_empty());
+        let held = arrange(
+            &Facts {
+                on_hold: true,
+                ..facts.clone()
+            },
+            &w,
+            17.0,
+            5000.0,
+        );
+        assert!(!held.disabled.contains_key("MicrophoneButton"));
+        assert_eq!(
+            held.disabled.get("VideoButton"),
+            Some(&ForceDisabled::OnHold)
+        );
         let narrow = arrange(&facts, &w, 17.0, 6.0 * 56.0 + 17.0);
         // Raise, React, More | Camera, Mic, Share.
         assert_eq!(
@@ -1533,7 +1905,7 @@ mod tests {
         assert!(!group.bar.iter().any(|n| n == "MeetingDetailsButton"
             || n == "StartBreakoutRoomButton"
             || n == "OrganizerControlButton"));
-        // 1:1 on hold: Resume, no Hold.
+        // 1:1 on hold: Resume, no Hold (measured live 2026-12-09).
         let held = arrange(
             &Facts {
                 p2p: true,
@@ -1549,6 +1921,29 @@ mod tests {
                 && !held.bar.contains(&"HoldButton".to_string())
         );
         assert!(!held.bar.contains(&"RaiseHandsButton".to_string()));
+        // Another call held for this one (call waiting): Merge Calls, as
+        // Teams desktop shows it (measured 2026-12-09); not on the held
+        // call itself, nor without one.
+        let p2p = Facts {
+            p2p: true,
+            ..Default::default()
+        };
+        assert!(!p2p.shows("MergeCallsButton"));
+        assert!(
+            Facts {
+                held_call: true,
+                ..p2p.clone()
+            }
+            .shows("MergeCallsButton")
+        );
+        assert!(
+            !Facts {
+                held_call: true,
+                on_hold: true,
+                ..p2p.clone()
+            }
+            .shows("MergeCallsButton")
+        );
     }
 
     /// Teams' Meet now is a meeting (measured on winpc 2026-11-16 with New
@@ -1667,6 +2062,88 @@ mod tests {
             bar,
             vec!["YammerQnaButton", "ClosedCaptionsButton", "MoreButton"]
         );
+    }
+
+    #[test]
+    fn a_meetings_app_tabs_get_their_section_and_overflow_after_apps() {
+        // Teams' PlatformTabSection: one button per app tab pinned to the
+        // meeting (enableTabsInMeetings on), in the middle before the call
+        // controls, just before Apps. Both are AsFirst, and on a tie the
+        // later one leaves first: as the window narrows Apps goes to More,
+        // then the section, while every other control still fits.
+        let w = |c: &str| {
+            if c == "PlatformTabSection" {
+                120.0
+            } else {
+                56.0
+            }
+        };
+        let none = Facts {
+            scheduled: true,
+            organizer: true,
+            ..Default::default()
+        };
+        assert!(
+            !arrange(&none, &w, 17.0, 5000.0)
+                .bar
+                .iter()
+                .any(|n| n == "PlatformTabSection")
+        );
+        let tabs = Facts {
+            app_tabs: 2,
+            ..none.clone()
+        };
+        let wide = arrange(&tabs, &w, 17.0, 5000.0);
+        assert!(
+            wide.bar.iter().any(|n| n == "PlatformTabSection"),
+            "{:?}",
+            wide.bar
+        );
+        // Narrowing until the section leaves.
+        let mut room = 5000.0;
+        let narrow = loop {
+            room -= 4.0;
+            let a = arrange(&tabs, &w, 17.0, room);
+            if !a.bar.iter().any(|n| n == "PlatformTabSection") {
+                break a;
+            }
+            assert!(room > 0.0);
+        };
+        let others: Vec<&String> = wide
+            .bar
+            .iter()
+            .filter(|n| *n != "PlatformTabSection" && *n != "MeetingAppsAddButton")
+            .collect();
+        let kept: Vec<&String> = narrow.bar.iter().collect();
+        assert_eq!(kept, others);
+        assert_eq!(
+            narrow.overflowed,
+            ["PlatformTabSection", "MeetingAppsAddButton"]
+        );
+        // Not for a personal account (no meeting apps), a 1:1 call, a
+        // group call or a town hall's attendees.
+        assert!(personal_hidden("PlatformTabSection"));
+        // An attendee has no Apps.
+        let attending = Facts {
+            scheduled: true,
+            attendee: true,
+            ..Default::default()
+        };
+        assert!(!attending.shows("MeetingAppsAddButton"));
+        let p2p = Facts {
+            p2p: true,
+            app_tabs: 2,
+            ..Default::default()
+        };
+        assert!(!p2p.shows("PlatformTabSection"));
+        let attendee = Facts {
+            scheduled: true,
+            town_hall: true,
+            attendee: true,
+            app_tabs: 1,
+            ..Default::default()
+        };
+        assert!(!attendee.shows("PlatformTabSection"));
     }
 
     #[test]
@@ -2169,5 +2646,373 @@ mod tests {
         };
         let flat: Vec<String> = more_names(&arrange(&e2ee, &|_| 56.0, 17.0, 5000.0)).concat();
         assert!(!flat.contains(&"AiInterpretationButtonForAll".to_string()));
+    }
+
+    /// Teams' forceDisabledReason (propagateCallConfigChanges): on hold
+    /// (either side's), disconnected, in the lobby, the staging room, then
+    /// the green room, the first that holds; each control's preset flags
+    /// exempt it.
+    #[test]
+    fn disables_controls_in_teams_order() {
+        let meeting = Facts {
+            scheduled: true,
+            organizer: true,
+            reactions: true,
+            ..Default::default()
+        };
+        let w = |_: &str| 56.0;
+        let reason = |f: &Facts, n: &str| arrange(f, &w, 17.0, 5000.0).disabled.get(n).copied();
+        // The other side's hold disables as your own does; Chat, More, Mic
+        // and Leave stay usable (isOnHold).
+        let held = Facts {
+            remote_hold: true,
+            ..meeting.clone()
+        };
+        assert_eq!(reason(&held, "VideoButton"), Some(ForceDisabled::OnHold));
+        assert_eq!(reason(&held, "ReactionButton"), Some(ForceDisabled::OnHold));
+        for ok in ["ChatButton", "MoreButton", "MicrophoneButton", "CallButton"] {
+            assert_eq!(reason(&held, ok), None, "{ok}");
+        }
+        // More's own items lack isOnHold: disabled on hold too.
+        assert_eq!(
+            reason(&held, "AudioSettingsButton"),
+            Some(ForceDisabled::OnHold)
+        );
+        // On hold wins over the green room.
+        let both = Facts {
+            on_hold: true,
+            green_room: true,
+            ..meeting.clone()
+        };
+        assert_eq!(reason(&both, "ReactionButton"), Some(ForceDisabled::OnHold));
+        // Disconnected: only Leave (isDisconnected) stays usable.
+        let gone = Facts {
+            disconnected: true,
+            ..meeting.clone()
+        };
+        assert_eq!(reason(&gone, "CallButton"), None);
+        assert_eq!(
+            reason(&gone, "ChatButton"),
+            Some(ForceDisabled::Disconnected)
+        );
+        // The lobby: only Leave works.
+        let lobby = Facts {
+            lobby: true,
+            ..meeting.clone()
+        };
+        assert_eq!(reason(&lobby, "CallButton"), None);
+        assert_eq!(reason(&lobby, "ChatButton"), Some(ForceDisabled::InLobby));
+        // The staging room: Chat, More, Camera, Mic, Meeting info and Leave
+        // work (isStagingRoom); React, People, View don't.
+        let staging = Facts {
+            staging_room: true,
+            ..meeting.clone()
+        };
+        for ok in [
+            "ChatButton",
+            "MoreButton",
+            "VideoButton",
+            "MicrophoneButton",
+            "CallButton",
+            "MeetingInfoButton",
+        ] {
+            assert_eq!(reason(&staging, ok), None, "{ok}");
+        }
+        // More's menu controls stay open while something in them is usable
+        // (Live captions, Device settings, Meeting info, Call me).
+        fn open_menus(
+            sections: &[MenuSection],
+            disabled: &std::collections::BTreeMap<String, ForceDisabled>,
+            seen: &mut Vec<String>,
+        ) {
+            for i in sections.iter().flat_map(|s| &s.items) {
+                if i.sections.is_empty() {
+                    continue;
+                }
+                let usable = i
+                    .sections
+                    .iter()
+                    .flat_map(|s| &s.items)
+                    .any(|c| !disabled.contains_key(&c.name));
+                if usable {
+                    assert!(!disabled.contains_key(&i.name), "{}", i.name);
+                    seen.push(i.name.clone());
+                }
+                open_menus(&i.sections, disabled, seen);
+            }
+        }
+        let a = arrange(&staging, &w, 17.0, 5000.0);
+        let mut seen = Vec::new();
+        open_menus(&a.more, &a.disabled, &mut seen);
+        assert!(
+            seen.iter().any(|n| n == "LanguageSpeechMenuControl"),
+            "{seen:?}"
+        );
+        assert_eq!(reason(&staging, "ClosedCaptionsButton"), None);
+        for off in [
+            "RosterButton",
+            "ReactionButton",
+            "ViewModeButton",
+            "ShareButton",
+        ] {
+            assert_eq!(
+                reason(&staging, off),
+                Some(ForceDisabled::StagingRoom),
+                "{off}"
+            );
+        }
+        // The green room: only what is marked isGreenRoomDisabled (React,
+        // recording and transcription), not Raise or Share.
+        let green = Facts {
+            green_room: true,
+            ..meeting.clone()
+        };
+        assert_eq!(
+            reason(&green, "ReactionButton"),
+            Some(ForceDisabled::GreenRoom)
+        );
+        // View's options marked isGreenRoomDisabled, but not Gallery.
+        assert_eq!(
+            reason(&green, "SpeakerViewButton"),
+            Some(ForceDisabled::GreenRoom)
+        );
+        assert_eq!(
+            reason(&green, "AccessibilityButton"),
+            Some(ForceDisabled::GreenRoom)
+        );
+        assert_eq!(reason(&green, "GridButton"), None);
+        assert_eq!(
+            reason(&green, "RecordingButton"),
+            Some(ForceDisabled::GreenRoom)
+        );
+        for ok in ["RaiseHandsButton", "ShareButton", "ChatButton"] {
+            assert_eq!(reason(&green, ok), None, "{ok}");
+        }
+        // The new controls' preset carries the same flags.
+        let centered = Facts {
+            centered: true,
+            staging_room: true,
+            ..meeting.clone()
+        };
+        assert_eq!(reason(&centered, "MicrophoneButton"), None);
+        assert_eq!(
+            reason(&centered, "ReactionButton"),
+            Some(ForceDisabled::StagingRoom)
+        );
+    }
+
+    /// Teams' Rooms button (`B8`, `_8`): organizers and managers of a
+    /// scheduled meeting, self-selecting participants, a demoted manager
+    /// (disabled); never in a town hall, a screen-share call, a cancelled
+    /// meeting, or with breakout rooms off by policy.
+    #[test]
+    fn shows_rooms_by_teams_rules() {
+        let organizer = Facts {
+            scheduled: true,
+            organizer: true,
+            ..Default::default()
+        };
+        assert!(organizer.shows("StartBreakoutRoomButton"));
+        let manager = Facts {
+            scheduled: true,
+            breakout_manager: true,
+            ..Default::default()
+        };
+        assert!(manager.shows("StartBreakoutRoomButton"));
+        let attendee = Facts {
+            scheduled: true,
+            ..Default::default()
+        };
+        assert!(!attendee.shows("StartBreakoutRoomButton"));
+        let picks = Facts {
+            self_select: true,
+            ..attendee.clone()
+        };
+        assert!(picks.shows("StartBreakoutRoomButton"));
+        let demoted = Facts {
+            demoted_manager: true,
+            ..attendee.clone()
+        };
+        assert!(demoted.shows("StartBreakoutRoomButton"));
+        for gone in [
+            Facts {
+                town_hall: true,
+                ..organizer.clone()
+            },
+            Facts {
+                screen_share_call: true,
+                ..organizer.clone()
+            },
+            Facts {
+                cancelled: true,
+                ..organizer.clone()
+            },
+            Facts {
+                breakout_rooms_blocked: true,
+                ..organizer.clone()
+            },
+            // A chat's group call isn't a meeting.
+            Facts {
+                scheduled: false,
+                organizer: true,
+                ..Default::default()
+            },
+        ] {
+            assert!(!gone.shows("StartBreakoutRoomButton"), "{gone:?}");
+        }
+        // A Meet now is a meeting (Teams' isMeeting).
+        let meet_now = Facts {
+            adhoc: true,
+            scheduled: false,
+            ..organizer.clone()
+        };
+        assert!(meet_now.shows("StartBreakoutRoomButton"));
+        // Inside a room the organizer and managers keep Rooms (Teams'
+        // enableSelfSelect is on).
+        let inside = Facts {
+            breakout_room: true,
+            ..manager.clone()
+        };
+        assert!(inside.shows("StartBreakoutRoomButton"));
+    }
+
+    /// Apps leaves town halls (for organizers and presenters too), and
+    /// a meeting policy that blocks audio and video over IP removes Camera,
+    /// Mic and Video effects.
+    #[test]
+    fn hides_apps_in_town_halls_and_av_when_blocked() {
+        let town_hall = Facts {
+            scheduled: true,
+            organizer: true,
+            town_hall: true,
+            ..Default::default()
+        };
+        assert!(!town_hall.shows("MeetingAppsAddButton"));
+        let meeting = Facts {
+            scheduled: true,
+            ..Default::default()
+        };
+        assert!(meeting.shows("MeetingAppsAddButton"));
+        let blocked = Facts {
+            av_over_ip_blocked: true,
+            ..meeting.clone()
+        };
+        for gone in ["VideoButton", "MicrophoneButton", "CameraEffectsButton"] {
+            assert!(meeting.shows(gone) && !blocked.shows(gone), "{gone}");
+        }
+        assert!(blocked.shows("ShareButton") && blocked.shows("CallButton"));
+        // A 1:1 call isn't a meeting: its Camera and Mic stay.
+        let p2p = Facts {
+            p2p: true,
+            av_over_ip_blocked: true,
+            ..Default::default()
+        };
+        assert!(p2p.shows("VideoButton") && p2p.shows("MicrophoneButton"));
+    }
+
+    /// Teams' Mic and Camera reasons, first match wins.
+    #[test]
+    fn orders_mic_and_camera_reasons_as_teams() {
+        let m = Facts {
+            scheduled: true,
+            ..Default::default()
+        };
+        assert_eq!(m.mic_reason(), None);
+        assert_eq!(m.camera_reason(), None);
+        // Restriction before devices; staging changes its wording.
+        let r = Facts {
+            mic_restricted: true,
+            no_mic: true,
+            ..m.clone()
+        };
+        assert_eq!(r.mic_reason(), Some(MicReason::Restricted));
+        let rs = Facts {
+            staging_room: true,
+            ..r.clone()
+        };
+        assert_eq!(rs.mic_reason(), Some(MicReason::RestrictedStaging));
+        let sel = Facts {
+            no_mic: true,
+            ..m.clone()
+        };
+        assert_eq!(sel.mic_reason(), Some(MicReason::NoDeviceSelected));
+        let nd = Facts {
+            no_mic: true,
+            no_audio_devices: true,
+            av_over_ip_blocked: true,
+            ..m.clone()
+        };
+        assert_eq!(nd.mic_reason(), Some(MicReason::NoDevices));
+        let pol = Facts {
+            av_over_ip_blocked: true,
+            ..m.clone()
+        };
+        assert_eq!(pol.mic_reason(), Some(MicReason::Policy));
+        assert_eq!(
+            Facts {
+                p2p: true,
+                ..pol.clone()
+            }
+            .mic_reason(),
+            None
+        );
+        // Camera: in use, no camera, admin, restricted, then held.
+        let all = Facts {
+            camera_busy: true,
+            no_camera: true,
+            ip_video_blocked: true,
+            video_restricted: true,
+            remote_hold: true,
+            ..m.clone()
+        };
+        assert_eq!(all.camera_reason(), Some(CameraReason::InUse));
+        let c = Facts {
+            camera_busy: false,
+            ..all.clone()
+        };
+        assert_eq!(c.camera_reason(), Some(CameraReason::NoCamera));
+        let c = Facts {
+            no_camera: false,
+            ..c
+        };
+        assert_eq!(c.camera_reason(), Some(CameraReason::Admin));
+        // A 1:1 call ignores the meeting policy's IP video, not the
+        // meeting's own capability.
+        let p2p = Facts {
+            p2p: true,
+            scheduled: false,
+            ..c.clone()
+        };
+        assert_eq!(p2p.camera_reason(), Some(CameraReason::Restricted));
+        let c = Facts {
+            ip_video_blocked: false,
+            ..c
+        };
+        assert_eq!(c.camera_reason(), Some(CameraReason::Restricted));
+        assert_eq!(
+            Facts {
+                staging_room: true,
+                ..c.clone()
+            }
+            .camera_reason(),
+            Some(CameraReason::RestrictedStaging)
+        );
+        let c = Facts {
+            video_restricted: false,
+            ..c
+        };
+        assert_eq!(c.camera_reason(), Some(CameraReason::General));
+        // A camera that is on isn't blocked by device or hold reasons.
+        let on = Facts {
+            camera_on: true,
+            ..c
+        };
+        assert_eq!(on.camera_reason(), None);
+        let meeting_off = Facts {
+            meeting_video_blocked: true,
+            p2p: true,
+            ..Default::default()
+        };
+        assert_eq!(meeting_off.camera_reason(), Some(CameraReason::Admin));
     }
 }

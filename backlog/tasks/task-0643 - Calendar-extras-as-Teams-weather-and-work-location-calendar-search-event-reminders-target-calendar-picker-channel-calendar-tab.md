@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-09T01:06:00Z'
-updated_date: '2026-12-09T11:57:00Z'
+updated_date: '2026-12-11T17:00:00Z'
 labels:
   - parity
   - desktop
@@ -29,7 +29,7 @@ Priority from the gap list: P2 (raised in the 2026-12-08 recheck: it now covers 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 The calendar toolbar shows Teams' weather, work-location indicator and search, and they work as in Teams desktop
-- [ ] #2 Work plans: setting a day's work location and seeing who's in the building work as in Teams
+- [x] #2 Work plans: setting a day's work location and seeing who's in the building work as in Teams
 - [x] #3 Event reminders appear (or are confirmed absent in Teams 26304 and dropped) with Teams' snooze and dismiss
 - [x] #4 The scheduling form offers Teams' target calendar picker
 - [x] #5 A channel's Channel calendar tab draws and adds events as in Teams
@@ -65,6 +65,37 @@ Priority from the gap list: P2 (raised in the 2026-12-08 recheck: it now covers 
   - #2: a day with colleagues in the office isn't checked, because the tenant's collaborators have no office days.
   - Not in this PR: a calendar's own More options (Show this only, Sharing and permissions, Rename, Remove, Color, Charm, Move, Move to).
 - PR #349.
+
+- 2026-12-10, work plans (AC #2):
+  - **Teams (on the web, OST Test 3 with no plan):** while every recurring day is unset, only today's header shows the work plan button (a brand location-add glyph). It opens "Which days do you usually go to the office?": day chips, "I work fully remotely", the building box (No buildings found, then Other Locations ▸ Office), Set plan, and an Add more locations review with Confirm. Teams' own test is RecurringFlexibleWorkingHoursQuery: every segment Unspecified. Set plan sends one UpdateFlexibleWorkingHours per day: picked days Office, the rest Remote.
+  - **OST:** WorkPlanSetup.qml (created on first open) and the recurringPlan / setRecurringPlan actions. Checked on testpc1 as OST Test 3: OST saw the empty plan, showed every state at Teams' sizes (200, 248, 310, 350 x 502) beside today's button, and its Set plan saved Wednesday Office and the rest Remote.
+  - **Who's in the office (Teams, OST Test 2 seeing OST Test 3):** a "People in office" fold over "Planned to be in office" and 32 px pictures; folded, small pictures at the right. "No colleagues in office" appears on today when you're in, otherwise "No colleagues planned in office". The card's top line says Planned in office, Working remotely or No location.
+  - **OST** now matches this, with names and ids from Graph and hover / click cards. Checked as OST Test 2: Wednesday 12/16 listed OST Test 3, the fold works, and Thursday 12/17 listed nobody.
+  - **Clearing a plan:** neither Teams nor Outlook can do it from the UI. Work hours and location offers only Office or Remote per day. I cleared test3's plan back to empty with the same mutation set to Unspecified, sent through Teams on the web's own request. Test3 now has no plan again.
+  - **Not yet matched:** the presence badge on the pictures, and more than one person in the folded row (only one colleague was available to measure).
+
+- Next step (scheduled for 2026-12-10, Pacific working hours, about 16:00–01:00 UTC): set OST Test 1's and OST Test 3's office day to that day (Wednesday is the plan day; use the day itself if it isn't). Then, as OST Test 2, measure today's "People in office" fold with two people (the folded pictures' overlap and order) and the presence badges on the pictures, in Teams and in OST, and match OST. Clear both plans back to Unspecified afterwards and confirm on a fresh read. Hold each account's acct-ost-testN lock while its OST or Chrome runs.
+- 2026-12-10, measured: on another day the section is a plain "Planned to be in office" list (97 tall, pictures every 50 from 16, no fold, no presence). On today: the fold and presence in working hours; "No colleagues in office" after hours, with a second "No location / After working hours" line under the day's hours. OST matches the list and both empty texts.
+
+- 2026-12-10: built today's after-hours line ("No location ▾ / After working hours" under the day's hours, the 6 px lower top, the office line at 187), measured on Teams on the web at 23:58 PT. Its Office and Remote are disabled until their request is captured. Picking one in Teams makes a new after-hours segment, so capture it in the next window, right after 17:00 PT (01:00 UTC). Teams' card before the day's hours is unmeasured. Check OST's after-hours card live in the same window.
+
+- Next step, same 2026-12-10 session: around 15:30–16:00 UTC, just before the accounts' day starts, capture Teams' work plan card before working hours (as OST Test 2) and match OST's. After capturing the after-hours request at 17:00 PT, enable Office and Remote on the after-hours line to match Teams. Until then #370 is partial on this point: don't merge it with them disabled unless it's marked partial with this step.
+
+- 2026-12-10 07:23 PT, before working hours (Teams on the web, OST Test 2, Thursday, Remote): today's card adds no line before the day's hours. It's the in-hours layout (6 px lower, the office line at 112, 213 tall with nobody in) and says "No colleagues in office". OST now puts today's office line at 112, not 114.
+
+- 2026-12-10 16:14–17:22 UTC session (Pacific working hours, OST Test 2 viewing; all three account locks held while sessions ran):
+  - test1's and test3's recurring Thursday was set to Office through OST's set-up. Next Thursday (12/17) lists both in Teams ("Planned to be in office", O3 and O1).
+  - Today's (12/10) card in Teams kept saying "No colleagues in office", even with test1 and test3 online in Teams web with their Calendar open. Today's list is not the plan: it seems to be who has checked in to the office now. Yesterday test3 did show there, after setting its plan in Teams itself.
+  - Setting test2 itself to Office today showed "In office" on the top line and a "Checked-in here" pill (10/600 #616161 on #F0F0F0, 16 tall at 46,107) under the hours, with the office line at 136. Still no colleagues. test2 was set back to Remote (its earlier override) afterwards.
+  - Today's card requests came from cache, so the query behind today's list wasn't captured. The two-person fold and the badges on today's card couldn't be reproduced.
+- Next step: find what puts a colleague in today's "People in office" (check-in through Places or Teams). Then measure the fold with two people, and match OST: today it lists planned colleagues, where Teams shows only those checked in. Also: the "In office" / "Checked-in here" state of your own card today, and the after-hours request (still disabled).
+
+- 2026-12-11, today's "People in office" (16:10–17:00 UTC, testpc2; testpc1's WSL was down):
+  - **The source** (from the hosted calendar's code): today's list is each suggested collaborator's presence `workLocation`. It keeps those whose `location` is Office; confirmed ones (`locationSource` other than ScheduledLocation, i.e. checked in or set by hand) come first under "In office", then scheduled ones under "Planned to be in office". Other days use the plan.
+  - **OST now does the same:** `office_colleagues_now` reads GetCollaborators, then Graph ids, then `getpresence`. The card shows the groups.
+  - **Live check:** test1 and test3 were set to Office through Teams' me control. As test2, Teams showed "People in office" ▸ "In office" with O3 and O1, with presence badges; folded, the pictures sat 23 px apart in list order, the later on top, ending at 318. OST showed the same (its log: 2 collaborators, both Office/ForcedLocation, both in office; screenshots match, expanded and folded).
+  - **Cleared:** both with the me control's "Clear work location", which Teams offers while one is set. Read back: "Set work location", presence `workLocation: null`. Yesterday's Office had lapsed at its 01:00 UTC expiry, and was confirmed clear at 15:50 and 16:01 before this check.
+- Still open: the after-hours line's Office and Remote (their request, at 17:00 PT).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

@@ -53,9 +53,13 @@ pub struct Filters {
     /// Date ▾ (ISO UTC, start inclusive).
     pub start: String,
     pub end: String,
-    /// More ▾: @mentions me, Has attachment (Hide apps & bots is the page's).
+    /// More ▾: @mentions me, Has attachment, Hide apps & bots.
     pub mentions: bool,
     pub attachment: bool,
+    /// Hide apps & bots: the service leaves their messages out (Teams 26304
+    /// adds the FilterBotMessagesOnTeamsFlight client flight when
+    /// `filters.hideAppBot` is on, 541863).
+    pub hide_bots: bool,
     /// File Type ▾ (Files): find::type_extensions' kinds.
     pub file_type: String,
     /// Files in Grid view: Teams asks for 24 a page (25 in List view).
@@ -1487,7 +1491,7 @@ pub fn top_n_due(updated_at: i64, now_ms: i64, expiry_ms: i64) -> bool {
 
 fn top_n_file() -> Option<std::path::PathBuf> {
     // (A test's store stays in memory, out of the user's profile.)
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     if crate::config::test_config::get().is_some() {
         return None;
     }
@@ -1723,6 +1727,16 @@ pub fn people_only(items: Vec<serde_json::Value>, max: usize) -> Vec<serde_json:
         .collect()
 }
 
+/// The x-client-flights for a results page's request: Teams' own, and
+/// its bot filter's when Hide apps & bots is on.
+pub fn flights_for(f: &Filters) -> String {
+    if f.hide_bots {
+        format!("{},FilterBotMessagesOnTeamsFlight", find::FLIGHTS)
+    } else {
+        find::FLIGHTS.to_string()
+    }
+}
+
 /// Search `tab` as Teams' results page does.
 #[allow(clippy::too_many_arguments)]
 pub async fn search(
@@ -1745,7 +1759,7 @@ pub async fn search(
         return Ok(page);
     }
     for body in bodies(tab, keywords, f, from, timezone, my_oid, tenant) {
-        let reply = find::search_raw(&body, &anchor).await?;
+        let reply = find::search_raw_flights(&body, &anchor, &flights_for(f)).await?;
         read_reply(&mut page, &reply, tab == "images");
     }
     Ok(page)
@@ -1815,6 +1829,18 @@ async fn fill_by_thread(client: &super::client::TeamsClient, found: &mut Found) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hide_apps_and_bots_adds_teams_flight() {
+        let off: Filters = serde_json::from_str(r#"{"kind": ""}"#).unwrap();
+        assert_eq!(flights_for(&off), find::FLIGHTS);
+        let on: Filters = serde_json::from_str(r#"{"hide_bots": true}"#).unwrap();
+        let f = flights_for(&on);
+        assert!(
+            f.starts_with(find::FLIGHTS) && f.ends_with(",FilterBotMessagesOnTeamsFlight"),
+            "{f}"
+        );
+    }
 
     #[test]
     fn tags_match_as_teams_searches_them() {
@@ -2607,3 +2633,11 @@ mod net_tests;
 #[cfg(test)]
 #[path = "search_people_tests.rs"]
 mod people_tests;
+
+#[cfg(test)]
+#[path = "search_zone_tests.rs"]
+mod zone_tests;
+
+#[cfg(test)]
+#[path = "search_query_tests.rs"]
+mod query_tests;

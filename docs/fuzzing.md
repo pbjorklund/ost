@@ -104,9 +104,12 @@ cargo +nightly fuzz fmt --features video <target> fuzz/artifacts/<target>/crash-
   `cargo test --manifest-path fuzz/Cargo.toml --features video --test replay`
   runs them and the seeds on stable Rust. The Fuzz corpus workflow
   (`.github/workflows/fuzz-replay.yml`) runs it on every pull request that
-  changes a fuzzed parser or the fuzz crate; its path list names the
-  files `fuzz/src/lib.rs` calls into, so a new target's parser goes there
-  too.
+  changes a file the fuzz targets can reach (and on `main` after one
+  merges). `tools/ci/fuzz_replay_paths.py` works that list out from the
+  code, following each module's `use` paths from `fuzz/src/lib.rs` and the
+  targets; the workflow fails when a file they reach isn't listed, and
+  `python3 tools/ci/fuzz_replay_paths.py --write` brings the list up to
+  date (a new target's parser included).
 - `fuzz/regressions/open/<target>/` holds findings whose fix hasn't landed
   yet; move an input up a level with its fix. A fix also gets a unit test
   in the module it fixes, so normal CI keeps it fixed.

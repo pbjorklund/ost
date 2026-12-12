@@ -484,3 +484,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "share_gate_ecs_tests.rs"]
+mod ecs_tests;

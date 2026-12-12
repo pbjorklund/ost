@@ -1,6 +1,7 @@
-// QtWebEngine must be set up before the QGuiApplication exists (it
-// shares an OpenGL context with Qt Quick); cxx-qt-lib has no binding for
-// it, so this one call is plain C++.
+// Qt WebEngine needs Qt Quick on a graphics API it can share textures with,
+// chosen before the QGuiApplication exists. OST doesn't link Qt WebEngine:
+// QML loads it (its QtWebEngine import) the first time a web page is shown
+// (TASK-0492), so this one call is plain Qt Quick.
 #include <QtCore/QCoreApplication>
 #include <QtCore/QPointer>
 #include <QtCore/QTimer>
@@ -8,11 +9,49 @@
 #include <QtGui/QMouseEvent>
 #include <QtQuick/QQuickItem>
 #include <QtQuick/QQuickWindow>
-#include <QtWebEngineQuick/qtwebenginequickglobal.h>
 
 extern "C" void ost_webengine_initialize() noexcept
 {
-    QtWebEngineQuick::initialize();
+    // What QtWebEngineQuick::initialize() does (Qt 6.10; its
+    // QtWebEngineCore::initialize() is empty): OpenGL, unless an API Qt
+    // WebEngine also supports was chosen.
+    const auto api = QQuickWindow::graphicsApi();
+    if (api != QSGRendererInterface::OpenGL && api != QSGRendererInterface::Vulkan && api != QSGRendererInterface::Metal
+        && api != QSGRendererInterface::Direct3D11)
+        QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
+}
+
+#include <QtCore/QLibraryInfo>
+#include <atomic>
+#include <dlfcn.h>
+
+// Qt WebEngine's libraries opened ahead of the silent renewal, on whatever
+// thread calls this (the backend calls it off the UI thread): opening them
+// reads their pages and applies their relocations, 30-50 ms that the UI
+// thread would otherwise spend when the renewal's page imports QtWebEngine
+// (TASK-0492). Opening its QML plugin opens Qt WebEngine with it; the QML
+// import then finds them loaded. They stay open, as after any web page.
+// True once they are (false where the plugin isn't at Qt's QML path, as in
+// a bundle that moved it: the import then loads them as before).
+extern "C" bool ost_webengine_preload() noexcept
+{
+    static std::atomic<bool> loaded {false};
+    if (loaded.load())
+        return true;
+    const QByteArray plugin =
+#if defined(__APPLE__)
+            (QLibraryInfo::path(QLibraryInfo::QmlImportsPath)
+             + QStringLiteral("/QtWebEngine/libqtwebenginequickplugin.dylib"))
+#else
+            (QLibraryInfo::path(QLibraryInfo::QmlImportsPath)
+             + QStringLiteral("/QtWebEngine/libqtwebenginequickplugin.so"))
+#endif
+                    .toLocal8Bit();
+    // (RTLD_NOW: their symbols bound here too, not one by one on the UI
+    // thread as the first view calls them.)
+    if (dlopen(plugin.constData(), RTLD_NOW | RTLD_LOCAL))
+        loaded.store(true);
+    return loaded.load();
 }
 
 #include <QtCore/QList>

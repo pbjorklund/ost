@@ -683,11 +683,32 @@ impl qobject::CalendarBackend {
                         api::calendar::set_time_off(&me.mail, &s("start"), &s("end"), &s("zone"), &s("subject")).await?;
                         Ok(json!({ "start": s("rangeStart") }))
                     }
-                    // The work plan card's colleagues planned in the office.
-                    "officeColleagues" => Ok(json!({
-                        "people": api::calendar::office_colleagues(&me.mail, &me.mail, &s("start"), &s("end"), &s("zone")).await?,
-                        "start": s("start"),
-                    })),
+                    // The work plan card's colleagues planned in the office,
+                    // with their names and ids for the avatars.
+                    // (Today: who's in the office now, by their presence;
+                    // other days: their plans.)
+                    "officeColleagues" => {
+                        if args["today"].as_bool() == Some(true) {
+                            let people = api::calendar::office_colleagues_now(&client, &me.mail, &s("start"), &s("zone")).await?;
+                            return Ok(json!({ "people": people, "start": s("start") }));
+                        }
+                        let addrs = api::calendar::office_colleagues(&me.mail, &me.mail, &s("start"), &s("end"), &s("zone")).await?;
+                        Ok(json!({ "people": api::calendar::colleague_people(&client, &addrs).await, "start": s("start") }))
+                    }
+                    // Your recurring plan: whether the day button sets one
+                    // up first ("Which days do you usually go to the
+                    // office?"), and its days for "Add more locations".
+                    "recurringPlan" => {
+                        let days = api::calendar::recurring_work_plan(&me.mail).await?;
+                        Ok(json!({ "setup": api::calendar::plan_needs_setup(&days), "days": days }))
+                    }
+                    // The set-up's Set plan / Confirm: each day Office or
+                    // Remote ({kinds: {Monday: "Office", …}}).
+                    "setRecurringPlan" => {
+                        let days = api::calendar::recurring_work_plan(&me.mail).await?;
+                        api::calendar::set_recurring_plan(&me.mail, &days, &args["kinds"]).await?;
+                        Ok(json!({ "start": s("rangeStart") }))
+                    }
                     "setWorkLocation" => {
                         api::calendar::set_work_location(&me.mail, &args["segment"], &s("type")).await?;
                         Ok(json!({ "start": s("start") }))

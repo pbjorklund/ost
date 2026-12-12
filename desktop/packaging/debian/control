@@ -47,7 +47,7 @@ Rules-Requires-Root: no
 
 Package: ost-desktop
 Architecture: amd64
-Depends: ${shlibs:Depends}, ${misc:Depends},
+Depends: ${shlibs:Depends}, ${ffmpeg:Depends}, ${misc:Depends},
  qt6-qpa-plugins,
  qt6-wayland,
  qt6-svg-plugins,

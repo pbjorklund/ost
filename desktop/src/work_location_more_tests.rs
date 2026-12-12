@@ -15,6 +15,8 @@ fn mode_and_banners() {
     }
     MODE.store(0, Ordering::SeqCst);
 
+    // (Alone on the sink: the network tests raise banners too.)
+    let _sink = super::net_tests::SINK_LOCK.blocking_lock();
     // No sink yet: dropped.
     notify("firstRun", serde_json::json!({}));
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));

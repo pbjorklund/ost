@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic
@@ -105,35 +106,50 @@ Rectangle {
     // field can't take the focus.)
     function focusSearch() { if (root.slashCmd || root.slashDone || root.slashPerson) root.leaveSlash(); field.forceActiveFocus() }
     readonly property Item searchFieldItem: field
-    function openProfileForTest() { menu.visible = true; statusMenu.open() }
-    function profilePageForTest(page) { statusMenu.close(); if (page === "duration") durationPage.start(); if (page === "note") notePage.start(); menu.visible = true; menu.page = page }
+    // The profile flyout's parts (pages and menus), once what it shows is
+    // made; profileParts() makes it first.
+    property var pr: ({})
+    /// A flyout's inside (its Loader), made when the pointer comes onto its
+    /// button, so its first open costs no more than the next (TASK-0492).
+    /// (Made at once: made in the background, the menus inside it did part
+    /// of their making at their own first open, 10 ms more, measured.)
+    function prepareInside(l) { l.active = true }
+    function prepareProfileForTest() { prepareInside(menuInside) }
+    function prepareMoreForTest() { prepareInside(moreInside) }
+    /// The keyboard (or a screen reader) on the profile button and Settings
+    /// and more.
+    function focusProfileForTest() { profile.forceActiveFocus(Qt.TabFocusReason) }
+    function focusMoreForTest() { (premiumPill.visible ? premiumPill : moreButton).forceActiveFocus(Qt.TabFocusReason) }
+    function profileParts() { menuInside.active = true; return root.pr }
+    function openProfileForTest() { menu.visible = true; profileParts().statusMenu.open() }
+    function profilePageForTest(page) { profileParts().statusMenu.close(); if (page === "duration") profileParts().durationPage.start(); if (page === "note") profileParts().notePage.start(); menu.visible = true; menu.page = page }
     function closeProfileForTest() { menu.visible = false }
     /// The flyout's organization line: its text, box and whether "…" cut it.
-    function orgLineForTest() { return { text: orgLine.text, x: orgLine.x, width: orgLine.width, weight: orgLine.font.weight, px: orgLine.font.pixelSize, truncated: orgLine.truncated } }
+    function orgLineForTest() { return { text: profileParts().orgLine.text, x: profileParts().orgLine.x, width: profileParts().orgLine.width, weight: profileParts().orgLine.font.weight, px: profileParts().orgLine.font.pixelSize, truncated: profileParts().orgLine.truncated } }
     function pauseForTest(what) {
-        if (what === "flyout") { statusMenu.close(); menu.page = "main"; menu.visible = true }
-        else if (what === "menu") pauseMenu.open()
-        else if (what === "edit") editMenu.open()
+        if (what === "flyout") { profileParts().statusMenu.close(); menu.page = "main"; menu.visible = true }
+        else if (what === "menu") profileParts().pauseMenu.open()
+        else if (what === "edit") profileParts().editMenu.open()
         else if (what === "custom") { menu.visible = false; pauseDialog.start() }
         else if (what === "calendar") pauseDialog.datePickerForTest().openForTest()
-        else if (what === "close") { pauseMenu.close(); editMenu.close(); pauseDialog.close(); pictureDialog.close(); menu.visible = false }
+        else if (what === "close") { profileParts().pauseMenu.close(); profileParts().editMenu.close(); pauseDialog.close(); pictureDialog.close(); menu.visible = false }
         else if (what === "picture") { menu.visible = false; pictureDialog.open() }
         else if (what === "resume") root.setStatusUntil("Reset", "Never")
-        else if (what === "work") workMenu.open()
+        else if (what === "work") profileParts().workMenu.open()
         else if (what === "Office" || what === "Remote" || what === "clear") { menu.visible = false; root.setWorkLocation(what === "clear" ? "" : what) }
-        else if (what === "dbg") return [pauseMenu.implicitWidth, pauseMenu.width, pauseMenu.rowLabelX(pauseItems[6]), pauseMenu.perItemIcons].join(",")
+        else if (what === "dbg") return [profileParts().pauseMenu.implicitWidth, profileParts().pauseMenu.width, profileParts().pauseMenu.rowLabelX(pauseItems[6]), profileParts().pauseMenu.perItemIcons].join(",")
         else { const i = pauseItems.findIndex(x => x.label === what); if (i >= 0) pickPause(i) }
     }
     function pictureDialogForTest() { return pictureDialog }
-    function noteTypeForTest(t) { noteText.insert(noteText.cursorPosition, t); noteText.cursorPosition = noteText.length }
+    function noteTypeForTest(t) { profileParts().noteText.insert(profileParts().noteText.cursorPosition, t); profileParts().noteText.cursorPosition = profileParts().noteText.length }
     /// The status note's @ list: its rows' names while open, else null.
-    function notePickerForTest() { return notePicker.opened ? notePicker.people.map(p => p.name) : null }
-    function noteDismissForTest() { notePicker.close() }
-    function notePickForTest() { if (notePicker.people.length) notePage.pickMention(notePicker.people[0]); return notePicker.people.length }
-    function noteHtmlForTest() { return noteText.text }
+    function notePickerForTest() { return profileParts().notePicker.opened ? profileParts().notePicker.people.map(p => p.name) : null }
+    function noteDismissForTest() { profileParts().notePicker.close() }
+    function notePickForTest() { if (profileParts().notePicker.people.length) profileParts().notePage.pickMention(profileParts().notePicker.people[0]); return profileParts().notePicker.people.length }
+    function noteHtmlForTest() { return profileParts().noteText.text }
     /// The status note's text and its count ("n / 280").
-    function noteTextForTest() { return { text: noteText.getText(0, noteText.length), count: noteText.count } }
-    function noteSaveForTest() { notePage.saving = true; root.setStatusNote(noteText.text, pinBox.checked, "Never") }
+    function noteTextForTest() { return { text: profileParts().noteText.getText(0, profileParts().noteText.length), count: profileParts().noteText.count } }
+    function noteSaveForTest() { profileParts().notePage.saving = true; root.setStatusNote(profileParts().noteText.text, profileParts().pinBox.checked, "Never") }
     // Test hook: type into search and keep the suggestions open offscreen,
     // where the window never has focus.
     property bool keepSuggestionsOpen: false
@@ -191,16 +207,30 @@ Rectangle {
 
     component BarButton: Rectangle {
         id: btn
+        signal pressedDown()
         property alias icon: glyph.name
         property bool usable: true
         /// Hovered a second (Teams' history menus: Fluent openOnHover with
         /// hoverDelay 1000), or right-clicked (openOnContext).
         signal held()
         signal clicked()
+        /// The pointer is on it.
+        readonly property bool hovered: hover.hovered
+        // Tab reaches it and Enter or Space presses it, as Teams' title bar
+        // buttons (tabIndex 0).
+        activeFocusOnTab: btn.usable
+        Keys.onPressed: e => { if (btn.usable && (e.key === Qt.Key_Space || e.key === Qt.Key_Return || e.key === Qt.Key_Enter)) { btn.clicked(); e.accepted = true } }
+        Accessible.role: Accessible.Button
+        Accessible.onPressAction: if (btn.usable) btn.clicked()
+        Rectangle {
+            anchors.fill: parent; anchors.margins: -2; radius: btn.radius + 2
+            color: "transparent"; border.width: 2; border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF")
+            visible: btn.activeFocus
+        }
         width: 32; height: 32; radius: theme.radius
         color: hover.hovered && btn.usable ? theme.titleHover : "transparent"
         HoverHandler { id: hover }
-        TapHandler { enabled: btn.usable; onTapped: btn.clicked() }
+        TapHandler { enabled: btn.usable; onPressedChanged: if (pressed) btn.pressedDown(); onTapped: btn.clicked() }
         TapHandler { enabled: btn.usable; acceptedButtons: Qt.RightButton; onTapped: btn.held() }
         Timer { interval: 1000; running: hover.hovered && btn.usable; onTriggered: btn.held() }
         property color glyphColor: btn.usable ? theme.titleIcon : theme.titleIconDisabled
@@ -1141,6 +1171,10 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         Accessible.name: qsTr("Settings and more")
         onClicked: moreMenu.visible = !moreMenu.visible
+        onHoveredChanged: if (hovered) root.prepareInside(moreInside)
+        onActiveFocusChanged: if (activeFocus) root.prepareInside(moreInside)
+        // (A touch has no hover: the press, before the tap.)
+        onPressedDown: root.prepareInside(moreInside)
     }
     // Pinned on top, Teams' title bar shows "Unpin window" before ···
     // (window-always-on-top-button; measured on testpc2 2026-12-09): the
@@ -1197,8 +1231,19 @@ Rectangle {
             Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: premiumPill.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(premiumPill, theme.text) }
             FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "more-horizontal-20"; size: 20; color: theme.onFill(premiumPill, theme.text) }
         }
-        HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: moreMenu.visible = !moreMenu.visible }
+        HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered) root.prepareInside(moreInside) }
+        // (A touch has no hover: the press, before the tap.)
+        TapHandler { onPressedChanged: if (pressed) root.prepareInside(moreInside); onTapped: moreMenu.visible = !moreMenu.visible }
+        // (In Settings and more's place, it's in the Tab order as the button
+        // is: Enter or Space opens the menu, made when the focus arrives.)
+        activeFocusOnTab: visible
+        onActiveFocusChanged: if (activeFocus) root.prepareInside(moreInside)
+        Keys.onPressed: e => { if (e.key === Qt.Key_Space || e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { moreMenu.visible = !moreMenu.visible; e.accepted = true } }
+        Rectangle {
+            anchors.fill: parent; anchors.margins: -2; radius: parent.radius + 2
+            color: "transparent"; border.width: 2; border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF")
+            visible: premiumPill.activeFocus
+        }
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Settings and more")
         Accessible.description: root.premiumPill === "days" ? qsTr("There are %1 days left in your premium trial").arg(root.premiumDaysLeft) : qsTr("Start your free 60 day Teams Premium trial")
@@ -1256,117 +1301,129 @@ Rectangle {
     }
     TitleFlyout {
         id: moreMenu
-        width: 238.47; height: moreCol.implicitHeight + 9.33
+        onAboutToShow: moreInside.active = true
+        width: 238.47; height: moreHeight + 9.33
+        // Its column's height, once what it shows is made.
+        property real moreHeight: 0
         readonly property Item anchorButton: premiumPill.visible ? premiumPill : moreButton
         parent: anchorButton
         x: anchorButton.width / 2 - width / 2
         y: anchorButton.height + 8
         property bool updateStaged: false
         onVisibleChanged: { if (!visible) feedbackMenu.visible = false; else updateStaged = root.be.updateStaged() }
-        contentItem: FluentSurface {
-            id: moreSurface
-            depth: 16; radius: 4; color: theme.menu
-            component MenuRow: Rectangle {
-                id: mr
-                property string icon
-                property string label
-                property string keys
-                property bool checked: false
-                /// Opens a submenu (Feedback ▸) instead of picking.
-                property bool submenu: false
-                property real labelX: 30
-                property bool pill: false
-                signal picked()
-                width: moreCol.width; height: 32; radius: 4
-                color: mrh.hovered || (submenu && feedbackMenu.visible) ? theme.rowHover : "transparent"
-                FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: mr.icon; size: 20; color: theme.onFill(mr, mr.checked ? theme.brand : theme.textStrong) }
-                Text { x: mr.labelX; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: mr.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(mr, mrh.hovered ? theme.text : theme.textStrong) }
-                Text { visible: !!mr.keys; anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: mr.keys; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(mr, theme.textSecondary) }
-                FluentIcon { visible: mr.submenu; anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-20"; size: 20; color: theme.onFill(mr, theme.textStrong) }
-                Rectangle {
-                    id: hcFill1
-                    visible: mr.pill
-                    anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
-                    width: 36.66; height: 20; radius: 10
-                    color: theme.brandFill
-                    Text { anchors.centerIn: parent; text: qsTr("New"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.onFill(hcFill1, theme.textOnBrand) }
-                }
-                HoverHandler { id: mrh; cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered) feedbackMenu.showFor(mr.submenu ? mr : null) }
-                TapHandler { onTapped: { if (mr.submenu) { feedbackMenu.showFor(mr); return } moreMenu.visible = false; mr.picked() } }
-                Accessible.role: Accessible.MenuItem
-                Accessible.name: mr.label
-                Accessible.onPressAction: { if (mr.submenu) feedbackMenu.showFor(mr); else { moreMenu.visible = false; mr.picked() } }
-            }
-            component MenuDivider: Item {
-                width: moreCol.width; height: 8.67
-                Rectangle { x: -4.67; y: 4; width: moreMenu.width; height: Math.max(0.67, 1 / Screen.devicePixelRatio); antialiasing: true; color: theme.pick("#E0E0E0", "#3D3D3D", "#000000") }
-            }
-            component ZoomButton: Rectangle {
-                id: zb
-                property string icon
-                property string label
-                signal picked()
-                width: 24; height: 23.33; radius: 4
-                color: zbh.hovered ? theme.rowHover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: zb.icon; size: 20; color: theme.onFill(zb, theme.textStrong) }
-                HoverHandler { id: zbh; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: zb.picked() }
-                ToolTip.visible: zbh.hovered; ToolTip.delay: 500; ToolTip.text: zb.label
-                Accessible.role: Accessible.MenuItem
-                Accessible.name: zb.label
-                Accessible.onPressAction: zb.picked()
-            }
-            Column {
-                id: moreCol
-                x: 4.67; y: 4.67; width: parent.width - 9.33
-                spacing: 2
-                // Teams Premium: one row (Teams' "promo" item), then Teams
-                // Premium benefits for a Premium licence outside a trial.
+        // What it shows, made when it first opens (TASK-0492).
+        contentItem: Loader {
+            id: moreInside
+            active: false
+            sourceComponent: Component {
+                FluentSurface {
+                    id: moreSurface
+                    depth: 16; radius: 4; color: theme.menu
+                    Binding { target: moreMenu; property: "moreHeight"; value: moreCol.implicitHeight }
+                    Component.onCompleted: root.feedbackRowRef = feedbackRow
+                    component MenuRow: Rectangle {
+                        id: mr
+                        property string icon
+                        property string label
+                        property string keys
+                        property bool checked: false
+                        /// Opens a submenu (Feedback ▸) instead of picking.
+                        property bool submenu: false
+                        property real labelX: 30
+                        property bool pill: false
+                        signal picked()
+                        width: moreCol.width; height: 32; radius: 4
+                        color: mrh.hovered || (submenu && feedbackMenu.visible) ? theme.rowHover : "transparent"
+                        FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: mr.icon; size: 20; color: theme.onFill(mr, mr.checked ? theme.brand : theme.textStrong) }
+                        Text { x: mr.labelX; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: mr.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(mr, mrh.hovered ? theme.text : theme.textStrong) }
+                        Text { visible: !!mr.keys; anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: mr.keys; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(mr, theme.textSecondary) }
+                        FluentIcon { visible: mr.submenu; anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-20"; size: 20; color: theme.onFill(mr, theme.textStrong) }
+                        Rectangle {
+                            id: hcFill1
+                            visible: mr.pill
+                            anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
+                            width: 36.66; height: 20; radius: 10
+                            color: theme.brandFill
+                            Text { anchors.centerIn: parent; text: qsTr("New"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.onFill(hcFill1, theme.textOnBrand) }
+                        }
+                        HoverHandler { id: mrh; cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered) feedbackMenu.showFor(mr.submenu ? mr : null) }
+                        TapHandler { onTapped: { if (mr.submenu) { feedbackMenu.showFor(mr); return } moreMenu.visible = false; mr.picked() } }
+                        Accessible.role: Accessible.MenuItem
+                        Accessible.name: mr.label
+                        Accessible.onPressAction: { if (mr.submenu) feedbackMenu.showFor(mr); else { moreMenu.visible = false; mr.picked() } }
+                    }
+                    component MenuDivider: Item {
+                        width: moreCol.width; height: 8.67
+                        Rectangle { x: -4.67; y: 4; width: moreMenu.width; height: Math.max(0.67, 1 / Screen.devicePixelRatio); antialiasing: true; color: theme.pick("#E0E0E0", "#3D3D3D", "#000000") }
+                    }
+                    component ZoomButton: Rectangle {
+                        id: zb
+                        property string icon
+                        property string label
+                        signal picked()
+                        width: 24; height: 23.33; radius: 4
+                        color: zbh.hovered ? theme.rowHover : "transparent"
+                        FluentIcon { anchors.centerIn: parent; name: zb.icon; size: 20; color: theme.onFill(zb, theme.textStrong) }
+                        HoverHandler { id: zbh; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: zb.picked() }
+                        ToolTip.visible: zbh.hovered; ToolTip.delay: 500; ToolTip.text: zb.label
+                        Accessible.role: Accessible.MenuItem
+                        Accessible.name: zb.label
+                        Accessible.onPressAction: zb.picked()
+                    }
+                    Column {
+                        id: moreCol
+                        x: 4.67; y: 4.67; width: parent.width - 9.33
+                        spacing: 2
+                        // Teams Premium: one row (Teams' "promo" item), then Teams
+                        // Premium benefits for a Premium licence outside a trial.
                 // Teams' "Update and restart Teams" (more_options_menu_initiate_update,
                 // first while an update is waiting): a newer OST installed over
                 // this one, started by restarting.
                 MenuRow { id: updateRow; visible: moreMenu.updateStaged; icon: "arrow-sync-20"; label: qsTr("Update and restart OST"); onPicked: root.be.restartApp() }
                 MenuDivider { visible: updateRow.visible }
-                MenuRow { visible: backend.personalAccount; icon: "premium-24"; label: qsTr("Upgrade"); onPicked: root.openUpgrade() }
-                MenuDivider { visible: backend.personalAccount }
-                MenuRow { visible: root.premiumMenu === "unlock" && !backend.personalAccount; icon: "premium-20"; label: qsTr("Unlock Teams Premium"); onPicked: root.openPremium("offer") }
-                MenuRow { visible: root.premiumMenu === "get" && !backend.personalAccount; icon: "premium-20"; label: qsTr("Get Teams Premium"); onPicked: root.openPremium("get") }
-                MenuRow { visible: root.premiumMenu === "benefits" && !backend.personalAccount; icon: "premium-20"; label: qsTr("Teams Premium benefits"); onPicked: root.openPremium("home") }
-                MenuRow { visible: root.premiumBenefitsRow && !backend.personalAccount; icon: "premium-20"; label: qsTr("Teams Premium benefits"); onPicked: root.openPremium("home") }
-                MenuDivider { visible: (root.premiumMenu !== "" || root.premiumBenefitsRow) && !backend.personalAccount }
-                MenuRow { icon: "pin-20"; label: root.pinned ? qsTr("Unpin window") : qsTr("Pin window on top"); keys: "Ctrl+Shift+T"; checked: root.pinned; onPicked: root.togglePin() }
-                MenuRow { icon: "settings-20"; label: qsTr("Settings"); keys: "Ctrl+,"; onPicked: root.openSettings() }
-                MenuRow { visible: !backend.personalAccount; icon: "cast-20"; label: qsTr("Cast"); onPicked: root.openCast() }
-                MenuRow { visible: !backend.personalAccount; icon: "arrow-download-20"; label: qsTr("Downloads"); onPicked: root.openDownloads() }
-                MenuDivider {}
-                Item {
-                    width: moreCol.width; height: 27.33
-                    Text { x: 8; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Zoom"); font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.textStrong }
-                    Row {
-                        anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
-                        spacing: 8
-                        ZoomButton { icon: "subtract-20"; label: qsTr("Zoom out"); onPicked: root.zoomOut() }
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            textFormat: Text.PlainText
-                            text: "(" + root.zoomPercent + ")%"
-                            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.textStrong
-                            Accessible.role: Accessible.StaticText
-                            Accessible.name: qsTr("Zoom %1%").arg(root.zoomPercent)
+                        MenuRow { visible: backend.personalAccount; icon: "premium-24"; label: qsTr("Upgrade"); onPicked: root.openUpgrade() }
+                        MenuDivider { visible: backend.personalAccount }
+                        MenuRow { visible: root.premiumMenu === "unlock" && !backend.personalAccount; icon: "premium-20"; label: qsTr("Unlock Teams Premium"); onPicked: root.openPremium("offer") }
+                        MenuRow { visible: root.premiumMenu === "get" && !backend.personalAccount; icon: "premium-20"; label: qsTr("Get Teams Premium"); onPicked: root.openPremium("get") }
+                        MenuRow { visible: root.premiumMenu === "benefits" && !backend.personalAccount; icon: "premium-20"; label: qsTr("Teams Premium benefits"); onPicked: root.openPremium("home") }
+                        MenuRow { visible: root.premiumBenefitsRow && !backend.personalAccount; icon: "premium-20"; label: qsTr("Teams Premium benefits"); onPicked: root.openPremium("home") }
+                        MenuDivider { visible: (root.premiumMenu !== "" || root.premiumBenefitsRow) && !backend.personalAccount }
+                        MenuRow { icon: "pin-20"; label: root.pinned ? qsTr("Unpin window") : qsTr("Pin window on top"); keys: "Ctrl+Shift+T"; checked: root.pinned; onPicked: root.togglePin() }
+                        MenuRow { icon: "settings-20"; label: qsTr("Settings"); keys: "Ctrl+,"; onPicked: root.openSettings() }
+                        MenuRow { visible: !backend.personalAccount; icon: "cast-20"; label: qsTr("Cast"); onPicked: root.openCast() }
+                        MenuRow { visible: !backend.personalAccount; icon: "arrow-download-20"; label: qsTr("Downloads"); onPicked: root.openDownloads() }
+                        MenuDivider {}
+                        Item {
+                            width: moreCol.width; height: 27.33
+                            Text { x: 8; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Zoom"); font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.textStrong }
+                            Row {
+                                anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
+                                spacing: 8
+                                ZoomButton { icon: "subtract-20"; label: qsTr("Zoom out"); onPicked: root.zoomOut() }
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    textFormat: Text.PlainText
+                                    text: "(" + root.zoomPercent + ")%"
+                                    font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.textStrong
+                                    Accessible.role: Accessible.StaticText
+                                    Accessible.name: qsTr("Zoom %1%").arg(root.zoomPercent)
+                                }
+                                ZoomButton { icon: "add-20"; label: qsTr("Zoom in"); onPicked: root.zoomIn() }
+                                ZoomButton { icon: "page-fit-20"; label: qsTr("Reset zoom"); onPicked: root.zoomReset() }
+                            }
                         }
-                        ZoomButton { icon: "add-20"; label: qsTr("Zoom in"); onPicked: root.zoomIn() }
-                        ZoomButton { icon: "page-fit-20"; label: qsTr("Reset zoom"); onPicked: root.zoomReset() }
+                        MenuDivider {}
+                        MenuRow { icon: "question-circle-20"; label: qsTr("Help"); keys: "F1"; onPicked: root.openHelp() }
+                        MenuRow { id: feedbackRow; icon: "person-feedback-20"; label: qsTr("Feedback"); submenu: true }
+                        MenuRow { icon: "keyboard-20"; label: qsTr("Keyboard shortcuts"); keys: "Ctrl+."; onPicked: root.openShortcuts() }
+                        MenuRow { icon: "phone-20"; label: qsTr("Get the mobile app"); labelX: 32; pill: true; onPicked: root.openMobileApp() }
+                        MenuDivider { visible: backend.personalAccount }
+                        MenuRow { visible: backend.personalAccount; icon: "person-heart-20"; label: qsTr("Teams Insider"); pill: true; onPicked: root.openInsider() }
+                        MenuDivider { visible: backend.personalAccount }
+                        MenuRow { visible: backend.personalAccount; icon: "sparkle-20"; label: qsTr("What's new"); onPicked: root.openWhatsNew() }
                     }
                 }
-                MenuDivider {}
-                MenuRow { icon: "question-circle-20"; label: qsTr("Help"); keys: "F1"; onPicked: root.openHelp() }
-                MenuRow { id: feedbackRow; icon: "person-feedback-20"; label: qsTr("Feedback"); submenu: true }
-                MenuRow { icon: "keyboard-20"; label: qsTr("Keyboard shortcuts"); keys: "Ctrl+."; onPicked: root.openShortcuts() }
-                MenuRow { icon: "phone-20"; label: qsTr("Get the mobile app"); labelX: 32; pill: true; onPicked: root.openMobileApp() }
-                MenuDivider { visible: backend.personalAccount }
-                MenuRow { visible: backend.personalAccount; icon: "person-heart-20"; label: qsTr("Teams Insider"); pill: true; onPicked: root.openInsider() }
-                MenuDivider { visible: backend.personalAccount }
-                MenuRow { visible: backend.personalAccount; icon: "sparkle-20"; label: qsTr("What's new"); onPicked: root.openWhatsNew() }
             }
         }
     }
@@ -1384,13 +1441,14 @@ Rectangle {
     // closes Settings and more with it.
     TitleFlyout {
         id: feedbackMenu
-        parent: moreSurface
+        // (In Settings and more's inside, which fills it: moreInside.)
+        parent: moreInside
         focus: false
         closePolicy: Popup.CloseOnPressOutsideParent
         width: 245.4; height: feedbackCol.implicitHeight + 8
         function showFor(row) {
             if (!row) { visible = false; return }
-            x = -width + 4; y = row.mapToItem(moreSurface, 0, 0).y - 4
+            x = -width + 4; y = row.mapToItem(moreInside, 0, 0).y - 4
             visible = true
         }
         contentItem: Rectangle {
@@ -1427,11 +1485,23 @@ Rectangle {
             }
         }
     }
-    function feedbackMenuForTest() { moreMenu.visible = true; feedbackMenu.showFor(feedbackRow) }
+    // (Feedback ▸, once Settings and more has been opened.)
+    property var feedbackRowRef: null
+    function feedbackMenuForTest() { moreMenu.visible = true; feedbackMenu.showFor(feedbackRowRef) }
     // This device's other accounts (refreshed every half minute and when
     // the flyout opens).
     property var otherAccounts: []
-    function refreshAccounts() { otherAccounts = JSON.parse(backend.otherAccountsJson()) }
+    // (Read again only when the device's accounts changed, as the app
+    // bar's list does: parsing and handing out the same list every half
+    // minute was idle work that brought code back after the away trim;
+    // TASK-0492.)
+    property string accountsStamp: ""
+    function refreshAccounts() {
+        const st = backend.hubStamp()
+        if (st === accountsStamp) return
+        accountsStamp = st
+        otherAccounts = JSON.parse(backend.otherAccountsJson())
+    }
     Timer { interval: 30000; running: true; repeat: true; triggeredOnStart: true; onTriggered: root.refreshAccounts() }
     // Profile: a 40 px round button around the 28 px avatar. With more
     // accounts (Teams' MTMA, measured on winpc 2026-11-22) it is a 140 x 28
@@ -1450,8 +1520,22 @@ Rectangle {
         anchors.right: controls.left; anchors.rightMargin: root.windowButtons ? 8 : 0
         anchors.verticalCenter: parent.verticalCenter
         color: profileHover.hovered ? theme.titleHover : "transparent"
-        HoverHandler { id: profileHover }
-        TapHandler { onTapped: menu.visible = !menu.visible }
+        HoverHandler { id: profileHover; onHoveredChanged: if (hovered) root.prepareInside(menuInside) }
+        // (A touch has no hover: the press, before the tap.)
+        TapHandler { onPressedChanged: if (pressed) root.prepareInside(menuInside); onTapped: menu.visible = !menu.visible }
+        // Tab reaches it and Enter or Space opens the flyout, as Teams'
+        // (a button, tabIndex 0); the flyout is made when the keyboard (or
+        // a screen reader) comes onto it, as on hover.
+        activeFocusOnTab: true
+        onActiveFocusChanged: if (activeFocus) root.prepareInside(menuInside)
+        Keys.onPressed: e => { if (e.key === Qt.Key_Space || e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { menu.visible = !menu.visible; e.accepted = true } }
+        Accessible.role: Accessible.Button
+        Accessible.onPressAction: menu.visible = !menu.visible
+        Rectangle {
+            anchors.fill: parent; anchors.margins: -2; radius: parent.radius + 2
+            color: "transparent"; border.width: 2; border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF")
+            visible: profile.activeFocus
+        }
         Accessible.name: multi ? qsTr("Your profile, status %1 for %2 in %3").arg(root.selfLabel).arg(root.userMail).arg(root.orgName) : qsTr("Your profile")
         Text {
             visible: profile.multi
@@ -1601,49 +1685,67 @@ Rectangle {
     // button: a press on the button toggles it), and takes the keyboard.
     TitleFlyout {
         id: menu
+        onAboutToShow: menuInside.active = true
         property string page: "main"
-        width: 320; height: page === "main" ? menuCol.implicitHeight : (page === "duration" ? durationPage.implicitHeight : notePage.implicitHeight) + 8
+        width: 320; height: page === "main" ? mainHeight : (page === "duration" ? durationHeight : noteHeight) + 8
+        // Its pages' heights, once what it shows is made.
+        property real mainHeight: 0
+        property real durationHeight: 0
+        property real noteHeight: 0
         parent: profile
         x: root.width - 8 - width - profile.x
         y: root.height + 4 - profile.y
-        onVisibleChanged: if (!visible) { statusMenu.close(); pauseMenu.close(); editMenu.close(); workMenu.close(); page = "main" }
-        contentItem: Rectangle {
-            radius: 8
-            color: theme.menu
-            border.color: theme.dividerSoft
-            Column {
-                id: menuCol
-                visible: menu.page === "main"
-                width: parent.width
-                // The organization and Sign out (Teams' me control, read over
-                // CDP 2026-11-29): a grid 16 in, its columns 8fr 1fr 7fr, so
-                // the name gets 144 px of the 320 flyout, 14/20 bold (700),
-                // colorNeutralForeground1, cut with "…"; Sign out 12/16 at
-                // the right, 16 in.
-                Item {
-                    width: parent.width; height: 48
-                    Text {
-                        id: orgLine
-                        x: 16; anchors.verticalCenter: parent.verticalCenter
-                        width: (parent.width - 32) * 8 / 16; elide: Text.ElideRight
-                        text: root.personal ? qsTr("Personal") : (root.orgName || qsTr("Signed in"))
-                        font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.Bold; textFormat: Text.PlainText
-                        lineHeight: 20; lineHeightMode: Text.FixedHeight
-                        color: theme.text
-                    }
-                    Text {
-                        anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
-                        text: qsTr("Sign out")
-                        font.family: theme.font; font.pixelSize: theme.small
-                        color: theme.textStrong
-                        HoverHandler { cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: { menu.visible = false; root.signOut() } }
-                        Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("Sign out")
-                    }
-                }
-                Item {
-                    width: parent.width; height: 80
+        onVisibleChanged: if (!visible) {
+            if (root.pr.statusMenu) { root.pr.statusMenu.close(); root.pr.pauseMenu.close(); root.pr.editMenu.close(); root.pr.workMenu.close() }
+            page = "main"
+        }
+        // What it shows, made when it first opens (TASK-0492).
+        contentItem: Loader {
+            id: menuInside
+            active: false
+            sourceComponent: Component {
+                Rectangle {
+                    radius: 8
+                    color: theme.menu
+                    border.color: theme.dividerSoft
+                    Binding { target: menu; property: "mainHeight"; value: menuCol.implicitHeight }
+                    Binding { target: menu; property: "durationHeight"; value: durationPage.implicitHeight }
+                    Binding { target: menu; property: "noteHeight"; value: notePage.implicitHeight }
+                    Component.onCompleted: root.pr = { statusMenu: statusMenu, pauseMenu: pauseMenu, editMenu: editMenu, workMenu: workMenu, durationPage: durationPage,
+                                                       notePage: notePage, orgLine: orgLine, noteText: noteText, notePicker: notePicker, pinBox: pinBox }
+                    Column {
+                        id: menuCol
+                        visible: menu.page === "main"
+                        width: parent.width
+                        // The organization and Sign out (Teams' me control, read over
+                        // CDP 2026-11-29): a grid 16 in, its columns 8fr 1fr 7fr, so
+                        // the name gets 144 px of the 320 flyout, 14/20 bold (700),
+                        // colorNeutralForeground1, cut with "…"; Sign out 12/16 at
+                        // the right, 16 in.
+                        Item {
+                            width: parent.width; height: 48
+                            Text {
+                                id: orgLine
+                                x: 16; anchors.verticalCenter: parent.verticalCenter
+                                width: (parent.width - 32) * 8 / 16; elide: Text.ElideRight
+                                text: root.personal ? qsTr("Personal") : (root.orgName || qsTr("Signed in"))
+                                font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.Bold; textFormat: Text.PlainText
+                                lineHeight: 20; lineHeightMode: Text.FixedHeight
+                                color: theme.text
+                            }
+                            Text {
+                                anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
+                                text: qsTr("Sign out")
+                                font.family: theme.font; font.pixelSize: theme.small
+                                color: theme.textStrong
+                                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: { menu.visible = false; root.signOut() } }
+                                Accessible.role: Accessible.Button
+                                Accessible.name: qsTr("Sign out")
+                            }
+                        }
+                        Item {
+                            width: parent.width; height: 80
                     // Your picture changes your picture (Teams' "Change profile
                     // photo" item: on hover the picture dims under a camera and
                     // says "Change or add profile picture").
@@ -1665,390 +1767,400 @@ Rectangle {
                         Accessible.role: Accessible.MenuItem
                         Accessible.name: qsTr("Change profile photo")
                     }
-                    Column {
-                        x: 88; anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - 100
-                        Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.userName; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
-                        Text { visible: root.userMail.length > 0; width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.userMail; font.family: theme.font; font.pixelSize: theme.small; color: theme.textStrong }
-                        // View account ↗ (opens the Microsoft account page in the
-                        // browser, as Teams does); a personal account's is "My
-                        // Microsoft account" (account.microsoft.com).
-                        Row {
-                            spacing: 4
-                            readonly property string label: root.personal ? qsTr("My Microsoft account") : qsTr("View account")
-                            Text { textFormat: Text.PlainText; text: parent.label; font.family: theme.font; font.pixelSize: theme.small; color: theme.textStrong }
-                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "open-16"; size: 12; color: theme.textStrong }
-                            HoverHandler { cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: { menu.visible = false; backend.openExternal(root.personal ? "https://account.microsoft.com/" : "https://myaccount.microsoft.com/") } }
-                            Accessible.role: Accessible.Link
-                            Accessible.name: label
+                            Column {
+                                x: 88; anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width - 100
+                                Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.userName; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
+                                Text { visible: root.userMail.length > 0; width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.userMail; font.family: theme.font; font.pixelSize: theme.small; color: theme.textStrong }
+                                // View account ↗ (opens the Microsoft account page in the
+                                // browser, as Teams does); a personal account's is "My
+                                // Microsoft account" (account.microsoft.com).
+                                Row {
+                                    spacing: 4
+                                    readonly property string label: root.personal ? qsTr("My Microsoft account") : qsTr("View account")
+                                    Text { textFormat: Text.PlainText; text: parent.label; font.family: theme.font; font.pixelSize: theme.small; color: theme.textStrong }
+                                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "open-16"; size: 12; color: theme.textStrong }
+                                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                    TapHandler { onTapped: { menu.visible = false; backend.openExternal(root.personal ? "https://account.microsoft.com/" : "https://myaccount.microsoft.com/") } }
+                                    Accessible.role: Accessible.Link
+                                    Accessible.name: label
+                                }
+                            }
                         }
-                    }
-                }
-                component FlyoutRow: Rectangle {
-                    id: fr
-                    property string icon
-                    property string label
-                    property bool chevron: true
-                    property bool active: false
+                        component FlyoutRow: Rectangle {
+                            id: fr
+                            property string icon
+                            property string label
+                            property bool chevron: true
+                            property bool active: false
                     property string accessibleName: label
-                    property color iconColor: theme.textStrong
-                    default property alias lead: frLead.data
-                    signal clicked()
-                    width: menuCol.width - 8; x: 4; height: 36; radius: theme.radius
-                    color: frh.hovered || active ? theme.rowHover : "transparent"
-                    Item { id: frLead; x: 78; width: 20; height: 20; anchors.verticalCenter: parent.verticalCenter }
-                    FluentIcon { visible: !!fr.icon; x: 78; anchors.verticalCenter: parent.verticalCenter; name: fr.icon; size: 20; color: theme.onFill(fr, fr.iconColor) }
-                    Text { x: 108; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: fr.label; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(fr, theme.text) }
-                    FluentIcon { visible: fr.chevron; anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-12"; size: 12; color: theme.onFill(fr, theme.textStrong) }
-                    HoverHandler { id: frh; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: fr.clicked() }
-                    Accessible.role: Accessible.Button
+                            property color iconColor: theme.textStrong
+                            default property alias lead: frLead.data
+                            signal clicked()
+                            width: menuCol.width - 8; x: 4; height: 36; radius: theme.radius
+                            color: frh.hovered || active ? theme.rowHover : "transparent"
+                            Item { id: frLead; x: 78; width: 20; height: 20; anchors.verticalCenter: parent.verticalCenter }
+                            FluentIcon { visible: !!fr.icon; x: 78; anchors.verticalCenter: parent.verticalCenter; name: fr.icon; size: 20; color: theme.onFill(fr, fr.iconColor) }
+                            Text { x: 108; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: fr.label; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(fr, theme.text) }
+                            FluentIcon { visible: fr.chevron; anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-12"; size: 12; color: theme.onFill(fr, theme.textStrong) }
+                            HoverHandler { id: frh; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: fr.clicked() }
+                            Accessible.role: Accessible.Button
                     Accessible.name: fr.accessibleName
-                }
-                // Your status: the Fluent status menu beside it.
-                FlyoutRow {
-                    id: statusRow
+                        }
+                        // Your status: the Fluent status menu beside it.
+                        FlyoutRow {
+                            id: statusRow
                     label: root.selfLabel
                     // (Teams' aria-label: "{{availability}}, change status".)
                     accessibleName: qsTr("%1, change status").arg(root.selfLabel)
-                    active: statusMenu.opened
+                            active: statusMenu.opened
                     PresenceBadge { anchors.centerIn: parent; total: 16; presence: root.presence || "PresenceUnknown"; outOfOffice: !!root.presenceInfo.outOfOffice }
-                    onClicked: statusMenu.opened ? statusMenu.close() : statusMenu.open()
-                }
-                // Pause notifications ▸ 10 minutes, 30 minutes, 1 hour, Today,
-                // Custom | Notifications settings (a submenu to the flyout's
-                // left, its top at the row's).
-                FlyoutRow {
-                    id: pauseRow
-                    visible: !root.paused && !root.personal
-                    icon: pauseMenu.opened || pauseRowHover.hovered ? "alert-20-filled" : "alert-20"
-                    iconColor: pauseMenu.opened || pauseRowHover.hovered ? theme.brand : theme.textStrong
-                    label: qsTr("Pause notifications")
-                    active: pauseMenu.opened
-                    HoverHandler { id: pauseRowHover }
-                    onClicked: pauseMenu.opened ? pauseMenu.close() : pauseMenu.open()
-                    MenuPopup {
-                        id: pauseMenu
-                        // (Not FlyoutRow's icon slot, where its default
-                        // property would put it.)
-                        parent: pauseRow
-                        perItemIcons: true
-                        x: -4 - implicitWidth + 3; y: 0
-                        items: root.pauseItems
-                        onPicked: i => root.pickPause(i)
-                    }
-                }
-                // Paused: Teams' card (76 in, 234 x 54, #F5F5F5, radius 4,
-                // padding 8): "Notifications paused" (12/20 semibold) and
-                // "Until …" (10/10, #424242) 8 under it; on hover or focus Edit
-                // pause duration (the same choices, below, end-aligned) and
-                // Resume notifications (16 px icons in 20 px buttons, 184 and
-                // 206 in, 17 down).
-                Item {
-                    visible: root.paused && !root.personal
-                    width: parent.width; height: 58
-                    Rectangle {
-                        id: pausedCard
-                        x: 76; y: 2; width: 234; height: 54; radius: 4
-                        color: theme.pick("#F5F5F5", "#2E2E2E", "#000000")
-                        HoverHandler { id: pausedHover }
-                        readonly property bool actions: pausedHover.hovered || editPause.activeFocus || resumePause.activeFocus || editMenu.opened
-                        Text { x: 8; y: 8; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Notifications paused"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
-                        Text { x: 8; y: 36; height: 10; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: qsTr("Until %1").arg(root.statusUntil ? root.untilText(root.statusUntil) : ""); font.family: theme.font; font.pixelSize: 10; color: theme.textStrong }
-                        Rectangle {
-                            id: editPause
-                            x: 184; y: 17; width: 20; height: 20; radius: 4
-                            opacity: pausedCard.actions ? 1 : 0
-                            color: "transparent"
-                            activeFocusOnTab: true
-                            FluentIcon { anchors.centerIn: parent; name: editHoverP.hovered || editMenu.opened ? "edit-16-filled" : "edit-16"; size: 16; color: editHoverP.hovered || editMenu.opened ? theme.brand : theme.textStrong }
-                            HoverHandler { id: editHoverP; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: editMenu.opened ? editMenu.close() : editMenu.open() }
-                            ToolTip.visible: editHoverP.hovered && !editMenu.opened; ToolTip.delay: 500; ToolTip.text: qsTr("Edit pause duration")
-                            Accessible.role: Accessible.Button
-                            Accessible.name: qsTr("Edit pause duration, Notifications paused, until %1, Your presence was changed to Do not disturb.").arg(root.statusUntil ? root.untilText(root.statusUntil) : "")
+                            onClicked: statusMenu.opened ? statusMenu.close() : statusMenu.open()
+                        }
+                        // Pause notifications ▸ 10 minutes, 30 minutes, 1 hour, Today,
+                        // Custom | Notifications settings (a submenu to the flyout's
+                        // left, its top at the row's).
+                        FlyoutRow {
+                            id: pauseRow
+                            visible: !root.paused && !root.personal
+                            icon: pauseMenu.opened || pauseRowHover.hovered ? "alert-20-filled" : "alert-20"
+                            iconColor: pauseMenu.opened || pauseRowHover.hovered ? theme.brand : theme.textStrong
+                            label: qsTr("Pause notifications")
+                            active: pauseMenu.opened
+                            HoverHandler { id: pauseRowHover }
+                            onClicked: pauseMenu.opened ? pauseMenu.close() : pauseMenu.open()
                             MenuPopup {
-                                id: editMenu
+                                id: pauseMenu
+                                // (Not FlyoutRow's icon slot, where its default
+                                // property would put it.)
+                                parent: pauseRow
                                 perItemIcons: true
-                                x: 42 - implicitWidth; y: 20 + 4
+                                x: -4 - implicitWidth + 3; y: 0
                                 items: root.pauseItems
                                 onPicked: i => root.pickPause(i)
                             }
                         }
-                        Rectangle {
-                            id: resumePause
-                            x: 206; y: 17; width: 20; height: 20; radius: 4
-                            opacity: pausedCard.actions ? 1 : 0
-                            color: "transparent"
-                            activeFocusOnTab: true
-                            FluentIcon { anchors.centerIn: parent; name: resumeHover.hovered ? "dismiss-16-filled" : "dismiss-16"; size: 16; color: resumeHover.hovered ? theme.brand : theme.textStrong }
-                            HoverHandler { id: resumeHover; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: root.setStatusUntil("Reset", "Never") }
-                            ToolTip.visible: resumeHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Resume notifications")
-                            Accessible.role: Accessible.Button
-                            Accessible.name: qsTr("Resume notifications")
-                        }
-                    }
-                }
-                // Set work location (Teams' places control, measured on winpc
-                // 2026-11-10): the row says "Set work location" (location-add),
-                // "In the office" (building-checkmark, filled brand) or "Working
-                // remotely" (home, filled brand). Its menu (240 wide, centred
-                // under the row): "For today" (12/20 semibold #616161, 32
-                // tall), Office (building) and Remote (home), icons 12 in and
-                // labels 38; once set, a divider and Clear work location
-                // (delete, 6 / 32 in). Picking sets it until the end of today.
-                FlyoutRow {
-                    id: workRow
-                    visible: !root.personal
-                    readonly property string loc: root.workLocation
-                    // A check-in's (or a building you picked) names its
-                    // building: Teams' status string "In <building>", or
-                    // "Planned in <building>" from the work plan.
-                    readonly property var detail: { try { return JSON.parse(root.workLocationDetail || "{}") } catch (e) { return {} } }
-                    readonly property string building: loc ? (detail.building || "") : ""
-                    // A check-in (VerifiedLocation) shows the regular
-                    // building-checkmark in the row's text colour (Teams 26304 on
-                    // winpc, 2026-11-23: #424242).
-                    readonly property bool verified: loc === "Office" && detail.source === "VerifiedLocation"
-                    icon: verified ? "building-checkmark-20" : loc === "Office" ? "building-checkmark-20-filled" : loc === "Remote" ? "home-20-filled" : "location-add-20"
-                    iconColor: (loc === "Office" && !verified) || loc === "Remote" || workMenu.opened ? theme.brand : theme.textStrong
-                    label: building && (detail.source === "VerifiedLocation" || detail.source === "ForcedLocation") ? qsTr("In %1").arg(building)
-                        : building && detail.source === "ScheduledLocation" ? qsTr("Planned in %1").arg(building)
-                        : loc === "Office" ? qsTr("In the office") : loc === "Remote" ? qsTr("Working remotely") : qsTr("Set work location")
-                    active: workMenu.opened
-                    onClicked: workMenu.opened ? workMenu.close() : workMenu.open()
-                    Accessible.name: qsTr("Your current work location: %1").arg(label)
-                    Popup {
-                        id: workMenu
-                        parent: workRow
-                        x: (workRow.width - width) / 2; y: workRow.height
-                        width: 240; padding: 4
-                        background: FluentSurface { depth: 16; radius: 4; color: theme.menu }
-                        contentItem: Column {
-                            Text { width: parent.width; height: 32; leftPadding: 12; verticalAlignment: Text.AlignVCenter; text: qsTr("For today"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.textSecondary }
-                            Repeater {
-                                model: [{ key: "Office", label: qsTr("Office"), icon: "building-20" }, { key: "Remote", label: qsTr("Remote"), icon: "home-20" }]
-                                WorkItem { required property var modelData; iconX: 12; labelX: 38; icon: modelData.icon; label: modelData.label; onClicked: { menu.visible = false; root.setWorkLocation(modelData.key) } }
-                            }
-                            Item { visible: !!workRow.loc; width: parent.width; height: 8.6; Rectangle { x: -4; width: 240; height: 0.67; anchors.verticalCenter: parent.verticalCenter; color: theme.divider } }
-                            WorkItem { visible: !!workRow.loc; iconX: 6; labelX: 32; icon: "delete-20"; label: qsTr("Clear work location"); onClicked: { menu.visible = false; root.setWorkLocation("") } }
-                        }
-                        component WorkItem: Rectangle {
-                            id: wi
-                            property real iconX
-                            property real labelX
-                            property string icon
-                            property string label
-                            signal clicked()
-                            width: 230.7; height: 32; radius: 4
-                            color: wiHover.hovered ? theme.menuHover : "transparent"
-                            FluentIcon { x: wi.iconX; anchors.verticalCenter: parent.verticalCenter; name: wi.icon; size: 20; color: theme.onFill(wi, theme.textStrong) }
-                            Text { x: wi.labelX; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: wi.label; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(wi, theme.textStrong) }
-                            HoverHandler { id: wiHover; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: wi.clicked() }
-                            Accessible.role: Accessible.MenuItem
-                            Accessible.name: wi.label
-                        }
-                    }
-                }
-                FlyoutRow {
-                    visible: !root.statusNote
-                    icon: "status-20"; label: qsTr("Set status message")
-                    onClicked: { notePage.start(); menu.page = "note" }
-                }
-                // Your status message, as Teams shows it here (measured on
-                // winpc): a 233-wide #F5F5F5 box, 76 in, its text 14/20 with
-                // mentions in brand colour; on hover, edit and delete.
-                Item {
-                    visible: !!root.statusNote
-                    width: parent.width; height: noteBox.height + 8
-                    Rectangle {
-                        id: noteBox
-                        x: 76; y: 4; width: 233; height: Math.max(62, noteShown.implicitHeight + 24); radius: 4
-                        color: theme.pick("#F5F5F5", "#2E2E2E", "#000000")
-                        Text {
-                            id: noteShown
-                            x: 12; y: 12; width: parent.width - 24 - (noteHover.hovered ? 56 : 0)
-                            wrapMode: Text.Wrap
-                            textFormat: Text.RichText
-                            text: "<style>.mention, .mention-me { color: " + theme.brandForeground1 + "; }</style>" + (root.statusNoteHtml || theme.esc(root.statusNote))
-                            lineHeight: 20; lineHeightMode: Text.FixedHeight
-                            font.family: theme.font; font.pixelSize: 14; color: theme.text
-                        }
-                        HoverHandler { id: noteHover }
-                        TapHandler { onTapped: { notePage.start(); menu.page = "note" } }
-                        Row {
-                            visible: noteHover.hovered
-                            anchors.right: parent.right; anchors.rightMargin: 4; y: 4
+                        // Paused: Teams' card (76 in, 234 x 54, #F5F5F5, radius 4,
+                        // padding 8): "Notifications paused" (12/20 semibold) and
+                        // "Until …" (10/10, #424242) 8 under it; on hover or focus Edit
+                        // pause duration (the same choices, below, end-aligned) and
+                        // Resume notifications (16 px icons in 20 px buttons, 184 and
+                        // 206 in, 17 down).
+                        Item {
+                            visible: root.paused && !root.personal
+                            width: parent.width; height: 58
                             Rectangle {
-                                id: hcFill3
-                                width: 24; height: 24; radius: 4
-                                color: editHover.hovered ? theme.menuHover : "transparent"
-                                FluentIcon { anchors.centerIn: parent; name: "edit-20"; size: 16; color: theme.onFill(hcFill3, theme.textSecondary) }
-                                HoverHandler { id: editHover; cursorShape: Qt.PointingHandCursor }
+                                id: pausedCard
+                                x: 76; y: 2; width: 234; height: 54; radius: 4
+                                color: theme.pick("#F5F5F5", "#2E2E2E", "#000000")
+                                HoverHandler { id: pausedHover }
+                                readonly property bool actions: pausedHover.hovered || editPause.activeFocus || resumePause.activeFocus || editMenu.opened
+                                Text { x: 8; y: 8; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Notifications paused"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
+                                Text { x: 8; y: 36; height: 10; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: qsTr("Until %1").arg(root.statusUntil ? root.untilText(root.statusUntil) : ""); font.family: theme.font; font.pixelSize: 10; color: theme.textStrong }
+                                Rectangle {
+                                    id: editPause
+                                    x: 184; y: 17; width: 20; height: 20; radius: 4
+                                    opacity: pausedCard.actions ? 1 : 0
+                                    color: "transparent"
+                                    activeFocusOnTab: true
+                                    FluentIcon { anchors.centerIn: parent; name: editHoverP.hovered || editMenu.opened ? "edit-16-filled" : "edit-16"; size: 16; color: editHoverP.hovered || editMenu.opened ? theme.brand : theme.textStrong }
+                                    HoverHandler { id: editHoverP; cursorShape: Qt.PointingHandCursor }
+                                    TapHandler { onTapped: editMenu.opened ? editMenu.close() : editMenu.open() }
+                                    ToolTip.visible: editHoverP.hovered && !editMenu.opened; ToolTip.delay: 500; ToolTip.text: qsTr("Edit pause duration")
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: qsTr("Edit pause duration, Notifications paused, until %1, Your presence was changed to Do not disturb.").arg(root.statusUntil ? root.untilText(root.statusUntil) : "")
+                                    MenuPopup {
+                                        id: editMenu
+                                        perItemIcons: true
+                                        x: 42 - implicitWidth; y: 20 + 4
+                                        items: root.pauseItems
+                                        onPicked: i => root.pickPause(i)
+                                    }
+                                }
+                                Rectangle {
+                                    id: resumePause
+                                    x: 206; y: 17; width: 20; height: 20; radius: 4
+                                    opacity: pausedCard.actions ? 1 : 0
+                                    color: "transparent"
+                                    activeFocusOnTab: true
+                                    FluentIcon { anchors.centerIn: parent; name: resumeHover.hovered ? "dismiss-16-filled" : "dismiss-16"; size: 16; color: resumeHover.hovered ? theme.brand : theme.textStrong }
+                                    HoverHandler { id: resumeHover; cursorShape: Qt.PointingHandCursor }
+                                    TapHandler { onTapped: root.setStatusUntil("Reset", "Never") }
+                                    ToolTip.visible: resumeHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Resume notifications")
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: qsTr("Resume notifications")
+                                }
+                            }
+                        }
+                        // Set work location (Teams' places control, measured on winpc
+                        // 2026-11-10): the row says "Set work location" (location-add),
+                        // "In the office" (building-checkmark, filled brand) or "Working
+                        // remotely" (home, filled brand). Its menu (240 wide, centred
+                        // under the row): "For today" (12/20 semibold #616161, 32
+                        // tall), Office (building) and Remote (home), icons 12 in and
+                        // labels 38; once set, a divider and Clear work location
+                        // (delete, 6 / 32 in). Picking sets it until the end of today.
+                // (Not while you're out of office: Teams 26304's me control,
+                // `hideSetWorkLocation || presence.availability.outOfOffice
+                // .isOutOfOffice`, live on testpc2 2026-12-10.)
+                        FlyoutRow {
+                            id: workRow
+                    visible: !root.personal && !root.presenceInfo.outOfOffice
+                    // (Its menu lives in the overlay: it goes with the row.)
+                    onVisibleChanged: if (!visible) workMenu.close()
+                            readonly property string loc: root.workLocation
+                            // A check-in's (or a building you picked) names its
+                            // building: Teams' status string "In <building>", or
+                            // "Planned in <building>" from the work plan.
+                            readonly property var detail: { try { return JSON.parse(root.workLocationDetail || "{}") } catch (e) { return {} } }
+                            readonly property string building: loc ? (detail.building || "") : ""
+                            // A check-in (VerifiedLocation) shows the regular
+                            // building-checkmark in the row's text colour (Teams 26304 on
+                            // winpc, 2026-11-23: #424242).
+                            readonly property bool verified: loc === "Office" && detail.source === "VerifiedLocation"
+                    // Remote from your work plan (ScheduledLocation) is the
+                    // regular home in the row's text colour; picked by hand,
+                    // the filled one in brand (Teams 26304, testpc2
+                    // 2026-12-10, beside winpc 2026-11-10).
+                    readonly property bool planned: loc === "Remote" && detail.source === "ScheduledLocation"
+                    icon: verified ? "building-checkmark-20" : loc === "Office" ? "building-checkmark-20-filled" : planned ? "home-20" : loc === "Remote" ? "home-20-filled" : "location-add-20"
+                    iconColor: (loc === "Office" && !verified) || (loc === "Remote" && !planned) || workMenu.opened ? theme.brand : theme.textStrong
+                            label: building && (detail.source === "VerifiedLocation" || detail.source === "ForcedLocation") ? qsTr("In %1").arg(building)
+                                : building && detail.source === "ScheduledLocation" ? qsTr("Planned in %1").arg(building)
+                                : loc === "Office" ? qsTr("In the office") : loc === "Remote" ? qsTr("Working remotely") : qsTr("Set work location")
+                            active: workMenu.opened
+                            onClicked: workMenu.opened ? workMenu.close() : workMenu.open()
+                            Accessible.name: qsTr("Your current work location: %1").arg(label)
+                            Popup {
+                                id: workMenu
+                                parent: workRow
+                                x: (workRow.width - width) / 2; y: workRow.height
+                                width: 240; padding: 4
+                                background: FluentSurface { depth: 16; radius: 4; color: theme.menu }
+                                contentItem: Column {
+                                    Text { width: parent.width; height: 32; leftPadding: 12; verticalAlignment: Text.AlignVCenter; text: qsTr("For today"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.textSecondary }
+                                    Repeater {
+                                        model: [{ key: "Office", label: qsTr("Office"), icon: "building-20" }, { key: "Remote", label: qsTr("Remote"), icon: "home-20" }]
+                                        WorkItem { required property var modelData; iconX: 12; labelX: 38; icon: modelData.icon; label: modelData.label; onClicked: { menu.visible = false; root.setWorkLocation(modelData.key) } }
+                                    }
+                                    Item { visible: !!workRow.loc; width: parent.width; height: 8.6; Rectangle { x: -4; width: 240; height: 0.67; anchors.verticalCenter: parent.verticalCenter; color: theme.divider } }
+                                    WorkItem { visible: !!workRow.loc; iconX: 6; labelX: 32; icon: "delete-20"; label: qsTr("Clear work location"); onClicked: { menu.visible = false; root.setWorkLocation("") } }
+                                }
+                                component WorkItem: Rectangle {
+                                    id: wi
+                                    property real iconX
+                                    property real labelX
+                                    property string icon
+                                    property string label
+                                    signal clicked()
+                                    width: 230.7; height: 32; radius: 4
+                                    color: wiHover.hovered ? theme.menuHover : "transparent"
+                                    FluentIcon { x: wi.iconX; anchors.verticalCenter: parent.verticalCenter; name: wi.icon; size: 20; color: theme.onFill(wi, theme.textStrong) }
+                                    Text { x: wi.labelX; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: wi.label; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(wi, theme.textStrong) }
+                                    HoverHandler { id: wiHover; cursorShape: Qt.PointingHandCursor }
+                                    TapHandler { onTapped: wi.clicked() }
+                                    Accessible.role: Accessible.MenuItem
+                                    Accessible.name: wi.label
+                                }
+                            }
+                        }
+                        FlyoutRow {
+                            visible: !root.statusNote
+                            icon: "status-20"; label: qsTr("Set status message")
+                            onClicked: { notePage.start(); menu.page = "note" }
+                        }
+                        // Your status message, as Teams shows it here (measured on
+                        // winpc): a 233-wide #F5F5F5 box, 76 in, its text 14/20 with
+                        // mentions in brand colour; on hover, edit and delete.
+                        Item {
+                            visible: !!root.statusNote
+                            width: parent.width; height: noteBox.height + 8
+                            Rectangle {
+                                id: noteBox
+                                x: 76; y: 4; width: 233; height: Math.max(62, noteShown.implicitHeight + 24); radius: 4
+                                color: theme.pick("#F5F5F5", "#2E2E2E", "#000000")
+                                Text {
+                                    id: noteShown
+                                    x: 12; y: 12; width: parent.width - 24 - (noteHover.hovered ? 56 : 0)
+                                    wrapMode: Text.Wrap
+                                    textFormat: Text.RichText
+                                    text: "<style>.mention, .mention-me { color: " + theme.brandForeground1 + "; }</style>" + (root.statusNoteHtml || theme.esc(root.statusNote))
+                                    lineHeight: 20; lineHeightMode: Text.FixedHeight
+                                    font.family: theme.font; font.pixelSize: 14; color: theme.text
+                                }
+                                HoverHandler { id: noteHover }
                                 TapHandler { onTapped: { notePage.start(); menu.page = "note" } }
-                                Accessible.role: Accessible.Button; Accessible.name: qsTr("Set status message")
+                                Row {
+                                    visible: noteHover.hovered
+                                    anchors.right: parent.right; anchors.rightMargin: 4; y: 4
+                                    Rectangle {
+                                        id: hcFill3
+                                        width: 24; height: 24; radius: 4
+                                        color: editHover.hovered ? theme.menuHover : "transparent"
+                                        FluentIcon { anchors.centerIn: parent; name: "edit-20"; size: 16; color: theme.onFill(hcFill3, theme.textSecondary) }
+                                        HoverHandler { id: editHover; cursorShape: Qt.PointingHandCursor }
+                                        TapHandler { onTapped: { notePage.start(); menu.page = "note" } }
+                                        Accessible.role: Accessible.Button; Accessible.name: qsTr("Set status message")
+                                    }
+                                    Rectangle {
+                                        id: hcFill4
+                                        width: 24; height: 24; radius: 4
+                                        color: delHover.hovered ? theme.menuHover : "transparent"
+                                        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 16; color: theme.onFill(hcFill4, theme.textSecondary) }
+                                        HoverHandler { id: delHover; cursorShape: Qt.PointingHandCursor }
+                                        TapHandler { onTapped: root.setStatusNote("", false, "Never") }
+                                        Accessible.role: Accessible.Button; Accessible.name: qsTr("Delete status message")
+                                    }
+                                }
+                                Accessible.role: Accessible.Button
+                                Accessible.name: qsTr("Your current status message: %1").arg(root.statusNote)
                             }
+                        }
+                        // Teams' accounts and orgs (its MTMA flyout, measured on winpc
+                        // 2026-11-22 with OST Test 2 added): under the white menu a
+                        // #F5F5F5 band, 80.3 tall per account: the 48 px picture at 16
+                        // with its 12 px presence at 36, 36, the name 14/600 at 76, 8 and
+                        // the address 12/16 under it; "Switch to account {upn},  Status
+                        // {availability}". OST keeps each account in its own profile and
+                        // window (its own sign-in).
+                        readonly property var otherAccounts: menu.visible ? root.otherAccounts : []
+                        Connections { target: menu; function onVisibleChanged() { if (menu.visible) root.refreshAccounts() } }
+                        Item { visible: menuCol.otherAccounts.length === 0; width: parent.width; height: 10 }
+                        Repeater {
+                            model: menuCol.otherAccounts
                             Rectangle {
-                                id: hcFill4
-                                width: 24; height: 24; radius: 4
-                                color: delHover.hovered ? theme.menuHover : "transparent"
-                                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 16; color: theme.onFill(hcFill4, theme.textSecondary) }
-                                HoverHandler { id: delHover; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: root.setStatusNote("", false, "Never") }
-                                Accessible.role: Accessible.Button; Accessible.name: qsTr("Delete status message")
+                                id: acctRow
+                                required property var modelData
+                                width: menuCol.width; height: 80.3
+                                color: acctHover.hovered ? theme.pick("#EBEBEB", "#333333", "#1AEBFF") : theme.pick("#F5F5F5", "#292929", "#000000")
+                                Avatar { x: 16; y: 0.6; size: 48; name: acctRow.modelData.name || acctRow.modelData.upn; photoId: acctRow.modelData.objectId || "" }
+                                PresenceBadge { x: 52; y: 36.6; total: 12; presence: acctRow.modelData.availability || "Offline" }
+                                Column {
+                                    x: 76; y: 8.6
+                                    width: parent.width - 92
+                                    Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: acctRow.modelData.name || acctRow.modelData.upn; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(acctRow, theme.text) }
+                                    Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: acctRow.modelData.upn; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(acctRow, theme.text) }
+                                }
+                                HoverHandler { id: acctHover; cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: { menu.visible = false; backend.switchAccount(acctRow.modelData.profile) } }
+                                Accessible.role: Accessible.Button
+                                Accessible.name: qsTr("Switch to account %1,  Status %2").arg(acctRow.modelData.upn).arg(root.statusLabel(acctRow.modelData.availability || "Offline"))
                             }
                         }
-                        Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("Your current status message: %1").arg(root.statusNote)
-                    }
-                }
-                // Teams' accounts and orgs (its MTMA flyout, measured on winpc
-                // 2026-11-22 with OST Test 2 added): under the white menu a
-                // #F5F5F5 band, 80.3 tall per account: the 48 px picture at 16
-                // with its 12 px presence at 36, 36, the name 14/600 at 76, 8 and
-                // the address 12/16 under it; "Switch to account {upn},  Status
-                // {availability}". OST keeps each account in its own profile and
-                // window (its own sign-in).
-                readonly property var otherAccounts: menu.visible ? root.otherAccounts : []
-                Connections { target: menu; function onVisibleChanged() { if (menu.visible) root.refreshAccounts() } }
-                Item { visible: menuCol.otherAccounts.length === 0; width: parent.width; height: 10 }
-                Repeater {
-                    model: menuCol.otherAccounts
-                    Rectangle {
-                        id: acctRow
-                        required property var modelData
-                        width: menuCol.width; height: 80.3
-                        color: acctHover.hovered ? theme.pick("#EBEBEB", "#333333", "#1AEBFF") : theme.pick("#F5F5F5", "#292929", "#000000")
-                        Avatar { x: 16; y: 0.6; size: 48; name: acctRow.modelData.name || acctRow.modelData.upn; photoId: acctRow.modelData.objectId || "" }
-                        PresenceBadge { x: 52; y: 36.6; total: 12; presence: acctRow.modelData.availability || "Offline" }
-                        Column {
-                            x: 76; y: 8.6
-                            width: parent.width - 92
-                            Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: acctRow.modelData.name || acctRow.modelData.upn; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(acctRow, theme.text) }
-                            Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: acctRow.modelData.upn; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(acctRow, theme.text) }
+                        // Teams' footer (me-control-menu-add-account, measured on winpc
+                        // 2026-11-21): 65 tall under a 1.3 px #F5F5F5 rule on #F0F0F0,
+                        // a 32 px round slot at 26 with the 16 px person-add glyph
+                        // (#616161), "Add another account" 14/600 at 76.
+                        Rectangle {
+                            id: addAcct
+                            width: parent.width; height: 66.3
+                            color: addHover.hovered ? theme.pick("#E0E0E0", "#3D3D3D", "#1AEBFF") : theme.pick("#F0F0F0", "#1F1F1F", "#000000")
+                            bottomLeftRadius: 8; bottomRightRadius: 8
+                            Rectangle { width: parent.width; height: 1.3; color: theme.pick("#F5F5F5", "#2E2E2E", "#FFFFFF") }
+                            // Teams' 32 px round slot (#E6E6E6) with the glyph.
+                            Rectangle {
+                                x: 26; y: 1.3 + (65 - 32) / 2; width: 32; height: 32; radius: 16
+                                color: theme.pick("#E6E6E6", "#3D3D3D", "#000000")
+                                border.color: theme.highContrast ? "#FFFFFF" : "transparent"; border.width: 0.67
+                                FluentIcon { anchors.centerIn: parent; name: "person-add-20"; size: 16; color: theme.onFill(addAcct, theme.textSecondary) }
+                            }
+                            Text { x: 76; y: 1.3 + (65 - 20) / 2; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Add another account"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(addAcct, theme.text) }
+                            HoverHandler { id: addHover; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: { menu.visible = false; backend.addAccount() } }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: qsTr("Add another account")
                         }
-                        HoverHandler { id: acctHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: { menu.visible = false; backend.switchAccount(acctRow.modelData.profile) } }
+                    }
+                    // The status choices, as Teams' menu: the statuses, Duration, Reset status.
+                    MenuPopup {
+                        id: statusMenu
+                        x: 72; y: statusRow.y + statusRow.height + 2
+                        items: root.statuses.map(s => ({ label: s.label, icon: "presence-" + Presence.kind(s.key) + "-16",
+                                                           iconColor: root.presenceInk[Presence.kind(s.key)] }))
+                            .concat([{ separator: true }, { label: qsTr("Duration"), icon: "clock-20", chevron: true },
+                                     { separator: true }, { label: qsTr("Reset status"), icon: "arrow-reset-20" }])
+                        onPicked: i => {
+                            const n = root.statuses.length
+                            if (i < n) { menu.visible = false; root.setStatus(root.statuses[i].key) }
+                            else if (i === n + 1) { durationPage.start(); menu.page = "duration" }
+                            else if (i === n + 3) { menu.visible = false; root.setStatus("Reset") }
+                        }
+                    }
+                    // A Fluent dropdown of the flyout's pages (30 tall, as measured).
+                    // Teams' "Reset status after" / "Clear status message after" trigger
+                    // (clearStatusMenuTrigger on a Fluent secondary Button): 288 x 30,
+                    // NeutralBackground3, no border, 14 px regular text at 12, a 20 px
+                    // chevron 12 from the right; pressed NeutralBackground1Pressed; a 1 px
+                    // brand bottom border while focused. Its menu (288 wide, radio items)
+                    // opens on hover after Fluent's 500 ms delay, or on click.
+                    component Dropdown: Rectangle {
+                        id: dd
+                        property var options: []
+                        property int current: 0
+                        property var leadColor
+                        property string leadIcon
+                        width: parent ? parent.width : 288; height: 30; radius: 4
+                        color: ddTap.pressed ? theme.pressed : ddHover.hovered ? theme.menuHover : theme.inputFilled
+                        activeFocusOnTab: true
+                        Rectangle {
+                            anchors.bottom: parent.bottom; width: parent.width; height: 1; radius: 0
+                            color: theme.brand; visible: dd.activeFocus
+                        }
+                        FluentIcon { visible: !!dd.leadIcon; x: 12; anchors.verticalCenter: parent.verticalCenter; name: dd.leadIcon; size: 16; color: theme.onFill(dd, dd.leadColor || theme.text) }
+                        Text {
+                            x: dd.leadIcon ? 36 : 12; anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width - x - 12 - 20 - 4; elide: Text.ElideRight
+                            textFormat: Text.PlainText
+                            text: dd.options.length ? dd.options[dd.current].label : ""
+                            font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(dd, theme.text)
+                        }
+                        FluentIcon { anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: theme.onFill(dd, theme.text) }
+                        HoverHandler { id: ddHover; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { id: ddTap; onTapped: { dd.forceActiveFocus(); ddMenu.opened ? ddMenu.close() : ddMenu.open() } }
+                        Keys.onPressed: e => { if (e.key === Qt.Key_Space || e.key === Qt.Key_Return || e.key === Qt.Key_Down) { ddMenu.open(); ddMenu.focusRing = true; e.accepted = true } }
+                        // Fluent Menu openOnHover: open after the hover delay; close once
+                        // the pointer has left both the trigger and the menu.
+                        Timer { interval: 500; running: ddHover.hovered && !ddMenu.opened; onTriggered: ddMenu.open() }
+                        Timer { interval: 500; running: ddMenu.opened && !ddHover.hovered && !ddMenu.hovered; onTriggered: ddMenu.close() }
+                        MenuPopup {
+                            id: ddMenu
+                            y: dd.height + 2; width: dd.width
+                            items: dd.options.map((o, k) => ({ label: o.label, icon: o.icon, iconColor: o.color, checked: k === dd.current }))
+                            onPicked: k => dd.current = k
+                            onClosed: dd.forceActiveFocus()
+                        }
+                        Accessible.role: Accessible.ComboBox
+                        Accessible.name: dd.options.length ? dd.options[dd.current].label : ""
+                    }
+                    component PrimaryButton: Rectangle {
+                        id: pb
+                        property string label
+                        signal clicked()
+                        width: 100; height: 32; radius: 4
+                        color: !enabled ? theme.bgDisabled : pbh.hovered ? theme.brandHover : theme.brandFill
+                        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: pb.label; color: theme.onFill(pb, pb.enabled ? "white" : theme.disabled); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold }
+                        HoverHandler { id: pbh; cursorShape: pb.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                        TapHandler { enabled: pb.enabled; onTapped: pb.clicked() }
                         Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("Switch to account %1,  Status %2").arg(acctRow.modelData.upn).arg(root.statusLabel(acctRow.modelData.availability || "Offline"))
+                        Accessible.name: label
                     }
-                }
-                // Teams' footer (me-control-menu-add-account, measured on winpc
-                // 2026-11-21): 65 tall under a 1.3 px #F5F5F5 rule on #F0F0F0,
-                // a 32 px round slot at 26 with the 16 px person-add glyph
-                // (#616161), "Add another account" 14/600 at 76.
-                Rectangle {
-                    id: addAcct
-                    width: parent.width; height: 66.3
-                    color: addHover.hovered ? theme.pick("#E0E0E0", "#3D3D3D", "#1AEBFF") : theme.pick("#F0F0F0", "#1F1F1F", "#000000")
-                    bottomLeftRadius: 8; bottomRightRadius: 8
-                    Rectangle { width: parent.width; height: 1.3; color: theme.pick("#F5F5F5", "#2E2E2E", "#FFFFFF") }
-                    // Teams' 32 px round slot (#E6E6E6) with the glyph.
-                    Rectangle {
-                        x: 26; y: 1.3 + (65 - 32) / 2; width: 32; height: 32; radius: 16
-                        color: theme.pick("#E6E6E6", "#3D3D3D", "#000000")
-                        border.color: theme.highContrast ? "#FFFFFF" : "transparent"; border.width: 0.67
-                        FluentIcon { anchors.centerIn: parent; name: "person-add-20"; size: 16; color: theme.onFill(addAcct, theme.textSecondary) }
-                    }
-                    Text { x: 76; y: 1.3 + (65 - 20) / 2; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Add another account"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(addAcct, theme.text) }
-                    HoverHandler { id: addHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { menu.visible = false; backend.addAccount() } }
-                    Accessible.role: Accessible.Button
-                    Accessible.name: qsTr("Add another account")
-                }
-            }
-            // The status choices, as Teams' menu: the statuses, Duration, Reset status.
-            MenuPopup {
-                id: statusMenu
-                x: 72; y: statusRow.y + statusRow.height + 2
-                items: root.statuses.map(s => ({ label: s.label, icon: "presence-" + Presence.kind(s.key) + "-16",
-                                                   iconColor: root.presenceInk[Presence.kind(s.key)] }))
-                    .concat([{ separator: true }, { label: qsTr("Duration"), icon: "clock-20", chevron: true },
-                             { separator: true }, { label: qsTr("Reset status"), icon: "arrow-reset-20" }])
-                onPicked: i => {
-                    const n = root.statuses.length
-                    if (i < n) { menu.visible = false; root.setStatus(root.statuses[i].key) }
-                    else if (i === n + 1) { durationPage.start(); menu.page = "duration" }
-                    else if (i === n + 3) { menu.visible = false; root.setStatus("Reset") }
-                }
-            }
-            // A Fluent dropdown of the flyout's pages (30 tall, as measured).
-            // Teams' "Reset status after" / "Clear status message after" trigger
-            // (clearStatusMenuTrigger on a Fluent secondary Button): 288 x 30,
-            // NeutralBackground3, no border, 14 px regular text at 12, a 20 px
-            // chevron 12 from the right; pressed NeutralBackground1Pressed; a 1 px
-            // brand bottom border while focused. Its menu (288 wide, radio items)
-            // opens on hover after Fluent's 500 ms delay, or on click.
-            component Dropdown: Rectangle {
-                id: dd
-                property var options: []
-                property int current: 0
-                property var leadColor
-                property string leadIcon
-                width: parent ? parent.width : 288; height: 30; radius: 4
-                color: ddTap.pressed ? theme.pressed : ddHover.hovered ? theme.menuHover : theme.inputFilled
-                activeFocusOnTab: true
-                Rectangle {
-                    anchors.bottom: parent.bottom; width: parent.width; height: 1; radius: 0
-                    color: theme.brand; visible: dd.activeFocus
-                }
-                FluentIcon { visible: !!dd.leadIcon; x: 12; anchors.verticalCenter: parent.verticalCenter; name: dd.leadIcon; size: 16; color: theme.onFill(dd, dd.leadColor || theme.text) }
-                Text {
-                    x: dd.leadIcon ? 36 : 12; anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - x - 12 - 20 - 4; elide: Text.ElideRight
-                    textFormat: Text.PlainText
-                    text: dd.options.length ? dd.options[dd.current].label : ""
-                    font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(dd, theme.text)
-                }
-                FluentIcon { anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: theme.onFill(dd, theme.text) }
-                HoverHandler { id: ddHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { id: ddTap; onTapped: { dd.forceActiveFocus(); ddMenu.opened ? ddMenu.close() : ddMenu.open() } }
-                Keys.onPressed: e => { if (e.key === Qt.Key_Space || e.key === Qt.Key_Return || e.key === Qt.Key_Down) { ddMenu.open(); ddMenu.focusRing = true; e.accepted = true } }
-                // Fluent Menu openOnHover: open after the hover delay; close once
-                // the pointer has left both the trigger and the menu.
-                Timer { interval: 500; running: ddHover.hovered && !ddMenu.opened; onTriggered: ddMenu.open() }
-                Timer { interval: 500; running: ddMenu.opened && !ddHover.hovered && !ddMenu.hovered; onTriggered: ddMenu.close() }
-                MenuPopup {
-                    id: ddMenu
-                    y: dd.height + 2; width: dd.width
-                    items: dd.options.map((o, k) => ({ label: o.label, icon: o.icon, iconColor: o.color, checked: k === dd.current }))
-                    onPicked: k => dd.current = k
-                    onClosed: dd.forceActiveFocus()
-                }
-                Accessible.role: Accessible.ComboBox
-                Accessible.name: dd.options.length ? dd.options[dd.current].label : ""
-            }
-            component PrimaryButton: Rectangle {
-                id: pb
-                property string label
-                signal clicked()
-                width: 100; height: 32; radius: 4
-                color: !enabled ? theme.bgDisabled : pbh.hovered ? theme.brandHover : theme.brandFill
-                Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: pb.label; color: theme.onFill(pb, pb.enabled ? "white" : theme.disabled); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold }
-                HoverHandler { id: pbh; cursorShape: pb.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                TapHandler { enabled: pb.enabled; onTapped: pb.clicked() }
-                Accessible.role: Accessible.Button
-                Accessible.name: label
-            }
-            // Duration, laid out as Teams' page (measured in the client, 320 x 273):
-            // "Back"; Status and "Reset status after" (default Today) as Fluent
-            // filled-darker Dropdowns; Done.
+                    // Duration, laid out as Teams' page (measured in the client, 320 x 273):
+                    // "Back"; Status and "Reset status after" (default Today) as Fluent
+                    // filled-darker Dropdowns; Done.
             // Custom (Teams 26304, measured on testpc2 2026-12-09): the page
             // grows to 320 x 325 with "Expiration date" (a 170 x 32 filled
             // date picker, "Wed Dec 09 2026") and "Expiration time" (107 x 33,
             // the day's half hours) under the dropdown, Done 52 px lower.
-            Item {
-                id: durationPage
-                visible: menu.page === "duration"
+                    Item {
+                        id: durationPage
+                        visible: menu.page === "duration"
                 width: 320; implicitHeight: (custom ? 325 : 273) - 8
-                readonly property var durations: [
-                    { key: "HalfHour", label: qsTr("30 minutes") }, { key: "OneHour", label: qsTr("1 hour") },
+                        readonly property var durations: [
+                            { key: "HalfHour", label: qsTr("30 minutes") }, { key: "OneHour", label: qsTr("1 hour") },
                     { key: "TwoHours", label: qsTr("2 hours") }, { key: "Today", label: qsTr("Today") }, { key: "ThisWeek", label: qsTr("This week") },
                     { key: "Custom", label: qsTr("Custom") }
-                ]
+                        ]
                 readonly property bool custom: durations[durationPick.current].key === "Custom"
                 property date until: new Date()
                 function nextSlot(d) { const ms = 30 * 60000; return new Date(Math.ceil(d.getTime() / ms) * ms) }
@@ -2065,35 +2177,35 @@ Rectangle {
                     }
                     return out
                 }
-                function start() {
-                    const i = root.statuses.findIndex(s => s.key.toLowerCase() === (root.presence || "Available").toLowerCase())
-                    statusPick.current = Math.max(0, i)
-                    durationPick.current = 3
+                        function start() {
+                            const i = root.statuses.findIndex(s => s.key.toLowerCase() === (root.presence || "Available").toLowerCase())
+                            statusPick.current = Math.max(0, i)
+                            durationPick.current = 3
                     until = nextSlot(new Date())
-                    statusPick.forceActiveFocus()
-                }
-                Rectangle {
-                    id: hcFill5
-                    x: 16; y: 18; width: 57; height: 21; radius: 4
-                    color: durBack.hovered ? theme.menuHover : "transparent"
-                    FluentIcon { x: 1; y: 1; name: "chevron-left-20"; size: 20; color: theme.onFill(hcFill5, theme.textStrong) }
-                    Text { x: 27; y: 1; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Back"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill5, theme.textStrong) }
-                    HoverHandler { id: durBack; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: menu.page = "main" }
-                    Accessible.role: Accessible.Button
-                    Accessible.name: qsTr("Back")
-                }
-                Rectangle { x: 11; y: 43; width: 298; height: 1; color: theme.divider }   // Fluent MenuDivider (NeutralStroke2)
-                Text { x: 16; y: 61; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Status"); font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
-                FilledDropdown {
-                    id: statusPick
-                    x: 16; y: 85
-                    options: root.statuses.map(s => ({ label: s.label, icon: "presence-" + Presence.kind(s.key) + "-16", color: root.presenceInk[Presence.kind(s.key)] }))
-                    leadIcon: options.length ? options[current].icon : ""
-                    leadColor: options.length ? options[current].color : theme.text
-                }
-                Text { x: 16; y: 142; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Reset status after"); font.family: theme.font; font.pixelSize: theme.base; color: theme.textStrong }
-                FilledDropdown { id: durationPick; x: 16; y: 166; options: durationPage.durations }
+                            statusPick.forceActiveFocus()
+                        }
+                        Rectangle {
+                            id: hcFill5
+                            x: 16; y: 18; width: 57; height: 21; radius: 4
+                            color: durBack.hovered ? theme.menuHover : "transparent"
+                            FluentIcon { x: 1; y: 1; name: "chevron-left-20"; size: 20; color: theme.onFill(hcFill5, theme.textStrong) }
+                            Text { x: 27; y: 1; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Back"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill5, theme.textStrong) }
+                            HoverHandler { id: durBack; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: menu.page = "main" }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: qsTr("Back")
+                        }
+                        Rectangle { x: 11; y: 43; width: 298; height: 1; color: theme.divider }   // Fluent MenuDivider (NeutralStroke2)
+                        Text { x: 16; y: 61; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Status"); font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
+                        FilledDropdown {
+                            id: statusPick
+                            x: 16; y: 85
+                            options: root.statuses.map(s => ({ label: s.label, icon: "presence-" + Presence.kind(s.key) + "-16", color: root.presenceInk[Presence.kind(s.key)] }))
+                            leadIcon: options.length ? options[current].icon : ""
+                            leadColor: options.length ? options[current].color : theme.text
+                        }
+                        Text { x: 16; y: 142; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Reset status after"); font.family: theme.font; font.pixelSize: theme.base; color: theme.textStrong }
+                        FilledDropdown { id: durationPick; x: 16; y: 166; options: durationPage.durations }
                 DatePickerField {
                     visible: durationPage.custom
                     x: 16; y: 208; width: 170; height: 32
@@ -2115,308 +2227,310 @@ Rectangle {
                     current: durationPage.until.getHours() * 2 + Math.floor(durationPage.until.getMinutes() / 30)
                     onPicked: i => durationPage.until = durationPage.slots[i].time
                 }
-                PrimaryButton {
+                        PrimaryButton {
                     x: 208; y: durationPage.custom ? 278 : 226; width: 96
-                    label: qsTr("Done")
+                            label: qsTr("Done")
                     onClicked: {
                         menu.visible = false
                         const st = root.statuses[statusPick.current].key
                         if (durationPage.custom) root.setStatusAt(st, durationPage.until.toISOString())
                         else root.setStatusUntil(st, durationPage.durations[durationPick.current].key)
                     }
-                }
-            }
-            // Fluent's Dropdown, filled-darker (as Teams' Duration page uses it):
-            // 288 x 32, NeutralBackground3, a transparent 1 px border; hover
-            // NeutralStroke1Hover with an accessible-hover bottom; pressed or
-            // focused the pressed strokes and a 2 px brand underline that scales
-            // in (200 ms) and out (50 ms); text 12 in, chevron 20 (#616161) 11 from
-            // the right.
-            component FilledDropdown: Rectangle {
-                id: fd
-                property var options: []
-                property int current: 0
-                property var leadColor
-                property string leadIcon
-                readonly property bool engaged: fd.activeFocus || fdMenu.opened
-                width: 288; height: 32; radius: 4
-                color: theme.inputFilled; border.color: theme.transparentStroke
-                activeFocusOnTab: true
-                border.width: 0
-                // Borders drawn per side (the bottom one differs).
-                Rectangle { anchors.fill: parent; radius: 4; color: "transparent"; border.width: 1; visible: fd.engaged || fdTap.pressed || fdHover.hovered
-                    border.color: fd.engaged || fdTap.pressed ? theme.strokePressed : theme.strokeHover }
-                Rectangle { x: 2; width: parent.width - 4; height: 1; anchors.bottom: parent.bottom; visible: fd.engaged || fdTap.pressed || fdHover.hovered
-                    color: fd.engaged || fdTap.pressed ? theme.strokeAccessiblePressed : theme.strokeAccessibleHover }
-                // Fluent's ::after: a 4 px bar with rounded bottom corners, of
-                // which only the bottom 2 px show, scaled from the centre.
-                Item {
-                    y: parent.height - 2; width: parent.width; height: 2; clip: true
-                    transform: Scale { origin.x: fd.width / 2; xScale: fd.engaged ? 1 : 0
-                        Behavior on xScale { NumberAnimation { duration: fd.engaged ? 200 : 50; easing.type: fd.engaged ? Easing.OutCubic : Easing.InCubic } } }
-                    Rectangle { y: -2; width: parent.width; height: 4; radius: 4; color: theme.brand }
-                }
-                FluentIcon { visible: !!fd.leadIcon; x: 13; anchors.verticalCenter: parent.verticalCenter; name: fd.leadIcon; size: 16; color: fd.leadColor || theme.text }
-                Text {
-                    x: fd.leadIcon ? 41 : 13; anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - x - 11 - 20 - 4; elide: Text.ElideRight
-                    textFormat: Text.PlainText
-                    text: fd.options.length ? fd.options[fd.current].label : ""
-                    font.family: theme.font; font.pixelSize: theme.base; color: theme.text
-                }
-                FluentIcon { anchors.right: parent.right; anchors.rightMargin: 11; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: theme.textSecondary }
-                HoverHandler { id: fdHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { id: fdTap; onTapped: { fd.forceActiveFocus(); fdMenu.opened ? fdMenu.close() : fdMenu.open() } }
-                Keys.onPressed: e => { if (e.key === Qt.Key_Space || e.key === Qt.Key_Return || e.key === Qt.Key_Down || (e.key === Qt.Key_Down && e.modifiers & Qt.AltModifier)) { fdMenu.open(); fdMenu.focusRing = true; e.accepted = true } }
-                MenuPopup {
-                    id: fdMenu
-                    y: fd.height + 2; width: fd.width
-                    items: fd.options.map((o, k) => ({ label: o.label, icon: o.icon, iconColor: o.color, checked: k === fd.current }))
-                    onPicked: k => fd.current = k
-                    onClosed: fd.forceActiveFocus()
-                }
-                Accessible.role: Accessible.ComboBox
-                Accessible.name: fd.options.length ? fd.options[fd.current].label : ""
-            }
-            // Set status message, laid out as Teams' page (measured in the client,
-            // 320 x 522): back button and title with your UPN; a 288 x 240 filled
-            // editor (280 characters, counter inside); "Show when people message
-            // me" with its info tooltip; "Clear status message after" (default
-            // Never); Done / Saving....
-            Item {
-                id: notePage
-                visible: menu.page === "note"
-                width: 320; implicitHeight: 522 - 8
-                property bool saving: false
-                readonly property var clearAfter: [
-                    { key: "Never", label: qsTr("Never") }, { key: "Today", label: qsTr("Today") }, { key: "OneHour", label: qsTr("1 hour") },
-                    { key: "FourHours", label: qsTr("4 hours") }, { key: "ThisWeek", label: qsTr("This week") }
-                ]
-                // Teams focuses the editor when the page opens.
-                function start() { saving = false; notePicker.asked = ({}); noteText.text = ""; noteText.insert(0, theme.esc(root.statusNote)); pinBox.checked = root.statusNotePinned; clearPick.current = 0; noteText.mentionAt = -1; notePicker.close(); noteText.forceActiveFocus() }
-                // A picked person goes in as Teams' editor puts them: one token
-                // per word of their name (sent as one mention), and no space
-                // after it, only a word joiner (TASK-0449: ComposeBox's
-                // afterPick, not counted or sent).
-                function pickMention(p) {
-                    const at = noteText.mentionAt, end = noteText.cursorPosition
-                    if (at < 0) return
-                    noteText.mentionAt = -1; notePicker.close()
-                    const words = String(p.name || "").split(/\s+/).filter(w => w)
-                    const style = 'style="color:' + theme.brandForeground1 + '; text-decoration:none"'
-                    const html = words.map(w => '<a href="' + theme.esc('mention:' + p.mri) + '" ' + style + '>' + theme.esc(w) + '</a>').join("&nbsp;") + "&#x2060;"
-                    noteText.remove(at, end)
-                    noteText.insert(at, html)
-                    noteText.cursorPosition = at + words.join(" ").length + 1
-                    noteText.forceActiveFocus()
-                }
-                // Teams' mention suggestions (as the compose picker: 300 wide,
-                // "Suggestions", 47.3 px person rows), left of the editor.
-                Popup {
-                    id: notePicker
-                    property int current: 0
-                    /// The queries asked since the page opened (an answer to
-                    /// an earlier visit's query isn't shown).
-                    property var asked: ({})
-                    // The newest answer (Teams' top-N people for "@" alone,
-                    // else its statusNote search; TASK-0439), every person
-                    // it gives, in its order.
-                    readonly property var people: {
-                        let v = null
-                        try { v = JSON.parse(backend.notePeopleJson || "null") } catch (e) {}
-                        if (!v || !asked[v.query]) return []
-                        return (v.people || []).map(p => ({ mri: p.mri, name: p.name || "", mail: p.mail || "" }))
-                    }
-                    readonly property real full: 43.2 + Math.max(1, people.length) * 47.3 + 8
-                    // The caret line in the page.
-                    readonly property real caretTop: 71 + 8 + noteText.cursorRectangle.y
-                    // Teams: 128 left of the editor, its bottom on the caret
-                    // line. A list too tall for that goes below the caret
-                    // line, its right edge at the caret, as tall as the
-                    // window allows (winpc, 2026-12-01: 14 people for "@").
-                    readonly property bool below: caretTop + 6 - full < -40
-                    readonly property real room: {
-                        const w = notePage.Window.window
-                        return w ? w.height - notePage.mapToItem(null, 0, caretTop + noteText.cursorRectangle.height - 1).y - 3 : full
-                    }
-                    x: below ? 16 + 8 + noteText.cursorRectangle.x - width : 16 - 128
-                    y: below ? caretTop + noteText.cursorRectangle.height - 1 : caretTop + 6 - height
-                    width: 300; padding: 0
-                    height: below ? Math.max(43.2 + 47.3 + 8, Math.min(full, room)) : full
-                    closePolicy: Popup.CloseOnPressOutside
-                    focus: false
-                    // Shown while people match: Teams' list closes on an
-                    // empty answer (and the next key asks again).
-                    // (Only while the note page is up, for the query being
-                    // typed.)
-                    onPeopleChanged: {
-                        current = 0
-                        if (noteText.mentionAt >= 0 && people.length && menu.visible && notePage.visible) { if (!opened) open() }
-                        else if (opened) close()
-                    }
-                    // Dismissed with people in it (Escape, a press outside):
-                    // that query is done; a search answer still on its way
-                    // doesn't bring it back. The next key looks again.
-                    onClosed: if (people.length) noteText.mentionAt = -1
-                    background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
-                    Text { x: 20; y: 10.7; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Suggestions"); font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
-                    // (Scrolls when the window can't hold every row.)
-                    ListView {
-                        id: noteRows
-                        y: 43.2; width: parent.width; height: notePicker.height - 43.2 - 8
-                        clip: true
-                        boundsBehavior: Flickable.StopAtBounds
-                        model: notePicker.people
-                        currentIndex: notePicker.current
-                        onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
-                        ScrollBar.vertical: ScrollBar { policy: noteRows.contentHeight > noteRows.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
-                        delegate: Rectangle {
-                            id: np
-                            required property var modelData
-                            required property int index
-                            width: 298.7; height: 47.3; radius: 2.5
-                            color: index === notePicker.current ? theme.pick("#E6E6E6", "#3D3D3D", "#1AEBFF") : npHover.hovered ? theme.menuHover : "transparent"
-                            Avatar { x: 19.6; y: 7.6; size: 32; name: np.modelData.name; photoId: np.modelData.mri }
-                            Text { x: 59.7; y: 5.7; height: 20; verticalAlignment: Text.AlignVCenter; width: 220; elide: Text.ElideRight; textFormat: Text.PlainText; text: np.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(np, theme.text) }
-                            Text { x: 59.7; y: 25.7; height: 16; verticalAlignment: Text.AlignVCenter; width: 220; elide: Text.ElideRight; textFormat: Text.PlainText; text: np.modelData.mail; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(np, theme.text) }
-                            HoverHandler { id: npHover; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: notePage.pickMention(np.modelData) }
-                            Accessible.role: Accessible.ListItem; Accessible.name: np.modelData.name
                         }
                     }
-                }
-                Rectangle {
-                    id: hcFill6
-                    x: 16; y: 16; width: 21; height: 21; radius: 4
-                    color: backHover.hovered ? theme.menuHover : "transparent"
-                    FluentIcon { x: 1; y: 1; name: "chevron-left-20"; size: 20; color: theme.onFill(hcFill6, theme.textStrong) }
-                    HoverHandler { id: backHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: menu.page = "main" }
-                    Accessible.role: Accessible.Button
-                    Accessible.name: qsTr("Back")
-                }
-                Text { x: 53; y: 17; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Set status message"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.text }
-                Text { x: 53; y: 37; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.userMail; font.family: theme.font; font.pixelSize: theme.small; color: theme.textSecondary }
-                Rectangle {
-                    x: 16; y: 71; width: 288; height: 240; radius: 3
-                    color: theme.editorFilled; border.color: theme.transparentStroke
-                    clip: true
-                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; color: theme.brand; visible: noteText.activeFocus }
-                    TextEdit {
-                        id: noteText
-                        x: 8; y: 8; width: parent.width - 16; height: parent.height - 16 - 20
-                        wrapMode: TextEdit.Wrap
-                        // Rich text: @mentions are tokens, as in Teams' editor.
-                        textFormat: TextEdit.RichText
-                        font.family: theme.font; font.pixelSize: theme.base; color: theme.text
-                        // "@" and what follows it, before the cursor, by Teams'
-                        // rule for the compose box's query (the status note
-                        // is Teams' compose editor with the same mentions
-                        // extension: an "@" at a word start within the last
-                        // 4 words, followed while the list is open). It has
-                        // no add-people mode, so no length limit
-                        // (isAddPeopleModeAtMentionsEnabled false; TASK-0437).
-                        property int mentionAt: -1
-                        property string mentionQuery: ""
-                        // Teams' count leaves the word joiners after picks
-                        // out ("s OST Test 2" is 12, winpc 2026-12-02).
-                        readonly property int count: length - (getText(0, length).match(/\u2060/g) || []).length
-                        onTextChanged: {
-                            if (count > 280) { const p = cursorPosition; remove(length - (count - 280), length); cursorPosition = Math.min(p, length) }
-                            const found = MentionQuery.find(getText(0, cursorPosition), notePicker.opened ? mentionAt : -1)
-                            if (found) {
-                                mentionAt = found.at; mentionQuery = found.query
-                                // Every key asks, from the "@" alone (Teams'
-                                // status-note provider: "@" its top-N people,
-                                // else its search with the query as typed,
-                                // the first no-break space a space; TASK-0439).
-                                const q = ("@" + found.query).replace(" ", " ")
-                                const a = Object.assign({}, notePicker.asked); a[q] = true; notePicker.asked = a
-                                backend.noteMentionPeople(q)
-                                if (notePicker.people.length && !notePicker.opened) notePicker.open()
-                            } else { mentionAt = -1; if (notePicker.opened) notePicker.close() }
+                    // Fluent's Dropdown, filled-darker (as Teams' Duration page uses it):
+                    // 288 x 32, NeutralBackground3, a transparent 1 px border; hover
+                    // NeutralStroke1Hover with an accessible-hover bottom; pressed or
+                    // focused the pressed strokes and a 2 px brand underline that scales
+                    // in (200 ms) and out (50 ms); text 12 in, chevron 20 (#616161) 11 from
+                    // the right.
+                    component FilledDropdown: Rectangle {
+                        id: fd
+                        property var options: []
+                        property int current: 0
+                        property var leadColor
+                        property string leadIcon
+                        readonly property bool engaged: fd.activeFocus || fdMenu.opened
+                        width: 288; height: 32; radius: 4
+                        color: theme.inputFilled; border.color: theme.transparentStroke
+                        activeFocusOnTab: true
+                        border.width: 0
+                        // Borders drawn per side (the bottom one differs).
+                        Rectangle { anchors.fill: parent; radius: 4; color: "transparent"; border.width: 1; visible: fd.engaged || fdTap.pressed || fdHover.hovered
+                            border.color: fd.engaged || fdTap.pressed ? theme.strokePressed : theme.strokeHover }
+                        Rectangle { x: 2; width: parent.width - 4; height: 1; anchors.bottom: parent.bottom; visible: fd.engaged || fdTap.pressed || fdHover.hovered
+                            color: fd.engaged || fdTap.pressed ? theme.strokeAccessiblePressed : theme.strokeAccessibleHover }
+                        // Fluent's ::after: a 4 px bar with rounded bottom corners, of
+                        // which only the bottom 2 px show, scaled from the centre.
+                        Item {
+                            y: parent.height - 2; width: parent.width; height: 2; clip: true
+                            transform: Scale { origin.x: fd.width / 2; xScale: fd.engaged ? 1 : 0
+                                Behavior on xScale { NumberAnimation { duration: fd.engaged ? 200 : 50; easing.type: fd.engaged ? Easing.OutCubic : Easing.InCubic } } }
+                            Rectangle { y: -2; width: parent.width; height: 4; radius: 4; color: theme.brand }
                         }
-                        // Backspace right after a picked person takes their
-                        // last whole word, as the compose box does (Teams'
-                        // editor: TASK-0446, TASK-0449).
-                        function mentionHrefAt(i) {
-                            if (i < 0 || i >= length) return ""
-                            const m = getFormattedText(i, i + 1).match(/<a href="(mention[^"]*)"/)
-                            return m ? m[1] : ""
+                        FluentIcon { visible: !!fd.leadIcon; x: 13; anchors.verticalCenter: parent.verticalCenter; name: fd.leadIcon; size: 16; color: fd.leadColor || theme.text }
+                        Text {
+                            x: fd.leadIcon ? 41 : 13; anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width - x - 11 - 20 - 4; elide: Text.ElideRight
+                            textFormat: Text.PlainText
+                            text: fd.options.length ? fd.options[fd.current].label : ""
+                            font.family: theme.font; font.pixelSize: theme.base; color: theme.text
                         }
-                        Keys.onPressed: e => {
-                            if (e.key === Qt.Key_Backspace && !(e.modifiers & (Qt.ControlModifier | Qt.AltModifier)) && selectionStart === selectionEnd) {
-                                let k = cursorPosition
-                                while (k > 0 && getText(k - 1, k) === "\u2060") k--
-                                const cut = MentionQuery.mentionBackspace(i => getText(i, i + 1), mentionHrefAt, k, cursorPosition, length, false)
-                                if (cut) { remove(cut.from, cut.to); e.accepted = true; return }
+                        FluentIcon { anchors.right: parent.right; anchors.rightMargin: 11; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: theme.textSecondary }
+                        HoverHandler { id: fdHover; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { id: fdTap; onTapped: { fd.forceActiveFocus(); fdMenu.opened ? fdMenu.close() : fdMenu.open() } }
+                        Keys.onPressed: e => { if (e.key === Qt.Key_Space || e.key === Qt.Key_Return || e.key === Qt.Key_Down || (e.key === Qt.Key_Down && e.modifiers & Qt.AltModifier)) { fdMenu.open(); fdMenu.focusRing = true; e.accepted = true } }
+                        MenuPopup {
+                            id: fdMenu
+                            y: fd.height + 2; width: fd.width
+                            items: fd.options.map((o, k) => ({ label: o.label, icon: o.icon, iconColor: o.color, checked: k === fd.current }))
+                            onPicked: k => fd.current = k
+                            onClosed: fd.forceActiveFocus()
+                        }
+                        Accessible.role: Accessible.ComboBox
+                        Accessible.name: fd.options.length ? fd.options[fd.current].label : ""
+                    }
+                    // Set status message, laid out as Teams' page (measured in the client,
+                    // 320 x 522): back button and title with your UPN; a 288 x 240 filled
+                    // editor (280 characters, counter inside); "Show when people message
+                    // me" with its info tooltip; "Clear status message after" (default
+                    // Never); Done / Saving....
+                    Item {
+                        id: notePage
+                        visible: menu.page === "note"
+                        width: 320; implicitHeight: 522 - 8
+                        property bool saving: false
+                        readonly property var clearAfter: [
+                            { key: "Never", label: qsTr("Never") }, { key: "Today", label: qsTr("Today") }, { key: "OneHour", label: qsTr("1 hour") },
+                            { key: "FourHours", label: qsTr("4 hours") }, { key: "ThisWeek", label: qsTr("This week") }
+                        ]
+                        // Teams focuses the editor when the page opens.
+                        function start() { saving = false; notePicker.asked = ({}); noteText.text = ""; noteText.insert(0, theme.esc(root.statusNote)); pinBox.checked = root.statusNotePinned; clearPick.current = 0; noteText.mentionAt = -1; notePicker.close(); noteText.forceActiveFocus() }
+                        // A picked person goes in as Teams' editor puts them: one token
+                        // per word of their name (sent as one mention), and no space
+                        // after it, only a word joiner (TASK-0449: ComposeBox's
+                        // afterPick, not counted or sent).
+                        function pickMention(p) {
+                            const at = noteText.mentionAt, end = noteText.cursorPosition
+                            if (at < 0) return
+                            noteText.mentionAt = -1; notePicker.close()
+                            const words = String(p.name || "").split(/\s+/).filter(w => w)
+                            const style = 'style="color:' + theme.brandForeground1 + '; text-decoration:none"'
+                            const html = words.map(w => '<a href="' + theme.esc('mention:' + p.mri) + '" ' + style + '>' + theme.esc(w) + '</a>').join("&nbsp;") + "&#x2060;"
+                            noteText.remove(at, end)
+                            noteText.insert(at, html)
+                            noteText.cursorPosition = at + words.join(" ").length + 1
+                            noteText.forceActiveFocus()
+                        }
+                        // Teams' mention suggestions (as the compose picker: 300 wide,
+                        // "Suggestions", 47.3 px person rows), left of the editor.
+                        Popup {
+                            id: notePicker
+                            property int current: 0
+                            /// The queries asked since the page opened (an answer to
+                            /// an earlier visit's query isn't shown).
+                            property var asked: ({})
+                            // The newest answer (Teams' top-N people for "@" alone,
+                            // else its statusNote search; TASK-0439), every person
+                            // it gives, in its order.
+                            readonly property var people: {
+                                let v = null
+                                try { v = JSON.parse(backend.notePeopleJson || "null") } catch (e) {}
+                                if (!v || !asked[v.query]) return []
+                                return (v.people || []).map(p => ({ mri: p.mri, name: p.name || "", mail: p.mail || "" }))
                             }
-                            if (!notePicker.opened) return
-                            if (e.key === Qt.Key_Down) { notePicker.current = Math.min(notePicker.current + 1, notePicker.people.length - 1); e.accepted = true }
-                            else if (e.key === Qt.Key_Up) { notePicker.current = Math.max(notePicker.current - 1, 0); e.accepted = true }
-                            else if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Tab) && notePicker.people.length) { notePage.pickMention(notePicker.people[notePicker.current]); e.accepted = true }
-                            else if (e.key === Qt.Key_Escape) { notePicker.close(); e.accepted = true }
+                            readonly property real full: 43.2 + Math.max(1, people.length) * 47.3 + 8
+                            // The caret line in the page.
+                            readonly property real caretTop: 71 + 8 + noteText.cursorRectangle.y
+                            // Teams: 128 left of the editor, its bottom on the caret
+                            // line. A list too tall for that goes below the caret
+                            // line, its right edge at the caret, as tall as the
+                            // window allows (winpc, 2026-12-01: 14 people for "@").
+                            readonly property bool below: caretTop + 6 - full < -40
+                            readonly property real room: {
+                                const w = notePage.Window.window
+                                return w ? w.height - notePage.mapToItem(null, 0, caretTop + noteText.cursorRectangle.height - 1).y - 3 : full
+                            }
+                            x: below ? 16 + 8 + noteText.cursorRectangle.x - width : 16 - 128
+                            y: below ? caretTop + noteText.cursorRectangle.height - 1 : caretTop + 6 - height
+                            width: 300; padding: 0
+                            height: below ? Math.max(43.2 + 47.3 + 8, Math.min(full, room)) : full
+                            closePolicy: Popup.CloseOnPressOutside
+                            focus: false
+                            // Shown while people match: Teams' list closes on an
+                            // empty answer (and the next key asks again).
+                            // (Only while the note page is up, for the query being
+                            // typed.)
+                            onPeopleChanged: {
+                                current = 0
+                                if (noteText.mentionAt >= 0 && people.length && menu.visible && notePage.visible) { if (!opened) open() }
+                                else if (opened) close()
+                            }
+                            // Dismissed with people in it (Escape, a press outside):
+                            // that query is done; a search answer still on its way
+                            // doesn't bring it back. The next key looks again.
+                            onClosed: if (people.length) noteText.mentionAt = -1
+                            background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+                            Text { x: 20; y: 10.7; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Suggestions"); font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
+                            // (Scrolls when the window can't hold every row.)
+                            ListView {
+                                id: noteRows
+                                y: 43.2; width: parent.width; height: notePicker.height - 43.2 - 8
+                                clip: true
+                                boundsBehavior: Flickable.StopAtBounds
+                                model: notePicker.people
+                                currentIndex: notePicker.current
+                                onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
+                                ScrollBar.vertical: ScrollBar { policy: noteRows.contentHeight > noteRows.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+                                delegate: Rectangle {
+                                    id: np
+                                    required property var modelData
+                                    required property int index
+                                    width: 298.7; height: 47.3; radius: 2.5
+                                    color: index === notePicker.current ? theme.pick("#E6E6E6", "#3D3D3D", "#1AEBFF") : npHover.hovered ? theme.menuHover : "transparent"
+                                    Avatar { x: 19.6; y: 7.6; size: 32; name: np.modelData.name; photoId: np.modelData.mri }
+                                    Text { x: 59.7; y: 5.7; height: 20; verticalAlignment: Text.AlignVCenter; width: 220; elide: Text.ElideRight; textFormat: Text.PlainText; text: np.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(np, theme.text) }
+                                    Text { x: 59.7; y: 25.7; height: 16; verticalAlignment: Text.AlignVCenter; width: 220; elide: Text.ElideRight; textFormat: Text.PlainText; text: np.modelData.mail; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(np, theme.text) }
+                                    HoverHandler { id: npHover; cursorShape: Qt.PointingHandCursor }
+                                    TapHandler { onTapped: notePage.pickMention(np.modelData) }
+                                    Accessible.role: Accessible.ListItem; Accessible.name: np.modelData.name
+                                }
+                            }
                         }
-                        Text { visible: noteText.length === 0; text: qsTr("Type @ to mention someone in your status"); font: parent.font; color: theme.textSecondary }
-                        Accessible.name: qsTr("Type @ to mention someone in your status")
+                        Rectangle {
+                            id: hcFill6
+                            x: 16; y: 16; width: 21; height: 21; radius: 4
+                            color: backHover.hovered ? theme.menuHover : "transparent"
+                            FluentIcon { x: 1; y: 1; name: "chevron-left-20"; size: 20; color: theme.onFill(hcFill6, theme.textStrong) }
+                            HoverHandler { id: backHover; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: menu.page = "main" }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: qsTr("Back")
+                        }
+                        Text { x: 53; y: 17; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Set status message"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.text }
+                        Text { x: 53; y: 37; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.userMail; font.family: theme.font; font.pixelSize: theme.small; color: theme.textSecondary }
+                        Rectangle {
+                            x: 16; y: 71; width: 288; height: 240; radius: 3
+                            color: theme.editorFilled; border.color: theme.transparentStroke
+                            clip: true
+                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; color: theme.brand; visible: noteText.activeFocus }
+                            TextEdit {
+                                id: noteText
+                                x: 8; y: 8; width: parent.width - 16; height: parent.height - 16 - 20
+                                wrapMode: TextEdit.Wrap
+                                // Rich text: @mentions are tokens, as in Teams' editor.
+                                textFormat: TextEdit.RichText
+                                font.family: theme.font; font.pixelSize: theme.base; color: theme.text
+                                // "@" and what follows it, before the cursor, by Teams'
+                                // rule for the compose box's query (the status note
+                                // is Teams' compose editor with the same mentions
+                                // extension: an "@" at a word start within the last
+                                // 4 words, followed while the list is open). It has
+                                // no add-people mode, so no length limit
+                                // (isAddPeopleModeAtMentionsEnabled false; TASK-0437).
+                                property int mentionAt: -1
+                                property string mentionQuery: ""
+                                // Teams' count leaves the word joiners after picks
+                                // out ("s OST Test 2" is 12, winpc 2026-12-02).
+                                readonly property int count: length - (getText(0, length).match(/\u2060/g) || []).length
+                                onTextChanged: {
+                                    if (count > 280) { const p = cursorPosition; remove(length - (count - 280), length); cursorPosition = Math.min(p, length) }
+                                    const found = MentionQuery.find(getText(0, cursorPosition), notePicker.opened ? mentionAt : -1)
+                                    if (found) {
+                                        mentionAt = found.at; mentionQuery = found.query
+                                        // Every key asks, from the "@" alone (Teams'
+                                        // status-note provider: "@" its top-N people,
+                                        // else its search with the query as typed,
+                                        // the first no-break space a space; TASK-0439).
+                                        const q = ("@" + found.query).replace(" ", " ")
+                                        const a = Object.assign({}, notePicker.asked); a[q] = true; notePicker.asked = a
+                                        backend.noteMentionPeople(q)
+                                        if (notePicker.people.length && !notePicker.opened) notePicker.open()
+                                    } else { mentionAt = -1; if (notePicker.opened) notePicker.close() }
+                                }
+                                // Backspace right after a picked person takes their
+                                // last whole word, as the compose box does (Teams'
+                                // editor: TASK-0446, TASK-0449).
+                                function mentionHrefAt(i) {
+                                    if (i < 0 || i >= length) return ""
+                                    const m = getFormattedText(i, i + 1).match(/<a href="(mention[^"]*)"/)
+                                    return m ? m[1] : ""
+                                }
+                                Keys.onPressed: e => {
+                                    if (e.key === Qt.Key_Backspace && !(e.modifiers & (Qt.ControlModifier | Qt.AltModifier)) && selectionStart === selectionEnd) {
+                                        let k = cursorPosition
+                                        while (k > 0 && getText(k - 1, k) === "\u2060") k--
+                                        const cut = MentionQuery.mentionBackspace(i => getText(i, i + 1), mentionHrefAt, k, cursorPosition, length, false)
+                                        if (cut) { remove(cut.from, cut.to); e.accepted = true; return }
+                                    }
+                                    if (!notePicker.opened) return
+                                    if (e.key === Qt.Key_Down) { notePicker.current = Math.min(notePicker.current + 1, notePicker.people.length - 1); e.accepted = true }
+                                    else if (e.key === Qt.Key_Up) { notePicker.current = Math.max(notePicker.current - 1, 0); e.accepted = true }
+                                    else if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Tab) && notePicker.people.length) { notePage.pickMention(notePicker.people[notePicker.current]); e.accepted = true }
+                                    else if (e.key === Qt.Key_Escape) { notePicker.close(); e.accepted = true }
+                                }
+                                Text { visible: noteText.length === 0; text: qsTr("Type @ to mention someone in your status"); font: parent.font; color: theme.textSecondary }
+                                Accessible.name: qsTr("Type @ to mention someone in your status")
+                            }
+                            Text {
+                                anchors.right: parent.right; anchors.rightMargin: 8; y: 211; height: 20
+                                verticalAlignment: Text.AlignVCenter
+                                textFormat: Text.PlainText
+                                text: noteText.count + " / 280"
+                                font.family: theme.font; font.pixelSize: theme.base; color: theme.textSecondary
+                            }
+                        }
+                        Item {
+                            x: 16; y: 341; width: 238; height: 39
+                            // Teams free has no "Show when people message me".
+                            visible: !backend.personalAccount
+                            Rectangle {
+                                id: pinBox
+                                property bool checked: false
+                                x: 2; y: 10; width: 16; height: 16; radius: 2
+                                color: checked ? theme.checkedFill : "transparent"; border.color: checked ? theme.checkedFill : theme.textSecondary; border.width: 1
+                                FluentIcon { anchors.centerIn: parent; visible: pinBox.checked; name: "checkmark-12-filled"; size: 12; color: theme.onFill(pinBox, "white") }
+                                Accessible.role: Accessible.CheckBox
+                                Accessible.checked: checked
+                                Accessible.name: qsTr("Show when people message me")
+                            }
+                            Text { x: 30; y: 8; text: qsTr("Show when people message me"); font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: pinBox.checked = !pinBox.checked }
+                        }
+                        Rectangle {
+                            x: 254; y: 349; width: 24; height: 24; radius: 4
+                            visible: !backend.personalAccount
+                            color: "transparent"
+                            FluentIcon { x: 2; y: 2; name: "info-20"; size: 20; color: theme.textStrong }
+                            HoverHandler { id: infoHover }
+                            ToolTip {
+                                visible: infoHover.hovered; width: 240
+                                background: FluentSurface { depth: 16; radius: 4 }
+                                contentItem: Text { text: qsTr("Your status message will show above the compose message box when someone sends you a message or @mentions you."); wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                            }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: qsTr("Your status message will show above the compose message box when someone sends you a message or @mentions you.")
+                        }
+                        Text { x: 16; y: 390; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Clear status message after"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.textStrong }
+                        Dropdown { id: clearPick; x: 16; y: 424; width: 288; options: notePage.clearAfter }
+                        // Teams' "Schedule out of office" link (16, 478) opens
+                        // Settings ▸ General ▸ Out of office.
+                        Text {
+                            x: 18; y: 480; height: 20; verticalAlignment: Text.AlignVCenter
+                            text: qsTr("Schedule out of office"); font.family: theme.font; font.pixelSize: theme.base; color: theme.brand
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: { menu.visible = false; root.openOutOfOffice() } }
+                            Accessible.role: Accessible.Link
+                            Accessible.name: qsTr("Schedule out of office")
+                        }
+                        PrimaryButton {
+                            x: 191; y: 474
+                            label: notePage.saving ? qsTr("Saving...") : qsTr("Done")
+                            enabled: !notePage.saving && (noteText.getText(0, noteText.length).trim().length > 0 || root.statusNote.length > 0)
+                            onClicked: { notePage.saving = true; root.setStatusNote(noteText.getText(0, noteText.length).trim().length ? noteText.text : "", pinBox.checked && !backend.personalAccount, notePage.clearAfter[clearPick.current].key) }
+                        }
                     }
-                    Text {
-                        anchors.right: parent.right; anchors.rightMargin: 8; y: 211; height: 20
-                        verticalAlignment: Text.AlignVCenter
-                        textFormat: Text.PlainText
-                        text: noteText.count + " / 280"
-                        font.family: theme.font; font.pixelSize: theme.base; color: theme.textSecondary
-                    }
-                }
-                Item {
-                    x: 16; y: 341; width: 238; height: 39
-                    // Teams free has no "Show when people message me".
-                    visible: !backend.personalAccount
-                    Rectangle {
-                        id: pinBox
-                        property bool checked: false
-                        x: 2; y: 10; width: 16; height: 16; radius: 2
-                        color: checked ? theme.checkedFill : "transparent"; border.color: checked ? theme.checkedFill : theme.textSecondary; border.width: 1
-                        FluentIcon { anchors.centerIn: parent; visible: pinBox.checked; name: "checkmark-12-filled"; size: 12; color: theme.onFill(pinBox, "white") }
-                        Accessible.role: Accessible.CheckBox
-                        Accessible.checked: checked
-                        Accessible.name: qsTr("Show when people message me")
-                    }
-                    Text { x: 30; y: 8; text: qsTr("Show when people message me"); font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
-                    HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: pinBox.checked = !pinBox.checked }
-                }
-                Rectangle {
-                    x: 254; y: 349; width: 24; height: 24; radius: 4
-                    visible: !backend.personalAccount
-                    color: "transparent"
-                    FluentIcon { x: 2; y: 2; name: "info-20"; size: 20; color: theme.textStrong }
-                    HoverHandler { id: infoHover }
-                    ToolTip {
-                        visible: infoHover.hovered; width: 240
-                        background: FluentSurface { depth: 16; radius: 4 }
-                        contentItem: Text { text: qsTr("Your status message will show above the compose message box when someone sends you a message or @mentions you."); wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
-                    }
-                    Accessible.role: Accessible.Button
-                    Accessible.name: qsTr("Your status message will show above the compose message box when someone sends you a message or @mentions you.")
-                }
-                Text { x: 16; y: 390; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Clear status message after"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.textStrong }
-                Dropdown { id: clearPick; x: 16; y: 424; width: 288; options: notePage.clearAfter }
-                // Teams' "Schedule out of office" link (16, 478) opens
-                // Settings ▸ General ▸ Out of office.
-                Text {
-                    x: 18; y: 480; height: 20; verticalAlignment: Text.AlignVCenter
-                    text: qsTr("Schedule out of office"); font.family: theme.font; font.pixelSize: theme.base; color: theme.brand
-                    HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { menu.visible = false; root.openOutOfOffice() } }
-                    Accessible.role: Accessible.Link
-                    Accessible.name: qsTr("Schedule out of office")
-                }
-                PrimaryButton {
-                    x: 191; y: 474
-                    label: notePage.saving ? qsTr("Saving...") : qsTr("Done")
-                    enabled: !notePage.saving && (noteText.getText(0, noteText.length).trim().length > 0 || root.statusNote.length > 0)
-                    onClicked: { notePage.saving = true; root.setStatusNote(noteText.getText(0, noteText.length).trim().length ? noteText.text : "", pinBox.checked && !backend.personalAccount, notePage.clearAfter[clearPick.current].key) }
                 }
             }
         }
@@ -2428,7 +2542,7 @@ Rectangle {
     signal openOutOfOffice()
     // A status message save finished: close on success, as Teams does.
     function statusNoteSaved(ok, message, pinned, html) {
-        notePage.saving = false
+        if (root.pr.notePage) root.pr.notePage.saving = false
         if (ok) { root.statusNote = message; root.statusNoteHtml = html || ""; root.statusNotePinned = pinned; menu.visible = false }
     }
 }

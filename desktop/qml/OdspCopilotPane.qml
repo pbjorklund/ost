@@ -1,7 +1,5 @@
 import QtQuick
 import QtQuick.Controls.Basic
-import QtWebEngine
-import "ka_tools_url.mjs" as KaTools
 
 // OneDrive's Copilot pane (Home ▸ For you ▸ Summarize / Recap this
 // meeting), as Teams' OneDrive app opens it (measured on winpc 2026-11-26,
@@ -179,8 +177,8 @@ FluentSurface {
             + "  try { f.contentWindow.postMessage({ type: 'identify-parent', channelId }, location.origin); } catch (e) {} }, 250); });"
             + " f.src = " + JSON.stringify(chatUrl()) + "; document.body.appendChild(f); toHost({ event: 'framed' }); })()"
     }
-    function send(data) { if (web) web.runJavaScript("window.__ostOdsp && window.__ostOdsp.send(" + JSON.stringify(data) + ")", WebEngineScript.ApplicationWorld) }
-    function reply(id, data) { if (web) web.runJavaScript("window.__ostOdsp && window.__ostOdsp.reply(" + JSON.stringify(id) + ", " + JSON.stringify(data) + ")", WebEngineScript.ApplicationWorld) }
+    function send(data) { if (web) web.runInApp("window.__ostOdsp && window.__ostOdsp.send(" + JSON.stringify(data) + ")") }
+    function reply(id, data) { if (web) web.runInApp("window.__ostOdsp && window.__ostOdsp.reply(" + JSON.stringify(id) + ", " + JSON.stringify(data) + ")") }
     // As Teams' OneDrive: the view, the instruction and the header first;
     // the file, the input's words, the prompts and the prompt itself once
     // the chat says it is ready.
@@ -217,6 +215,7 @@ FluentSurface {
         console.info("ODSPCHAT prompt sent")
     }
     Timer { id: readyWait; interval: 15000; onTriggered: pane.sendPrompt() }
+    function restartReadyWait() { readyWait.restart() }
 
     Connections {
         target: backend
@@ -250,8 +249,8 @@ FluentSurface {
             let v = {}
             try { v = JSON.parse(json) } catch (e) { v = {} }
             if (cid === "spsignin") {
-                if (v.token) web.runJavaScript(pane.signInScript(v.token), WebEngineScript.ApplicationWorld)
-                else { console.warn("ODSPCHAT OneDrive sign-in: no token"); web.runJavaScript(pane.hostScript(), WebEngineScript.ApplicationWorld) }
+                if (v.token) web.runInApp(pane.signInScript(v.token))
+                else { console.warn("ODSPCHAT OneDrive sign-in: no token"); web.runInApp(pane.hostScript()) }
                 return
             }
             pane.reply(cid, v.token ? { result: "success", authToken: v.token }
@@ -267,90 +266,10 @@ FluentSurface {
         active: false
         anchors.fill: parent
         anchors.margins: 1
-        sourceComponent: Component {
-            WebEngineView {
-                id: web
-                backgroundColor: "transparent"
-                Component.onCompleted: profile = webAppsProfile.shared()
-                onLoadingChanged: r => {
-                    if (r.status === WebEngineView.LoadSucceededStatus && pane.state_ === "loading" && !pane.framed) {
-                        pane.framed = true
-                        // Signed in to your OneDrive's host first, as Teams' frames
-                        // are (its SPOIDCRL cookie), so chat.aspx comes with your
-                        // page context; then the page.
-                        appHostBackend.appHostRequest("", "", "", "", "odspToken", pane.tag + ":spsignin", JSON.stringify({ type: "SharePoint", resource: "https://" + pane.mySite }))
-                    } else if (r.status === WebEngineView.LoadFailedStatus && pane.state_ === "loading") pane.state_ = "failed"
-                }
-                onJavaScriptConsoleMessage: (level, message, line, sourceId) => {
-                    if (message.indexOf(pane.nonce) !== 0) return
-                    let m = {}
-                    try { m = JSON.parse(message.slice(pane.nonce.length)) } catch (e) { return }
-                    if (m.event === "signedIn") {
-                        console.info("ODSPCHAT OneDrive sign-in " + (m.ok ? "ok" : "failed"))
-                        web.runJavaScript(pane.hostScript(), WebEngineScript.ApplicationWorld)
-                    } else if (m.event === "kaContext") {
-                        // The agent is hosted when the page context turns it on
-                        // and names Microsoft's CDN for its tools (ka_tools_url.mjs).
-                        const urls = (Array.isArray(m.urls) ? m.urls : []).filter(u => typeof u === "string" && KaTools.isKaToolsUrl(u))
-                        pane.ka = pane.kaBase && m.on && urls.length > 0
-                            ? { state: Object.assign({}, pane.kaBase.state, { kaToolsUrls: urls, kaToolsDevMode: !!m.dev }), tools: pane.kaBase.tools } : null
-                        console.info("ODSPCHAT knowledge agent " + (pane.ka ? "on" : "off") + " (page " + !!m.on + ", tools " + urls.length + ")")
-                    } else if (m.event === "ready") {
-                        console.info("ODSPCHAT messenger up")
-                        pane.state_ = "ready"
-                        // First the page's options, as Teams' OneDrive sends them
-                        // (chatConfig.isKnowledgeAgent when it hosts the agent).
-                        const url = pane.chatUrl()
-                        const opts = JSON.parse(decodeURIComponent(url.slice(url.indexOf("chatodsp=") + 9)))
-                        const options = Object.assign({}, pane.configure, opts)
-                        if (pane.ka) options.chatConfig = Object.assign({}, options.chatConfig || {}, { isKnowledgeAgent: true })
-                        pane.send({ command: "configure", options: options })
-                        readyWait.restart()
-                    } else if (m.event === "paneReady") {
-                        pane.sendPrompt()
-                    } else if (m.event === "command") {
-                        if (pane.commandsSeen.indexOf(m.command) < 0) { pane.commandsSeen = pane.commandsSeen.concat([m.command]); console.info("ODSPCHAT command " + m.command + (m.kind ? " " + m.kind : "")) }
-                        if (m.command === "fetchAuthToken")
-                            appHostBackend.appHostRequest("", "", "", "", "odspToken", pane.tag + ":" + m.id, JSON.stringify({ type: m.kind, resource: m.resource }))
-                        else if (m.command === "preProcessQuery" || m.command === "hydrateAadRefreshToken") return
-                        else if (/close|dismiss/i.test(m.command)) { pane.reply(m.id, { result: "success" }); pane.close() }
-                        else pane.reply(m.id, { result: "error", isExpected: true, error: { code: "unsupportedCommand", message: m.command } })
-                    } else if (m.event === "notification") {
-                        if (pane.commandsSeen.indexOf("~" + m.name) < 0) { pane.commandsSeen = pane.commandsSeen.concat(["~" + m.name]); console.info("ODSPCHAT notification " + m.name) }
-                        // The chat is up: the file and the prompt (Teams waits
-                        // for this too).
-                        if (m.name === "chat-loaded") { pane.sendStart(); pane.sendPrompt() }
-                        // The knowledge agent, as Teams' OneDrive hosts it: its
-                        // state once the pane opened, its tools when asked, and
-                        // Copilot's execute_plan calls.
-                        else if (m.name === "open-successful") pane.kaSendState()
-                        else if (m.name === "request-tool-registration") pane.kaRegister(m.data || {})
-                        else if (m.name === "request-tool-invocation") pane.kaInvoke(m.data || {})
-                        else if (/close|dismiss/i.test(m.name)) pane.close()
-                    }
-                }
-                // Only the host page loads in the view (on your OneDrive's own
-                // host, review H-08.c); the chat's links open in the browser, as
-                // Teams opens them. Its frames (the chat page on your OneDrive,
-                // sign-in, the knowledge agent's tools on Microsoft's CDN) load
-                // https pages, blank or srcdoc documents and blob: addresses
-                // only (Q25, TASK-0572): no javascript:, data:, file: or other
-                // schemes.
-                onNavigationRequested: req => {
-                    const u = req.url.toString()
-                    if (!req.isMainFrame) {
-                        if (!/^(https:\/\/|blob:https:\/\/|about:(blank|srcdoc)([?#]|$))/i.test(u)) {
-                            console.warn("ODSPCHAT frame navigation refused (" + u.split(":")[0].slice(0, 16) + ")")
-                            req.reject()
-                        }
-                        return
-                    }
-                    if (/^(about:|data:)/.test(u) || (pane.mySite && u.toLowerCase() === pane.hostPageUrl().toLowerCase())) return
-                    req.reject()
-                }
-                onNewWindowRequested: req => backend.openExternal(String(req.requestedUrl))
-            }
-        }
+        // (OdspCopilotWeb.qml, by its address: Qt WebEngine is loaded once
+        // a web page is first shown; TASK-0492.)
+        // (Unset when it goes: a Loader's initial properties serve one load.)
+        onActiveChanged: if (active && !item) setSource("OdspCopilotWeb.qml", { pane: pane, webProfile: webAppsProfile, appHost: appHostBackend, backend: backend }); else if (!active) source = ""
     }
     BusyIndicator { anchors.centerIn: parent; running: pane.open && (pane.state_ === "" || pane.state_ === "loading"); visible: running }
     Text {

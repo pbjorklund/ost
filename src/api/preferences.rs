@@ -577,7 +577,11 @@ pub async fn calling_policy(
 ) -> serde_json::Value {
     let p = super::custom_emoji::effective_policies(
         client,
-        &["teamsCallingPolicy", "teamsCallParkPolicy"],
+        &[
+            "teamsCallingPolicy",
+            "teamsCallParkPolicy",
+            "teamsMeetingPolicy",
+        ],
     )
     .await
     .unwrap_or_default();
@@ -648,6 +652,12 @@ pub fn calling_policy_of(
         .and_then(|x| x.as_bool())
         .unwrap_or(false);
     let private_calling = b("allowPrivateCalling", false);
+    let ip_mode = |k: &str| {
+        policies
+            .pointer("/teamsMeetingPolicy/value")
+            .and_then(|m| m.get(k))
+            .and_then(|x| x.as_str())
+    };
     let pstn = private_calling && sfb_cloud && ev && (online || !hybrid_off || byot);
     // Each forwarding target needs PSTN calling too (recalculateIs…Allowed).
     let voicemail = allow_voicemail != "AlwaysDisabled" && pstn;
@@ -666,6 +676,12 @@ pub fn calling_policy_of(
         "allowCallForwardingToUser": b("allowCallForwardingToUser", false),
         "allowCallForwardingToPhone": b("allowCallForwardingToPhone", false),
         "allowVoicemail": allow_voicemail,
+        // Teams' callingSupportService: IP audio off (`ipAudioMode`
+        // Disabled) blocks audio and video over IP in meetings
+        // (blockAVOverIPInMeetings: no Camera or Mic); IP video needs IP
+        // audio and `ipVideoMode` not Disabled.
+        "avOverIpBlocked": ip_mode("ipAudioMode") == Some("Disabled"),
+        "ipVideoBlocked": ip_mode("ipAudioMode") == Some("Disabled") || ip_mode("ipVideoMode") == Some("Disabled"),
     })
 }
 
@@ -855,6 +871,34 @@ mod tests {
         assert_eq!(
             (p["pstn"].as_bool(), p["forwarding"].as_bool()),
             (Some(false), Some(false))
+        );
+        // No meeting policy: audio and video over IP allowed.
+        assert_eq!(
+            (
+                p["avOverIpBlocked"].as_bool(),
+                p["ipVideoBlocked"].as_bool()
+            ),
+            (Some(false), Some(false))
+        );
+        // Teams' blockAVOverIPInMeetings: IP audio off blocks both; IP
+        // video off only video.
+        let audio_off = serde_json::json!({ "teamsMeetingPolicy": { "value": { "ipAudioMode": "Disabled", "ipVideoMode": "EnabledOutgoingIncoming" } } });
+        let p = calling_policy_of(&audio_off, &admin, &voice);
+        assert_eq!(
+            (
+                p["avOverIpBlocked"].as_bool(),
+                p["ipVideoBlocked"].as_bool()
+            ),
+            (Some(true), Some(true))
+        );
+        let video_off = serde_json::json!({ "teamsMeetingPolicy": { "value": { "ipAudioMode": "EnabledOutgoingIncoming", "ipVideoMode": "Disabled" } } });
+        let p = calling_policy_of(&video_off, &admin, &voice);
+        assert_eq!(
+            (
+                p["avOverIpBlocked"].as_bool(),
+                p["ipVideoBlocked"].as_bool()
+            ),
+            (Some(false), Some(true))
         );
         // Calling turned off by policy turns PSTN calling off too.
         let off = serde_json::json!({ "teamsCallingPolicy": { "value": { "allowPrivateCalling": false } } });

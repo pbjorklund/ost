@@ -34,7 +34,7 @@ use crate::identity::AccountIdentity;
 
 /// One request the server received.
 #[derive(Debug, Clone)]
-pub(crate) struct Request {
+pub struct Request {
     pub method: String,
     /// `https://{host}{path}?{query}`, as the client asked for it.
     pub url: String,
@@ -89,7 +89,7 @@ impl Request {
 
 /// The server's answer to one request.
 #[derive(Debug, Clone)]
-pub(crate) struct Reply {
+pub struct Reply {
     pub status: u16,
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
@@ -260,7 +260,7 @@ impl Authority {
 /// so a test can override an earlier one. A request no route matches gets
 /// 404 with a body naming it. Dropping the server puts the thread's
 /// clients and configuration back.
-pub(crate) struct MockServer {
+pub struct MockServer {
     state: Arc<State>,
     /// The listeners' addresses (HTTPS, and WebSockets once asked for),
     /// to wake their accept loops when the server is dropped.
@@ -486,7 +486,7 @@ const WS_URL_HEADER: &str = "x-ost-test-url";
 /// this thread's test WebSocket server when there is one: the address
 /// becomes `ws://` to the local server, the headers (`Host` among them)
 /// stay, and the address asked for travels in a header for [`WsPeer::url`].
-pub(crate) fn ws_route(
+pub fn ws_route(
     mut req: tokio_tungstenite::tungstenite::handshake::client::Request,
 ) -> tokio_tungstenite::tungstenite::handshake::client::Request {
     let Some(addr) = WS_ROUTE.with(|r| r.get()) else {
@@ -507,13 +507,13 @@ pub(crate) fn ws_route(
 
 /// The addresses this thread's WebSockets asked for while routed to a
 /// test server ([`MockServer::websocket`], [`MockServer::websocket_at`]).
-pub(crate) fn websockets_opened() -> Vec<String> {
+pub fn websockets_opened() -> Vec<String> {
     WS_OPENED.with(|o| o.borrow().clone())
 }
 
 /// One WebSocket connection the test server accepted, for a handler to
 /// read and answer synchronously (it runs on a thread of its own).
-pub(crate) struct WsPeer {
+pub struct WsPeer {
     /// The address the client asked for (`wss://host/path?query`).
     pub url: String,
     /// Header names in lower case.
@@ -576,15 +576,15 @@ impl WsPeer {
 }
 
 /// A test object ID for the signed-in user.
-pub(crate) const ME_OID: &str = "11111111-2222-3333-4444-555555555555";
+pub const ME_OID: &str = "11111111-2222-3333-4444-555555555555";
 /// A test tenant.
-pub(crate) const TENANT: &str = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+pub const TENANT: &str = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
 /// The token [`MockServer::mint_tokens`] mints.
-pub(crate) const MINTED_TOKEN: &str = "test-minted";
+pub const MINTED_TOKEN: &str = "test-minted";
 
 /// [`signed_in_config`] signed in through Teams web's sign-in, which
 /// embedded apps' brokered tokens (`oauth::brokered_token`) need.
-pub(crate) fn signed_in_web_config() -> Config {
+pub fn signed_in_web_config() -> Config {
     let mut c = signed_in_config();
     c.auth_flow = Some(crate::auth::TEAMS_WEB_FLOW.into());
     c
@@ -592,7 +592,7 @@ pub(crate) fn signed_in_web_config() -> Config {
 
 /// A work account signed in with every token current (they expire in an
 /// hour) and the Americas region's services.
-pub(crate) fn signed_in_config() -> Config {
+pub fn signed_in_config() -> Config {
     use crate::auth::TokenStore;
     let mut c = Config::default();
     c.set_identity(AccountIdentity::work(

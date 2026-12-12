@@ -22,6 +22,10 @@ Item {
     property var mine: []
     // Choosing a default reaction (Customize): no customize button, no undo.
     property bool customizing: false
+    // Choosing a section's icon (Teams' section icon picker, 318 x 427): no
+    // customize button and no undo either, and the search runs across
+    // (286 px).
+    property bool iconPick: false
     signal picked(string key, bool on)
     signal customize()
     readonly property var toneNames: [qsTr("no", "messaging:kau178ztw"), qsTr("light", "messaging:kdditzq3h"), qsTr("medium light", "messaging:k1ay2emet"), qsTr("medium", "messaging:kcv8hdqb2"), qsTr("medium dark", "messaging:kbkrx29m7"), qsTr("dark", "messaging:k2kcmet5z")]
@@ -29,7 +33,7 @@ Item {
     function toneOf(id) { const m = /-tone(\d)$/.exec(id); return m ? Number(m[1]) : 0 }
     function shown(e) { backend.skinTone; return e.diverse ? backend.emoticonToned(e.id) : e.id }
     function label(e, id) { return e.diverse ? qsTr("%1 with %2 skin tone").arg(e.description).arg(toneNames[toneOf(id)]) : e.description }
-    function myReaction(id) { return root.customizing ? undefined : root.mine.find(r => r.key === root.commonKey(id)) }
+    function myReaction(id) { return root.customizing || root.iconPick ? undefined : root.mine.find(r => r.key === root.commonKey(id)) }
     // Test hook: the tones of an emoticon, as if its cell in Recent's first
     // row were right-clicked.
     function tonesForTest(id) {
@@ -95,9 +99,9 @@ Item {
     onActiveChanged: if (active && customSection) chatBackend.loadCustomEmoji()
     function reset() { query = ""; search.text = ""; list.positionViewAtBeginning(); search.forceActiveFocus() }
 
-    // Search (256.7 wide without the customize button).
+    // Search (256.7 wide without the customize button; across for an icon).
     Rectangle {
-        x: 16; y: 16; width: root.customizing ? 256.7 : 242; height: 32; radius: 4
+        x: 16; y: 16; width: root.iconPick ? root.width - 32 : root.customizing ? 256.7 : 242; height: 32; radius: 4
         color: theme.inputFilled; border.color: theme.transparentStroke
         TextInput {
             id: search
@@ -119,7 +123,7 @@ Item {
     // Customize default reactions (customize-reactions-trigger): 32 x 32 at
     // (269.7, 15.7).
     Rectangle {
-        visible: !root.customizing
+        visible: !root.customizing && !root.iconPick
         x: 269.7; y: 15.7; width: 32; height: 32; radius: 4
         color: "transparent"
         FluentIcon { anchors.centerIn: parent; size: 20; name: custHover.hovered ? "emoji-edit-20-filled" : "emoji-edit-20"; color: custHover.hovered ? theme.brand : theme.textStrong }

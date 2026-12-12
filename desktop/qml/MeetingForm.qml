@@ -4266,7 +4266,9 @@ Item {
     readonly property bool rsvpOpenForTest: obAnswerMenu.opened
     readonly property var rsvpItemsForTest: obAnswerMenu.items.map(i => i.label)
     function openTabForTest(t) { openTab(t) }
-    function typeTitleForTest(t) { titleInput.text = t; markDirty() }
+    function typeTitleForTest(t) { setSubject(t) }
+    /// A link's subject (Teams' /l/meeting/new?subject=…).
+    function setSubject(t) { titleInput.text = t; markDirty() }
     function addAttendeeForTest(mail, name) { addPerson({ address: mail, name: name || mail }, false) }
     function setTimesForTest(s, e) { startAt = new Date(s); endAt = new Date(e); markDirty() }
     /// The calendar's selected time for a new event, or an event dragged to

@@ -38,6 +38,9 @@ import com.ost.desktop
 // Apply.
 Rectangle {
     id: root
+    /// Your video effects and the theme, read through these (qualified).
+    readonly property var fx: videoEffects
+    readonly property Theme th: theme
     /// In a call (tabs and the footer) or before joining.
     property bool inCall: true
     property bool cameraOn: false
@@ -198,6 +201,30 @@ Rectangle {
                 }
             }
             SectionHeader { visible: !root.showAll; key: "backgrounds"; title: qsTr("Backgrounds") }
+            // Teams' managed-background banner (TASK-0641): the org sets
+            // Blur, or the policy limits you to its images.
+            Item {
+                visible: root.fx.bannerText.length > 0 && (root.expanded.backgrounds || root.showAll)
+                width: 341.3; height: visible ? policyBar.height + 8 : 0
+                Rectangle {
+                    id: policyBar
+                    x: 18.7; y: 0; width: 319.3; height: Math.max(37.3, policyText.implicitHeight + 17.3); radius: 4
+                    color: root.th.pick("#EBEBEB", "#2E2E2E", "#000000")
+                    border.color: root.th.stroke; border.width: 0.67
+                    FluentIcon { x: 12; y: 8.67; name: "info-20-filled"; size: 20; color: root.th.textSecondary }
+                    Text {
+                        id: policyText
+                        x: 40; width: parent.width - 52; anchors.verticalCenter: parent.verticalCenter
+                        wrapMode: Text.Wrap
+                        textFormat: Text.PlainText
+                        text: root.fx.bannerText
+                        font.family: root.th.font; font.pixelSize: 14
+                        color: root.th.text
+                    }
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: root.fx.bannerText
+                }
+            }
             // Teams' info bar (Fluent MessageBar).
             Item {
                 visible: root.notice.length > 0 && (root.expanded.backgrounds || root.showAll)
@@ -237,24 +264,27 @@ Rectangle {
                 x: 14.7; columns: 3
                 bottomPadding: 20
                 Cell {
+                    visible: root.fx.showNone
                     EffectTile {
                         x: 4; y: 4
                         kind: "none"; label: qsTr("None"); accessibleName: qsTr("No background effect")
-                        selected: videoEffects.background === "none"
+                        selected: root.fx.applied === "none"
                         onPicked: videoEffects.setBackground("none")
                     }
                 }
                 Cell {
+                    visible: root.fx.showOps
                     EffectTile {
                         x: 4; y: 4
                         kind: "blur"; label: videoEffects.blurLabel
                         blurKind: videoEffects.blurKind
-                        selected: videoEffects.background === "blur"
+                        selected: root.fx.applied === "blur"
                         onPicked: videoEffects.setBackground("blur")
                         onBlurPicked: kind => videoEffects.setBlur(kind)
                     }
                 }
                 Cell {
+                    visible: root.fx.showAdd
                     EffectTile {
                         x: 4; y: 4
                         kind: "add"; label: qsTr("Add new")
@@ -262,9 +292,25 @@ Rectangle {
                         onPicked: chooser.open()
                     }
                 }
+                // Your organization's backgrounds, before Microsoft's (Teams'
+                // order for the policy; TASK-0641).
+                Repeater {
+                    model: root.fx.tenantShown
+                    Cell {
+                        id: orgCell
+                        required property var modelData
+                        EffectTile {
+                            x: 4; y: 4
+                            thumb: orgCell.modelData.thumb
+                            label: orgCell.modelData.name; accessibleName: qsTr("%1 background effect").arg(orgCell.modelData.name)
+                            selected: root.fx.applied === orgCell.modelData.id
+                            onPicked: root.fx.setBackground(orgCell.modelData.id)
+                        }
+                    }
+                }
                 // Your uploads (Show all only), as Teams names them.
                 Repeater {
-                    model: root.showAll ? videoEffects.uploads : []
+                    model: root.showAll && root.fx.showUploads ? root.fx.uploads : []
                     Cell {
                         required property var modelData
                         EffectTile {
@@ -272,27 +318,27 @@ Rectangle {
                             thumb: parent.modelData.thumb
                             label: parent.modelData.id; accessibleName: qsTr("%1 background effect").arg(parent.modelData.id)
                             removable: true
-                            selected: videoEffects.background === parent.modelData.id
+                            selected: root.fx.applied === parent.modelData.id
                             onPicked: videoEffects.setBackground(parent.modelData.id)
                             onRemoveRequested: root.notice = videoEffects.removeUpload(parent.modelData.id)
                         }
                     }
                 }
                 Repeater {
-                    model: root.showAll ? videoEffects.catalog : videoEffects.catalog.slice(0, 14)
+                    model: !root.fx.showCatalog ? [] : root.showAll ? root.fx.catalog : root.fx.catalog.slice(0, 14)
                     Cell {
                         required property var modelData
                         EffectTile {
                             x: 4; y: 4
                             thumb: parent.modelData.thumb; animated: parent.modelData.animated
                             label: parent.modelData.name; accessibleName: qsTr("%1 background effect").arg(parent.modelData.name)
-                            selected: videoEffects.background === parent.modelData.id
+                            selected: root.fx.applied === parent.modelData.id
                             onPicked: videoEffects.setBackground(parent.modelData.id)
                         }
                     }
                 }
                 Cell {
-                    visible: !root.showAll && videoEffects.catalog.length > 14
+                    visible: !root.showAll && root.fx.showCatalog && root.fx.catalog.length > 14
                     EffectTile {
                         x: 4; y: 4
                         kind: "showall"; label: qsTr("Show all"); accessibleName: qsTr("Show all background effects")

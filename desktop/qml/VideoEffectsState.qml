@@ -1,4 +1,5 @@
 import QtQuick
+import "video_backgrounds.mjs" as VideoBackgrounds
 
 // Your video effects as every view shows them (Camera ▾, the pre-join
 // picker, the Video effects and settings pane): the background, the blur
@@ -18,6 +19,46 @@ QtObject {
     /// Teams mirrors your own preview unless you turn it off.
     property bool mirror: settingsBackend.setting("mirrorMyVideo") !== "false"
     property var catalog: []
+    /// The call backend (read through this, qualified).
+    readonly property var calls: callBackend
+    /// Your organization's backgrounds ([{id, name, isRequired, thumb}],
+    /// TASK-0641) and what Teams' pane reads from ECS for the backgrounds
+    /// (the video filters policy and its flags).
+    property var tenantAll: []
+    property bool tenantLoaded: false
+    property var policy: ({ policy: "AllFilters", tenantOn: true, mandatoryTenant: true, requiredOn: true, bannerOn: true, mandatoryBlur: false })
+    /// The organization's images Teams offers: all, or only the required
+    /// ones when one is required (then it is the only tile).
+    readonly property var tenantOffer: VideoBackgrounds.offeredTenant(tenantAll, policy.requiredOn)
+    readonly property var tenant: tenantOffer.images
+    /// The tiles in Teams' order for the policy (video_backgrounds.mjs).
+    readonly property var tiles: VideoBackgrounds.tiles({
+        policy: policy.policy, tenantOn: policy.tenantOn, mandatoryTenant: policy.mandatoryTenant,
+        required: tenantOffer.required, mandatoryBlur: policy.mandatoryBlur,
+        mru: tenantOffer.required && tenant.length ? { type: "tenant", data: tenant[0] } : null,
+        tenant: tenant, ms: catalog, user: uploads })
+    readonly property var tileKinds: tiles.map(t => t.type)
+    readonly property bool showOps: tileKinds.indexOf("ops") >= 0
+    readonly property bool showNone: (showOps || tileKinds.indexOf("none") >= 0) && !policy.mandatoryBlur
+    /// Add new: only under AllFilters (Teams' operation items).
+    readonly property bool showAdd: showOps && (policy.policy === VideoBackgrounds.ALL_FILTERS || !policy.policy)
+    readonly property var tenantShown: tiles.filter(t => t.type === "tenant").map(t => t.data)
+    readonly property bool showCatalog: tileKinds.indexOf("ms") >= 0
+    readonly property bool showUploads: tileKinds.indexOf("user") >= 0
+    /// The background that applies (what the organization enforces on
+    /// your choice): the tiles show it selected.
+    readonly property string applied: VideoBackgrounds.applied(background, {
+        requiredId: tenantOffer.required && tenant.length ? tenant[0].id : "",
+        mandatoryBlur: policy.mandatoryBlur, tenantLoaded: tenantLoaded, tenantIds: tenantAll.map(t => t.id) })
+    /// The quick pickers' images (pre-join 4, the video flyout 2).
+    function quickImages(n) { return VideoBackgrounds.quickImages(tenantShown, catalog, showCatalog, n) }
+    /// The pane's policy banner (Teams' managed-background message).
+    readonly property string bannerText: {
+        var k = VideoBackgrounds.banner({ bannerOn: policy.bannerOn, mandatoryBlur: policy.mandatoryBlur, required: tenantOffer.required,
+            mandatoryTenant: policy.mandatoryTenant, tenantOn: policy.tenantOn, policy: policy.policy, tenantCount: tenant.length })
+        return k === "blur" ? qsTr("Your org sets background to Blur unless something else is selected.", "calling:kcpqb3565")
+             : k === "custom" ? qsTr("Some settings are managed by your organization.", "calling:karp1m647") : ""
+    }
     /// Your own backgrounds (Add new), oldest first: [{id, thumb}].
     property var uploads: []
     /// The chosen filter (Teams' Custom Filters app), "" for none.
@@ -31,14 +72,26 @@ QtObject {
     readonly property var quickFilters: (filters.filters || []).filter(f => quickFilterIds.indexOf(f.id) >= 0)
         .sort((a, b) => quickFilterIds.indexOf(a.id) - quickFilterIds.indexOf(b.id))
 
+    function takeTenant(json) {
+        var t = JSON.parse(json)
+        tenantAll = t.images || []
+        tenantLoaded = !!t.loaded
+    }
     function load() {
         if (catalog.length === 0) catalog = JSON.parse(callBackend.videoBackgrounds())
         uploads = JSON.parse(callBackend.videoUploads())
+        policy = JSON.parse(fx.calls.videoBackgroundPolicy())
+        fx.takeTenant(fx.calls.videoTenantBackgrounds())
         if (!filters.url) filters = JSON.parse(callBackend.videoFilters())
     }
     property Connections watch: Connections {
         target: callBackend
-        function onVideoBackgroundsReady() { fx.catalog = JSON.parse(callBackend.videoBackgrounds()) }
+        function onVideoBackgroundsReady() { fx.catalog = JSON.parse(fx.calls.videoBackgrounds()) }
+        function onVideoTenantBackgroundsReady() {
+            // (Also when ECS loaded: the policy too.)
+            fx.policy = JSON.parse(fx.calls.videoBackgroundPolicy())
+            fx.takeTenant(fx.calls.videoTenantBackgrounds())
+        }
         function onVideoFiltersReady() { fx.filters = JSON.parse(callBackend.videoFilters()) }
     }
     // A filter chosen in an earlier run needs the app's page.

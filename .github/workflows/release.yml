@@ -104,6 +104,7 @@ jobs:
   version:
     if: github.event_name != 'workflow_dispatch' || inputs.source_for_tag == ''
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       version: ${{ steps.v.outputs.version }}
       prerelease: ${{ steps.v.outputs.prerelease }}
@@ -200,6 +201,7 @@ jobs:
     # .deb for Ubuntu 26.04, the AppImage and the tarball from the same build.
     needs: version
     runs-on: ubuntu-latest
+    timeout-minutes: 180
     container:
       image: ubuntu:26.04
       # The crates' sources are unpacked on tmpfs, which lists a folder in
@@ -222,9 +224,11 @@ jobs:
         run: |
           sh desktop/packaging/build-deb.sh --deps-only
           # LayerShellQt for the AppImage; the rest builds the pinned
-          # linuxdeploy-plugin-qt (desktop/packaging/build-appimage.sh).
+          # linuxdeploy-plugin-qt (desktop/packaging/build-appimage.sh); the
+          # last line builds its FFmpeg (desktop/packaging/build-ffmpeg.sh).
           apt-get install -y -q --no-install-recommends liblayershellqtinterface-dev layer-shell-qt curl file \
-            patchelf nlohmann-json3-dev cimg-dev libpng-dev libjpeg-dev
+            patchelf nlohmann-json3-dev cimg-dev libpng-dev libjpeg-dev \
+            nasm libx264-dev libdav1d-dev libva-dev libdrm-dev libssl-dev zlib1g-dev libffmpeg-nvenc-dev
       # The downloaded crates only: cargo unpacks them itself (see above).
       # Dry runs only: a release restores no cache (any run on main can
       # write one, and cargo unpacks a cached .crate without checking it
@@ -278,6 +282,7 @@ jobs:
     # release.
     needs: [version, ubuntu]
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     container: ubuntu:26.04
     env:
       V: ${{ needs.version.outputs.version }}
@@ -327,6 +332,7 @@ jobs:
     # with everything else, and bound to the packages by SBOM attestations.
     needs: [version, ubuntu]
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       V: ${{ needs.version.outputs.version }}
       # cargo-cyclonedx at an exact release, checked against its SHA-256.
@@ -436,6 +442,7 @@ jobs:
     # so each is built and install-tested where it is installed.
     needs: version
     runs-on: ubuntu-latest
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
@@ -473,6 +480,7 @@ jobs:
   rpm:
     needs: version
     runs-on: ubuntu-latest
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
@@ -516,6 +524,7 @@ jobs:
   flatpak:
     needs: version
     runs-on: ubuntu-latest
+    timeout-minutes: 180
     container:
       # flatpak-builder with the KDE 6.11 runtime, pinned to its digest.
       image: ghcr.io/flathub-infra/flatpak-github-actions:kde-6.11@sha256:b0a8a2acb9e420dd0e3e083ff552bea5a817e17e41532f1d2287ff49ef9aae0e
@@ -626,6 +635,7 @@ jobs:
   release:
     needs: [version, ci, fuzz, ubuntu, bundled-sources, sbom, deb, rpm, flatpak]
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     # The signing key lives in the "release" environment, which only v*
     # tags may use. A run on a branch (always a dry run, which never gets
     # the key) uses no environment, so dry runs from main keep working.
@@ -818,7 +828,7 @@ jobs:
             pre=""; [ "$PRERELEASE" = true ] && pre=--prerelease
             created=true
             gh release create "$GITHUB_REF_NAME" $pre --draft --verify-tag --title "OST $V" \
-              --notes "OST $V. Packages: see [Installation](https://github.com/RandyNorthrup/ost/wiki/Installation). Checksums are in SHA256SUMS and SHA512SUMS; SHA512SUMS and the CBOM carry post-quantum ML-DSA-87 signatures (\`*.mldsa87.sig\`, key ost-release-mldsa87.pub.pem, fingerprint dec8d6e10c462bd18e7ad2dc7c0d0c4dd1fc56a41af4c9d377ff8a5b9aa36088; check with [tools/verify-release.sh](https://github.com/RandyNorthrup/ost/blob/main/tools/verify-release.sh)); every file has a build-provenance attestation: \`gh attestation verify <file> -R RandyNorthrup/ost\` ([Verifying downloads](https://github.com/RandyNorthrup/ost/wiki/Installation#verifying-downloads)), and ost-$V.intoto.jsonl holds the signed attestations for offline checks. Software bills of materials (CycloneDX): ost-desktop-$V.cdx.json and teams-cli-$V.cdx.json list the crates compiled in, ost-$V-bundled-libraries.cdx.json the libraries the AppImage bundles, and ost-$V.cbom.cdx.json (a CBOM) the cryptography OST uses; ost-$V.openvex.json (OpenVEX) says which known vulnerabilities in the bundled libraries affect OST. The complete source of the libraries the AppImage, the tarball and AUR ost-bin bundle (Ubuntu's source packages at the versions in BUNDLED-LIBRARIES.md) is ost-$V-bundled-libraries-source.tar. ost-$V-source.tar.gz is the tagged source (AUR's ost package builds from it)."
+              --notes "OST $V. Packages: see [Installation](https://github.com/RandyNorthrup/ost/wiki/Installation). Checksums are in SHA256SUMS and SHA512SUMS; SHA512SUMS and the CBOM carry post-quantum ML-DSA-87 signatures (\`*.mldsa87.sig\`, key ost-release-mldsa87.pub.pem, fingerprint dec8d6e10c462bd18e7ad2dc7c0d0c4dd1fc56a41af4c9d377ff8a5b9aa36088; check with [tools/verify-release.sh](https://github.com/RandyNorthrup/ost/blob/main/tools/verify-release.sh)); every file has a build-provenance attestation: \`gh attestation verify <file> -R RandyNorthrup/ost\` ([Verifying downloads](https://github.com/RandyNorthrup/ost/wiki/Installation#verifying-downloads)), and ost-$V.intoto.jsonl holds the signed attestations for offline checks. Software bills of materials (CycloneDX): ost-desktop-$V.cdx.json and teams-cli-$V.cdx.json list the crates compiled in, ost-$V-bundled-libraries.cdx.json the libraries the AppImage bundles, and ost-$V.cbom.cdx.json (a CBOM) the cryptography OST uses; ost-$V.openvex.json (OpenVEX) says which known vulnerabilities in the bundled libraries affect OST. The complete source of the libraries the AppImage, the tarball and AUR ost-bin bundle (Ubuntu's source packages and the upstream releases, at the versions in BUNDLED-LIBRARIES.md) is ost-$V-bundled-libraries-source.tar; the FFmpeg they bundle is built with x264 and OpenSSL, so it is GPL-3.0-or-later (THIRD-PARTY-NOTICES.md). ost-$V-source.tar.gz is the tagged source (AUR's ost package builds from it)."
           fi
           gh release upload "$GITHUB_REF_NAME" --clobber dist/*
           if [ "$created" = true ]; then
@@ -834,6 +844,7 @@ jobs:
     # draft's aren't public yet).
     needs: [version, release]
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     if: needs.version.outputs.prerelease == 'false' && needs.version.outputs.dry_run != 'true' && needs.release.outputs.published == 'true'
     # An AUR_SSH_KEY goes in the "release" environment (v* tags only; none
     # is set today); this job runs only for a real release, always a tag.
@@ -901,6 +912,7 @@ jobs:
   backfill-plan:
     if: github.event_name == 'workflow_dispatch' && inputs.source_for_tag != ''
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       actions: read
@@ -976,6 +988,7 @@ jobs:
   backfill-sources:
     needs: backfill-plan
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     container: ${{ needs.backfill-plan.outputs.image }}
     env:
       TAG: ${{ inputs.source_for_tag }}
@@ -1070,6 +1083,7 @@ jobs:
     needs: [backfill-plan, backfill-sources]
     if: inputs.dry_run == false && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     permissions:
       contents: write
       id-token: write

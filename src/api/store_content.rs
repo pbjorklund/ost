@@ -504,6 +504,14 @@ pub fn sort_by_rank(items: &[String], rank: &[String]) -> Vec<String> {
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct StoreApp {
     pub id: String,
+    /// The app's privacy statement and terms of use (its definition's
+    /// `privacyUrl`, `termsOfUseUrl`; https only): the app picker's
+    /// "Privacy | Terms of use | Permissions" line links them.
+    pub privacy_url: String,
+    pub terms_url: String,
+    /// It has a meeting side panel tab here (`meeting_side_panel`): the
+    /// in-meeting Apps pane shows only these in its top grid.
+    pub meeting: bool,
     pub name: String,
     pub developer: String,
     pub short: String,
@@ -520,6 +528,11 @@ pub struct StoreApp {
     /// Its configurable tab's configuration page (what Teams' Add a tab
     /// dialog embeds), placeholders as written; empty when it has none.
     pub config_url: String,
+    /// Its meeting side panel in a meeting chat (groupchat scope) and in a
+    /// channel meeting (team scope): what the call's Apps pane sets up or
+    /// opens there ([`MeetingPanel`]).
+    pub chat_panel: MeetingPanel,
+    pub team_panel: MeetingPanel,
     /// What the See all filter matches it on (Teams' item features, worker
     /// `KDr`): Available / Blocked, Free / Paid, Certified /
     /// PublisherAttested, SharedChannelTypeSupported /
@@ -682,6 +695,9 @@ pub(crate) fn store_app(def: &serde_json::Value, r: Option<&Ranked>) -> StoreApp
     };
     StoreApp {
         id: s("id"),
+        privacy_url: super::tabs::https_only(&s("privacyUrl")),
+        terms_url: super::tabs::https_only(&s("termsOfUseUrl")),
+        meeting: false,
         name: s("name"),
         developer: s("developerName"),
         short: s("shortDescription"),
@@ -703,7 +719,74 @@ pub(crate) fn store_app(def: &serde_json::Value, r: Option<&Ranked>) -> StoreApp
                     .map(str::to_string)
             })
             .unwrap_or_default(),
+        chat_panel: meeting_panel(def, "groupchat"),
+        team_panel: meeting_panel(def, "team"),
         features: app_features(def, r.map(|r| r.caps.as_slice()).unwrap_or_default()),
+    }
+}
+
+/// An app's meeting side panel in one install scope: the configuration page
+/// of its configurable tab for the side panel (what's set up first), else
+/// its static side panel tab (opened as it is), each in that scope.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct MeetingPanel {
+    /// The configurable side panel tab's configurationUrl, as written.
+    pub config_url: String,
+    /// The static side panel tab's contentUrl (https, as written) and
+    /// entityId.
+    pub url: String,
+    pub entity: String,
+}
+
+/// An app's meeting side panel in `scope` ("groupchat" or "team"): a
+/// gallery (configurable) tab in that scope whose context includes
+/// meetingSidePanel or whose meetingSurfaces include sidePanel, else a
+/// static tab in that scope whose context includes meetingSidePanel (the
+/// tabs `meeting_side_panel` admits the app for).
+pub fn meeting_panel(def: &serde_json::Value, scope: &str) -> MeetingPanel {
+    let has = |t: &serde_json::Value, k: &str, v: &str| {
+        t.get(k)
+            .and_then(|c| c.as_array())
+            .into_iter()
+            .flatten()
+            .any(|c| c.as_str().is_some_and(|c| c.eq_ignore_ascii_case(v)))
+    };
+    let s = |t: &serde_json::Value, k: &str| {
+        t.get(k)
+            .and_then(|x| x.as_str())
+            .unwrap_or_default()
+            .to_string()
+    };
+    let tabs = |k: &str| {
+        def.get(k)
+            .and_then(|l| l.as_array())
+            .cloned()
+            .unwrap_or_default()
+    };
+    let config_url = ["configurableTabs", "galleryTabs"]
+        .iter()
+        .flat_map(|k| tabs(k))
+        .find(|t| {
+            has(t, "scopes", scope)
+                && (has(t, "context", "meetingSidePanel") || has(t, "meetingSurfaces", "sidePanel"))
+        })
+        .map(|t| s(&t, "configurationUrl"))
+        .unwrap_or_default();
+    let (url, entity) = tabs("staticTabs")
+        .iter()
+        .find(|t| has(t, "scopes", scope) && has(t, "context", "meetingSidePanel"))
+        .map(|t| {
+            (
+                super::tabs::https_template(&s(t, "contentUrl")),
+                s(t, "entityId"),
+            )
+        })
+        .filter(|(url, _)| !url.is_empty())
+        .unwrap_or_default();
+    MeetingPanel {
+        config_url,
+        url,
+        entity,
     }
 }
 
@@ -764,6 +847,12 @@ pub enum IcKind {
     /// entry: team scope, its `storeItemFeatures` the team-scope tabs with
     /// no context or a meeting's, and the meeting apps first).
     TabChannelMeeting,
+    /// The in-meeting Apps pane (Teams' meetingAddTabPanelConfig): the
+    /// meeting chat's apps with a meeting side panel tab (`Se`/`ze` give
+    /// the call the MeetingSidePanel context), every section.
+    TabMeetingPanel,
+    /// The same in a channel meeting (team scope, on its post).
+    TabChannelMeetingPanel,
 }
 
 impl IcKind {
@@ -773,21 +862,33 @@ impl IcKind {
         match self {
             IcKind::BotGroupChat => ["botgroupchat", "bot"],
             IcKind::BotTeam => ["botteam", "bot"],
-            IcKind::TabChat | IcKind::TabMeeting => ["tabgroupchat", "tab"],
-            IcKind::TabChannel | IcKind::TabChannelMeeting => ["tabteam", "tab"],
+            IcKind::TabChat | IcKind::TabMeeting | IcKind::TabMeetingPanel => {
+                ["tabgroupchat", "tab"]
+            }
+            IcKind::TabChannel | IcKind::TabChannelMeeting | IcKind::TabChannelMeetingPanel => {
+                ["tabteam", "tab"]
+            }
         }
     }
     /// The install scope ("groupchat" or "team").
     pub fn scope(self) -> &'static str {
         match self {
-            IcKind::BotTeam | IcKind::TabChannel | IcKind::TabChannelMeeting => "team",
+            IcKind::BotTeam
+            | IcKind::TabChannel
+            | IcKind::TabChannelMeeting
+            | IcKind::TabChannelMeetingPanel => "team",
             _ => "groupchat",
         }
     }
     pub fn is_tab(self) -> bool {
         matches!(
             self,
-            IcKind::TabChat | IcKind::TabMeeting | IcKind::TabChannel | IcKind::TabChannelMeeting
+            IcKind::TabChat
+                | IcKind::TabMeeting
+                | IcKind::TabChannel
+                | IcKind::TabChannelMeeting
+                | IcKind::TabMeetingPanel
+                | IcKind::TabChannelMeetingPanel
         )
     }
     /// The tab context an app's tab must list (when it lists any).
@@ -795,6 +896,7 @@ impl IcKind {
         match self {
             IcKind::TabChannel => "channeltab",
             IcKind::TabMeeting | IcKind::TabChannelMeeting => "meetingchattab",
+            IcKind::TabMeetingPanel | IcKind::TabChannelMeetingPanel => "meetingsidepanel",
             _ => "privatechattab",
         }
     }
@@ -802,6 +904,12 @@ impl IcKind {
     /// scope, or a tab (configurable or static) in the scope and context
     /// (Teams' `V`/`ie` filter, module 143369).
     pub fn supports(self, def: &serde_json::Value) -> bool {
+        if matches!(
+            self,
+            IcKind::TabMeetingPanel | IcKind::TabChannelMeetingPanel
+        ) {
+            return meeting_side_panel(def, self.scope());
+        }
         // (Teams' storeItemFeatures for the meeting form name the chat,
         // details, side panel and stage contexts, but its filter maps only
         // the chat and details ones to a tab context (module 143369 `me`
@@ -871,6 +979,47 @@ pub fn meeting_optimized(def: &serde_json::Value, scope: &str) -> bool {
         || tabs("staticTabs").iter().any(|t| {
             in_scope(t) && meeting(t) && list(t, "context").iter().any(|c| c == "meetingchattab")
         })
+}
+
+/// Whether an app shows in an in-meeting app picker (Teams' worker, Teams
+/// 26334: `ze` picks the tab context "MeetingSidePanel" whenever the picker
+/// has a call, and `Se` then finds the app's tab): a gallery
+/// (configurable) tab in `scope` whose context includes meetingSidePanel or
+/// whose `meetingSurfaces` include sidePanel, or a static tab in `scope`
+/// whose context includes meetingSidePanel. A tab without contexts doesn't
+/// count here (it does everywhere else).
+pub fn meeting_side_panel(def: &serde_json::Value, scope: &str) -> bool {
+    let list = |t: &serde_json::Value, k: &str| -> Vec<String> {
+        t.get(k)
+            .and_then(|c| c.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|c| c.as_str().map(str::to_lowercase))
+            .collect()
+    };
+    let in_scope = |t: &serde_json::Value| {
+        list(t, "scopes")
+            .iter()
+            .any(|s| s.eq_ignore_ascii_case(scope))
+    };
+    let side_panel =
+        |t: &serde_json::Value| list(t, "context").iter().any(|c| c == "meetingsidepanel");
+    let tabs = |k: &str| {
+        def.get(k)
+            .and_then(|l| l.as_array())
+            .cloned()
+            .unwrap_or_default()
+    };
+    ["galleryTabs", "configurableTabs"]
+        .iter()
+        .flat_map(|k| tabs(k))
+        .any(|t| {
+            in_scope(&t)
+                && (side_panel(&t) || list(&t, "meetingSurfaces").iter().any(|s| s == "sidepanel"))
+        })
+        || tabs("staticTabs")
+            .iter()
+            .any(|t| in_scope(t) && side_panel(t))
 }
 
 /// Whether an app has a tab for this scope and context: a configurable
@@ -1564,6 +1713,11 @@ pub async fn add_app(
             .await?
             .error_for_status()
             .context("Add the app to the conversation")?;
+        // (Its state there changed: read afresh next time.)
+        super::tab_add::forget_conversation_apps(match target {
+            AddTarget::Chat(chat) => chat,
+            AddTarget::Channel { channel, .. } => channel,
+        });
     }
     let (bot, notification_only) = bot_of(&def).unwrap_or_default();
     Ok(Added {
@@ -1597,6 +1751,7 @@ pub async fn remove_from_chat(client: &TeamsClient, thread_id: &str, app_id: &st
         .await?
         .error_for_status()
         .context("Remove the app")?;
+    super::tab_add::forget_conversation_apps(thread_id);
     Ok(())
 }
 

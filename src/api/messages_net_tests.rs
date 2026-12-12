@@ -994,6 +994,68 @@ async fn unread_chats_follow_teams_rule() {
     assert!(unread_chat_ids(&client).await.is_err());
 }
 
+// TASK-0707: the unread chats come from every slice of conversations, not
+// only the latest hundred (OST Test 2's "OST TEST 348 invite" and "Event
+// group: Quarterly all-hands" were past them, read in OST and unread in
+// Teams); a pushed change still reads just the first slice.
+#[tokio::test]
+async fn unread_chats_come_from_every_slice() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let url = format!("{CHAT}/v1/users/ME/conversations");
+    let back = format!("{url}?view=msnp24Equivalent&syncState=older1");
+    let newer = json!({ "conversations": [
+        { "id": "19:new@thread.v2", "lastMessage": { "id": "1800", "from": "x/contacts/8:orgid:a" },
+          "properties": { "consumptionhorizon": "1700;1;c" } },
+    ], "_metadata": { "backwardLink": back } });
+    let older = json!({ "conversations": [
+        { "id": "19:old@thread.v2", "lastMessage": { "id": "900", "from": "x/contacts/8:orgid:a" },
+          "properties": { "consumptionhorizon": "800;1;c" } },
+        // (A chat both slices hold is counted once.)
+        { "id": "19:new@thread.v2", "lastMessage": { "id": "1800", "from": "x/contacts/8:orgid:a" },
+          "properties": { "consumptionhorizon": "1700;1;c" } },
+    ], "_metadata": {} });
+    server.on("GET", &url, move |req| {
+        Reply::json(
+            200,
+            if req.query("syncState").is_some() {
+                older.clone()
+            } else {
+                newer.clone()
+            },
+        )
+    });
+    assert_eq!(
+        unread_chat_ids(&client).await.unwrap(),
+        ["19:new@thread.v2", "19:old@thread.v2"]
+    );
+    let sent = server.requests_to(&url);
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[1].query("syncState").as_deref(), Some("older1"));
+    assert_eq!(sent[1].query("pageSize").as_deref(), Some("100"));
+    assert_eq!(
+        chat_unread_states(&client).await.unwrap(),
+        [("19:new@thread.v2".to_string(), true)]
+    );
+
+    // An older slice failing keeps what the first one gave.
+    let first = json!({ "conversations": [
+        { "id": "19:new@thread.v2", "lastMessage": { "id": "1800", "from": "x/contacts/8:orgid:a" },
+          "properties": { "consumptionhorizon": "1700;1;c" } },
+    ], "_metadata": { "backwardLink": format!("{url}?syncState=broken") } });
+    server.on("GET", &url, move |req| {
+        if req.query("syncState").is_some() {
+            Reply::json(500, json!({}))
+        } else {
+            Reply::json(200, first.clone())
+        }
+    });
+    assert_eq!(
+        unread_chat_ids(&client).await.unwrap(),
+        ["19:new@thread.v2"]
+    );
+}
+
 #[tokio::test]
 async fn a_known_persons_name_needs_no_lookup() {
     let server = MockServer::start();

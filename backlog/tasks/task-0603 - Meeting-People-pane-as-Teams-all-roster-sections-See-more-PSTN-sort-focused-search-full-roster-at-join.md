@@ -3,11 +3,11 @@ id: TASK-0603
 title: >-
   Meeting People pane as Teams: all roster sections, See more, PSTN sort,
   focused search, full roster at join
-status: In Progress
+status: Done
 assignee:
   - '@claude-people-pane'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-09T13:06:00Z'
+updated_date: '2026-12-11T18:16:00Z'
 labels:
   - parity
   - desktop
@@ -34,7 +34,7 @@ Priority from the gap list: P1. Created by the 2026-12-08 parity audit of docs/p
 - [x] #4 The search box has focus when the pane opens
 - [x] #5 Roles, mute and raised hands of people present before you joined show at once (checked live)
 - [x] #6 Checked side by side with Teams desktop in the test meeting; unit tests for the sort and sections
-- [ ] #7 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: Stop all spotlights has no confirmation (CallWindow.qml:645), and Lock the meeting isn't hidden while breakout rooms are open (CallWindow.qml:572); "More info" for a single waiting person (LobbyToast.qml:103-106)
+- [x] #7 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: Stop all spotlights has no confirmation (CallWindow.qml:645), and Lock the meeting isn't hidden while breakout rooms are open (CallWindow.qml:572); "More info" for a single waiting person (LobbyToast.qml:103-106)
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -45,4 +45,11 @@ Priority from the gap list: P1. Created by the 2026-12-08 parity audit of docs/p
 - AC7 (recheck gaps): Stop all spotlights now asks first ("Stop spotlighting all videos?", 634992 action "stop"); Lock the meeting is hidden in a breakout room or while the meeting has rooms (calling-roster Ta: breakoutRoomsCount 0); the lobby toast's one-person "More info" link opens the People pane (523598, ECS enableShowParticipantsListLinkInLobby on). Built from Teams' code; not yet seen live (needs two spotlights / breakout rooms / a guest in the lobby).
 
 - Built so far: AC7's three items are built from Teams' code; checking them live needs a guest waiting in the lobby, breakout rooms and two spotlights (follow-up live session).
+
+AC #7 live (2026-12-11, meeting 'OST TEST pp 603 lobby rooms' organized by ost-test2 with organizer-only lobby bypass; OST as the organizer on testpc2 WSL (--prejoin-review=organizer), Teams desktop 26304 on testpc2 as a second organizer endpoint, OST Test 3 waiting from testpc1 WSL):
+- One person waiting: OST's lobby toast 'Waiting in the lobby' / 'OST Test 3 More info' / chat, Deny, Admit, with the mute and close glyphs; Teams desktop's toast for the same wait reads the same (UIA: 'Waiting in the lobby', 'OST Test 3', 'More info', 'Mute these notifications', Close). Teams' More info opens the Participants pane at 'Waiting in lobby (1)', as OST's (viewLobby).
+- Breakout room open: OST's People pane ··· has Mute all and Download attendance list and no Lock the meeting (before the room: muteAll, attendance, lock); Teams desktop's People pane More actions has only Download attendance list then. Teams' Meeting controls show Lock meeting greyed while the room exists; OST's Controls menu now greys it too (this PR).
+- Stop all spotlights: checked in a follow-up run (below).
+
+AC #7 live, Stop all spotlights (2026-12-11, same meeting; OST organizer on testpc2 --prejoin-review=spotlights, Teams desktop 26304 as a second organizer endpoint, OST Test 3 from testpc1): OST spotlighted itself and OST Test 3 (no cameras needed); with two spotlights its People pane ··· offered Stop all spotlights, which asked 'Stop spotlighting all videos?' / 'The videos will no longer be highlighted for everyone in the meeting.' / Cancel, Stop spotlighting (confirmed: spotlights 2 -> 0). Teams desktop's More actions at the same moment: Download attendance list, Stop all spotlights, Lock the meeting; its dialog has the same title, text and buttons at the same 600 px width. Teams' More actions never list Mute all (it's the In this meeting header's button), so OST's ··· no longer does either (this PR).
 <!-- SECTION:NOTES:END -->

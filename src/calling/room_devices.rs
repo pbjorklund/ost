@@ -394,50 +394,63 @@ fn pipewire_endpoints() -> Option<Vec<Endpoint>> {
     }
 
     let devices = devices.borrow();
-    let get = |own: &Props, dev: Option<&Props>, key: &str| -> String {
+    Some(endpoints_from(&nodes.borrow(), &devices))
+}
+
+/// A PipeWire object's properties.
+#[cfg(any(test, all(feature = "audio", target_os = "linux")))]
+type PwProps = std::collections::HashMap<String, String>;
+
+/// The audio endpoints from PipeWire's sink and source nodes' properties
+/// and their devices' (by `device.id`): each node once (its info can
+/// arrive more than once), with its device's USB properties where the
+/// node lacks them.
+#[cfg(any(test, all(feature = "audio", target_os = "linux")))]
+fn endpoints_from(
+    nodes: &[PwProps],
+    devices: &std::collections::HashMap<u32, PwProps>,
+) -> Vec<Endpoint> {
+    let get = |own: &PwProps, dev: Option<&PwProps>, key: &str| -> String {
         own.get(key)
             .or_else(|| dev.and_then(|d| d.get(key)))
             .cloned()
             .unwrap_or_default()
     };
     let mut seen = Vec::new();
-    Some(
-        nodes
-            .borrow()
-            .iter()
-            .filter_map(|n| {
-                // A node's info can arrive more than once.
-                let node_name = n.get("node.name")?.clone();
-                if seen.contains(&node_name) {
-                    return None;
-                }
-                seen.push(node_name);
-                let name = n.get("node.description")?.clone();
-                let device_id = n.get("device.id").and_then(|s| s.parse::<u32>().ok());
-                let dev = device_id.and_then(|id| devices.get(&id));
-                let vendor = get(n, dev, "device.vendor.id");
-                let product = get(n, dev, "device.product.id");
-                let product_name = get(n, dev, "device.product.name");
-                Some(Endpoint {
-                    sink: n.get("media.class").is_some_and(|c| c == "Audio/Sink"),
-                    device_key: match device_id {
-                        Some(id) => format!("pw:{id}"),
-                        None => format!("usb:{vendor}:{product}:{product_name}"),
-                    },
-                    bus: get(n, dev, "device.bus"),
-                    vendor_id: usb_id(&vendor),
-                    product_id: usb_id(&product),
-                    form_factor: get(n, dev, "device.form-factor"),
-                    channels: n
-                        .get("audio.channels")
-                        .and_then(|c| c.parse().ok())
-                        .unwrap_or(0),
-                    product_name,
-                    name,
-                })
+    nodes
+        .iter()
+        .filter_map(|n| {
+            // A node's info can arrive more than once.
+            let node_name = n.get("node.name")?.clone();
+            if seen.contains(&node_name) {
+                return None;
+            }
+            seen.push(node_name);
+            let name = n.get("node.description")?.clone();
+            let device_id = n.get("device.id").and_then(|s| s.parse::<u32>().ok());
+            let dev = device_id.and_then(|id| devices.get(&id));
+            let vendor = get(n, dev, "device.vendor.id");
+            let product = get(n, dev, "device.product.id");
+            let product_name = get(n, dev, "device.product.name");
+            Some(Endpoint {
+                sink: n.get("media.class").is_some_and(|c| c == "Audio/Sink"),
+                device_key: match device_id {
+                    Some(id) => format!("pw:{id}"),
+                    None => format!("usb:{vendor}:{product}:{product_name}"),
+                },
+                bus: get(n, dev, "device.bus"),
+                vendor_id: usb_id(&vendor),
+                product_id: usb_id(&product),
+                form_factor: get(n, dev, "device.form-factor"),
+                channels: n
+                    .get("audio.channels")
+                    .and_then(|c| c.parse().ok())
+                    .unwrap_or(0),
+                product_name,
+                name,
             })
-            .collect(),
-    )
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -658,3 +671,7 @@ mod tests {
         assert!(composites(&[]).is_empty());
     }
 }
+
+#[cfg(test)]
+#[path = "room_devices_endpoints_tests.rs"]
+mod endpoints_tests;

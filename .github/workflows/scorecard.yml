@@ -28,6 +28,7 @@ jobs:
   analysis:
     name: Scorecard analysis
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     # Only the repository's own default branch publishes (forks and other
     # branches would be refused by the Scorecard API anyway).
     if: github.repository == 'RandyNorthrup/ost'

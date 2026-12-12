@@ -57,7 +57,7 @@ export function sourcePackages(sbom) {
 // so they go in its description, not its aliases (a scanner applies a
 // statement to every alias).
 export function vulnName(record) {
-  const m = /^UBUNTU-(CVE-\d+-\d+)$/.exec(record.id);
+  const m = /^(?:UBUNTU|DEBIAN)-(CVE-\d+-\d+)$/.exec(record.id);
   if (m) return { name: m[1], aliases: [record.id] };
   const cves = (record.upstream || []).filter((u) => u.startsWith("CVE-"));
   return { name: record.id, aliases: [], ...(cves.length ? { description: `Ubuntu security notice covering ${cves.join(", ")}` } : {}) };
@@ -120,7 +120,7 @@ export function chromiumReason(description, chromium) {
   return "chromium-affected";
 }
 
-async function cached(cache, key, fetcher) {
+export async function cached(cache, key, fetcher) {
   const f = cache && join(cache, `${key.replace(/[^A-Za-z0-9._-]/g, "_")}.json`);
   if (f && existsSync(f)) return JSON.parse(readFileSync(f, "utf8"));
   const v = await fetcher();
@@ -137,7 +137,7 @@ async function post(path, body) {
   }
 }
 
-async function vulnRecord(cache, id) {
+export async function vulnRecord(cache, id) {
   return cached(cache, id, async () => {
     for (let attempt = 0; ; attempt++) {
       const r = await fetch(`${OSV}/vulns/${encodeURIComponent(id)}`);
@@ -149,7 +149,7 @@ async function vulnRecord(cache, id) {
 }
 
 // Every OSV id for one package at one version, through all result pages.
-async function query(cache, pkg, ecosystem, version) {
+export async function query(cache, pkg, ecosystem, version) {
   return cached(cache, `q-${ecosystem}-${pkg}-${version}`, async () => {
     const ids = [];
     let page_token;
@@ -162,10 +162,41 @@ async function query(cache, pkg, ecosystem, version) {
   });
 }
 
+// One OSV id per known FFmpeg vulnerability, for an FFmpeg built from its
+// upstream release (desktop/packaging/build-ffmpeg.sh): every record
+// Ubuntu 26.04's tracker has for its ffmpeg (all versions: the CVEs known
+// against FFmpeg 8), and every Debian record still open at that upstream
+// version; Ubuntu's record where both have one, and not Ubuntu's notices
+// (USN), which are about its package.
+export async function ffmpegRecordIds(cache, version) {
+  const ubuntu = await query(cache, "ffmpeg", ECOSYSTEM, undefined);
+  const debian = await query(cache, "ffmpeg", "Debian", `7:${version}-1`);
+  const byCve = new Map();
+  for (const { id } of [...ubuntu, ...debian]) {
+    // Ubuntu's security notices are about its own package (their CVEs each
+    // have a record of their own).
+    if (id.startsWith("USN-")) continue;
+    const key = /(CVE-\d+-\d+)$/.exec(id)?.[1] || id;
+    if (!byCve.has(key)) byCve.set(key, id);
+  }
+  return [...byCve.values()].sort();
+}
+
+// The libraries built from an upstream release (the SBOM's
+// ost:upstream-component property): name, version and purl.
+export function upstreamComponents(sbom) {
+  const out = [];
+  for (const c of sbom.components || []) {
+    const name = (c.properties || []).find((x) => x.name === "ost:upstream-component")?.value;
+    if (name && c.purl) out.push({ name, version: c.version, purl: c.purl });
+  }
+  return out;
+}
+
 function args(argv) {
   const a = { out: join(HERE, "../../docs/security/vex/ost.openvex.json") };
   for (let i = 0; i < argv.length; i += 2) a[argv[i].replace(/^--/, "")] = argv[i + 1];
-  if (!a.sbom) throw new Error("usage: build-vex.mjs --sbom <bundled-libraries.cdx.json> [--flatpak-qtwebengine <version>] [--cache <dir>] [--out <file>]");
+  if (!a.sbom) throw new Error("usage: build-vex.mjs --sbom <bundled-libraries.cdx.json> [--version <version>] [--flatpak-qtwebengine <version>] [--cache <dir>] [--out <file>]");
   return a;
 }
 
@@ -181,7 +212,10 @@ async function main() {
   if (a.cache) mkdirSync(a.cache, { recursive: true });
   const triage = JSON.parse(readFileSync(TRIAGE, "utf8"));
   const sbom = JSON.parse(readFileSync(a.sbom, "utf8"));
-  const version = sbom.metadata?.component?.version;
+  // --version: the version the statements are about (a release dry run's SBOM
+  // names its own, <version>-dryrun<n>; the VEX for the next release from
+  // main is about <Cargo.toml version>+main).
+  const version = a.version || sbom.metadata?.component?.version;
   const sources = sourcePackages(sbom);
   const statements = [];
   const untriaged = [];
@@ -208,6 +242,36 @@ async function main() {
       const r = triage.reasons[reason];
       if (!r) throw new Error(`triage.json: ${src.name} ${vuln.name}: no reason "${reason}"`);
       statements.push(statement(vuln, purls, r, { notes, fix: ubuntuFix(record, src.name) }));
+    }
+  }
+
+  // Libraries built from an upstream release (FFmpeg, build-ffmpeg.sh),
+  // triaged in triage.json's upstream.<name> (tools/vex/ffmpeg-triage.mjs
+  // fills in most of it from FFmpeg's git history and the build's sources).
+  for (const u of upstreamComponents(sbom)) {
+    const t = triage.upstream?.[u.name];
+    if (!t) throw new Error(`triage.json: no upstream.${u.name} for the bundled ${u.name} ${u.version}`);
+    if (u.name !== "ffmpeg") throw new Error(`build-vex.mjs: no vulnerability source for the upstream ${u.name}`);
+    for (const id of await ffmpegRecordIds(a.cache, u.version)) {
+      const record = await vulnRecord(a.cache, id);
+      const vuln = vulnName(record);
+      let decision = t.ids?.[vuln.name];
+      // A decision made for other versions (a person's, "versions") needs a
+      // new look at this one.
+      if (decision?.versions && !decision.versions.includes(u.version)) decision = undefined;
+      if (!decision && t.default) {
+        decision = t.default;
+        byDefault.push(`${u.name}@${u.version} ${vuln.name}`);
+      }
+      if (!decision) {
+        untriaged.push(`${u.name}@${u.version} ${vuln.name}`);
+        statements.push(statement(vuln, [u.purl], { status: "under_investigation", status_notes: "Not triaged yet." }));
+        continue;
+      }
+      const { reason, notes } = typeof decision === "string" ? { reason: decision } : decision;
+      const r = triage.reasons[reason];
+      if (!r) throw new Error(`triage.json: upstream ${u.name} ${vuln.name}: no reason "${reason}"`);
+      statements.push(statement(vuln, [u.purl], r, { notes }));
     }
   }
 

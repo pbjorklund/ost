@@ -1367,6 +1367,38 @@ fn meeting_optimized_apps_lead_a_meetings_tab_picker() {
 }
 
 #[test]
+fn the_in_meeting_picker_takes_side_panel_tabs_only() {
+    // Polls: a configurable tab for the meeting side panel.
+    let polls = json!({"configurableTabs": [{"scopes": ["groupChat"], "context": ["meetingSidePanel", "meetingChatTab"]}]});
+    // Word: a chat tab with no meeting context.
+    let word = json!({"configurableTabs": [{"scopes": ["groupChat", "team"]}]});
+    let surfaces = json!({"galleryTabs": [{"scopes": ["groupChat"], "context": ["meetingStage"], "meetingSurfaces": ["sidePanel"]}]});
+    let chat_only =
+        json!({"staticTabs": [{"scopes": ["groupChat"], "context": ["meetingChatTab"]}]});
+    let static_panel =
+        json!({"staticTabs": [{"scopes": ["groupChat"], "context": ["MeetingSidePanel"]}]});
+    assert!(meeting_side_panel(&polls, "groupchat"));
+    assert!(!meeting_side_panel(&word, "groupchat"));
+    assert!(meeting_side_panel(&surfaces, "groupchat"));
+    assert!(!meeting_side_panel(&chat_only, "groupchat"));
+    assert!(meeting_side_panel(&static_panel, "groupchat"));
+    assert!(!meeting_side_panel(&polls, "team"));
+    // The Apps pane's kinds offer side-panel apps, whatever their chat tab
+    // (the meeting chat's Add a tab wants meetingChatTab instead).
+    for (def, panel) in [
+        (&polls, true),
+        (&word, false),
+        (&surfaces, true),
+        (&chat_only, false),
+        (&static_panel, true),
+    ] {
+        assert_eq!(IcKind::TabMeetingPanel.supports(def), panel, "{def}");
+    }
+    assert!(!IcKind::TabMeeting.supports(&surfaces));
+    assert_eq!(IcKind::TabChannelMeetingPanel.scope(), "team");
+}
+
+#[test]
 fn store_cards_and_team_app_lists_read_what_they_can() {
     let def = json!({"id": "g", "name": "G", "galleryTabs": [{"configurationUrl": "https://g/c"}], "largeImageUrl": "https://g/{x}.png"});
     let a = store_app(&def, None);
@@ -1379,6 +1411,15 @@ fn store_cards_and_team_app_lists_read_what_they_can() {
         ("0.0", "0", false)
     );
     assert!(store_app(&json!({}), None).config_url.is_empty());
+    // The picker's Privacy and Terms of use links (https only).
+    let p = store_app(
+        &json!({"privacyUrl": "https://p.example/privacy", "termsOfUseUrl": "http://t.example/terms"}),
+        None,
+    );
+    assert_eq!(
+        (p.privacy_url.as_str(), p.terms_url.as_str()),
+        ("https://p.example/privacy", "")
+    );
 
     assert_eq!(
         search_ids(&json!({"results": [{"appId": "a", "id": "ignored"}, {"id": "b"}, {}]})),
@@ -1513,4 +1554,45 @@ fn a_request_is_read_from_a_reply_or_a_list() {
     );
     assert!(app_request_from(&json!({"value": []})).is_none());
     assert!(app_request_from(&json!({})).is_none());
+}
+
+// What the call's Apps pane sets up or opens for an app, per install
+// scope: its configurable side panel tab (not a chat-only tab listed
+// first), else its static side panel tab (https, as written), each only in
+// a scope the tab lists.
+#[test]
+fn an_apps_meeting_side_panel_is_chosen_in_the_meetings_scope() {
+    let app = json!({
+        "configurableTabs": [
+            {"configurationUrl": "https://x.example/chat", "scopes": ["groupchat"], "context": ["privateChatTab"]},
+            {"configurationUrl": "https://x.example/team-panel", "scopes": ["team"], "context": ["meetingSidePanel"]}
+        ],
+        "staticTabs": [
+            {"entityId": "home", "contentUrl": "https://x.example/home", "scopes": ["personal"], "context": ["personalTab"]},
+            {"entityId": "panel", "contentUrl": "https://x.example/panel?m={meetingId}", "scopes": ["groupChat"], "context": ["meetingChatTab", "MeetingSidePanel"]}
+        ]
+    });
+    // A meeting chat: the static panel (the configurable panel is the
+    // team's, the configurable groupchat tab a chat tab).
+    assert_eq!(
+        meeting_panel(&app, "groupchat"),
+        MeetingPanel {
+            config_url: String::new(),
+            url: "https://x.example/panel?m={meetingId}".into(),
+            entity: "panel".into()
+        }
+    );
+    // A channel meeting: the team's configurable panel.
+    assert_eq!(
+        meeting_panel(&app, "team").config_url,
+        "https://x.example/team-panel"
+    );
+    assert_eq!(meeting_panel(&app, "team").url, "");
+    let surfaces = json!({"galleryTabs": [{"configurationUrl": "https://x.example/s", "scopes": ["groupchat"], "meetingSurfaces": ["sidePanel"]}]});
+    assert_eq!(
+        meeting_panel(&surfaces, "groupchat").config_url,
+        "https://x.example/s"
+    );
+    let http = json!({"staticTabs": [{"entityId": "p", "contentUrl": "http://x.example/p", "scopes": ["groupchat"], "context": ["meetingSidePanel"]}]});
+    assert_eq!(meeting_panel(&http, "groupchat"), MeetingPanel::default());
 }

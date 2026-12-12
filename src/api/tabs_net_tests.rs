@@ -512,6 +512,7 @@ fn conversation_tab(id: &str, can_converse: bool) -> Tab {
         config_url: String::new(),
         creator: String::new(),
         lie: false,
+        meeting_side_panel: false,
     }
 }
 

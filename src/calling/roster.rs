@@ -80,6 +80,16 @@ pub struct Participant {
     /// That state's skin tone (its `content.skinTone`, 0..=5): Teams draws
     /// their hand in it.
     pub hand_tone: u8,
+    /// Their network strength as their client publishes it (Teams'
+    /// `clientMediaUfd` state, content `{type: 78 NetworkStatusIndicator,
+    /// value}`): 0 unknown, 1 good, 2 poor, 3 bad (Teams' QualityLevel);
+    /// Teams draws their bars on their tile while it's poor or bad
+    /// (TASK-0646).
+    pub network: u8,
+    /// The update carried published states (on the participant or an
+    /// endpoint); one that only names someone keeps their network level.
+    #[serde(skip)]
+    pub states_known: bool,
     /// Their spotlight's state id (Teams' "spotlight" published state):
     /// spotlighted for everyone.
     pub spotlight: Option<String>,
@@ -279,6 +289,60 @@ pub fn subscription_roster_delta(json: &str) -> Option<Vec<Participant>> {
     delta_on(json, "subscription/rosterUpdate")
 }
 
+/// Teams' NetworkStatusIndicator quality event type.
+const NETWORK_STATUS_INDICATOR: u64 = 78;
+
+/// A participant's network strength from their `clientMediaUfd` published
+/// states, on the participant or on any of their endpoints (Teams'
+/// extractEndpointQuality: the worst one); 0 when none says.
+pub fn network_of(p: &serde_json::Value) -> u8 {
+    let states = |v: Option<&serde_json::Value>| -> Vec<serde_json::Value> {
+        v.and_then(|s| s.as_array()).cloned().unwrap_or_default()
+    };
+    let mut all = states(p.get("publishedStates"));
+    if let Some(eps) = p.get("endpoints").and_then(|e| e.as_object()) {
+        for ep in eps.values() {
+            all.extend(states(ep.get("publishedStates")));
+        }
+    }
+    if let Some(eps) = p.get("endpointDetails").and_then(|e| e.as_array()) {
+        for ep in eps {
+            all.extend(states(ep.get("publishedStates")));
+        }
+    }
+    all.iter()
+        .filter(|s| s.get("stateType").and_then(|t| t.as_str()) == Some(NETWORK_STATE))
+        .filter_map(|s| {
+            let c = s.get("content")?;
+            // (The content is JSON, sent as a string.)
+            let c = match c {
+                serde_json::Value::String(t) => {
+                    serde_json::from_str::<serde_json::Value>(t).ok()?
+                }
+                other => other.clone(),
+            };
+            (c.get("type")?.as_u64()? == NETWORK_STATUS_INDICATOR)
+                .then(|| c.get("value")?.as_u64())?
+        })
+        .max()
+        .map_or(0, |v| v.min(3) as u8)
+}
+
+/// Whether a participant's update carries their endpoints' published
+/// states (where clients publish their network level). Participant-level
+/// states alone (a raised hand) say nothing about it.
+pub fn states_present(p: &serde_json::Value) -> bool {
+    p.get("endpoints")
+        .and_then(|e| e.as_object())
+        .is_some_and(|eps| eps.values().any(|ep| ep.get("publishedStates").is_some()))
+        || p.get("endpointDetails")
+            .and_then(|e| e.as_array())
+            .is_some_and(|eps| eps.iter().any(|ep| ep.get("publishedStates").is_some()))
+}
+
+/// Teams' published state type for a client's media diagnostics.
+pub const NETWORK_STATE: &str = "clientMediaUfd";
+
 /// A roster participant's "raiseHands" published state.
 fn hand_state(p: &serde_json::Value) -> Option<&serde_json::Value> {
     p.get("publishedStates")?
@@ -409,6 +473,8 @@ fn delta_on(json: &str, prefix: &str) -> Option<Vec<Participant>> {
                             .to_string()
                     }),
                     hand_rank: hand_state(p).and_then(|s| s.get("typeRank")?.as_i64()),
+                    network: network_of(p),
+                    states_known: states_present(p) || network_of(p) > 0,
                     hand_tone: hand_state(p)
                         .and_then(|s| s.pointer("/content/skinTone")?.as_u64())
                         .map_or(0, |t| t.min(5) as u8),
@@ -946,6 +1012,10 @@ pub fn apply(roster: &mut Vec<Participant>, delta: Vec<Participant>) {
                         p.rename_seq = x.rename_seq;
                     }
                 }
+                // Nor their network level, unless it carries their states.
+                if !p.states_known {
+                    p.network = x.network;
+                }
                 *x = p
             }
             None => roster.push(p),
@@ -1184,6 +1254,58 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn others_network_is_their_published_client_media_state() {
+        let state = |v: u64| {
+            serde_json::json!({"stateType": "clientMediaUfd", "level": "endpoint",
+            "content": format!("{{\"id\":\"p\",\"type\":78,\"value\":{v},\"mediaType\":0,\"isLocalSource\":true}}")})
+        };
+        let p = serde_json::json!({"endpoints": {"e1": {"publishedStates": [state(2)]}, "e2": {"publishedStates": [state(3)]}}});
+        assert_eq!(network_of(&p), 3);
+        let q = serde_json::json!({"publishedStates": [state(1), {"stateType": "raiseHands"}]});
+        assert_eq!(network_of(&q), 1);
+        // Another quality event, or none: unknown.
+        let other = serde_json::json!({"publishedStates": [{"stateType": "clientMediaUfd", "content": "{\"type\":12,\"value\":3}"}]});
+        assert_eq!(network_of(&other), 0);
+        assert_eq!(network_of(&serde_json::json!({})), 0);
+        // The meeting carries the content as an object too.
+        let obj = serde_json::json!({"publishedStates": [{"stateType": "clientMediaUfd", "content": {"type": 78, "value": 2}}]});
+        assert_eq!(network_of(&obj), 2);
+        // An update that only names someone keeps their level; one with
+        // their states (and none of this kind) says Good again.
+        let ev = |p: serde_json::Value| {
+            let ev = serde_json::json!({"callAgentPath": "conversation/rosterUpdate/", "body": {"participants": {"8:orgid:ann": p}}});
+            roster_delta(&ev.to_string()).unwrap()
+        };
+        let mut roster = ev(
+            serde_json::json!({"state": "active", "details": {"displayName": "Ann"},
+            "endpoints": {"e1": {"publishedStates": [state(3)]}}}),
+        );
+        assert_eq!(roster[0].network, 3);
+        apply(
+            &mut roster,
+            ev(serde_json::json!({"state": "active", "details": {"displayName": "Ann"}})),
+        );
+        assert_eq!(roster[0].network, 3);
+        // Nor does a participant-level state such as a raised hand.
+        apply(
+            &mut roster,
+            ev(
+                serde_json::json!({"state": "active", "details": {"displayName": "Ann"},
+                "publishedStates": [{"stateType": "raiseHands", "content": {"skinTone": 0}}]}),
+            ),
+        );
+        assert_eq!(roster[0].network, 3);
+        apply(
+            &mut roster,
+            ev(
+                serde_json::json!({"state": "active", "details": {"displayName": "Ann"},
+            "endpoints": {"e1": {"publishedStates": []}}}),
+            ),
+        );
+        assert_eq!(roster[0].network, 0);
+    }
 
     /// TASK-0497: the participant list is asked for once the call shows,
     /// and live roster updates can land before its answer.

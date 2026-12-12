@@ -18,6 +18,8 @@
 //   those with n objects;
 // - MEMPROBE_POPUPS=1: every closed popup (QQuickPopup) by objects, with
 //   its owners;
+// - MEMPROBE_KILLPOPUPS=<n> (with MEMPROBE_POPUPS=1): deletes every closed
+//   popup of n objects or more and logs what they held;
 // - MEMPROBE_KILL=all|id,id,...: deletes those TOP subtrees one by one
 //   (largest first), after a GC and malloc_trim each time, and logs what
 //   each held: the allocator's bytes in use (mallinfo2) and RSS and
@@ -334,6 +336,48 @@ void probe()
             for (int d = 0; p && d < 4; d++, p = p->parent())
                 chain += " < " + nameOf(p);
             say(QString("POP %1 %2%3").arg(pops[i].first, 5).arg(nameOf(pops[i].second)).arg(chain));
+        }
+        // MEMPROBE_KILLPOPUPS=<n>: delete every closed popup of n objects or
+        // more (the outermost ones: a nested one goes with its owner) and log
+        // what they held, as if they were made when first opened.
+        const int killMin = qEnvironmentVariableIntValue("MEMPROBE_KILLPOPUPS");
+        if (killMin > 0) {
+            // (Chosen, and held by QPointer, before settle(): a popup the
+            // settling deletes is skipped, never touched.)
+            QList<QPointer<QObject>> doomed;
+            int objs = 0;
+            for (auto &x : pops) {
+                if (x.first < killMin)
+                    continue;
+                bool nested = false;
+                for (QObject *p = x.second->parent(); p && !nested; p = p->parent())
+                    nested = p->inherits("QQuickPopup") && !p->property("visible").toBool() && countOf(p) >= killMin;
+                if (!nested) {
+                    doomed << QPointer<QObject>(x.second);
+                    objs += x.first;
+                }
+            }
+            settle(engine);
+            Mem a = mem();
+            QString pa = priv();
+            for (auto &p : doomed)
+                if (p)
+                    delete p.data();
+            settle(engine);
+            Mem b = mem();
+            say(QString("KILLPOPUPS min=%1 popups=%2 objs=%3 dheap=%4 dmapped=%5 drss=%6 danon=%7 :: before %8 %9 after %10 %11")
+                        .arg(killMin)
+                        .arg(doomed.size())
+                        .arg(objs)
+                        .arg(a.heap - b.heap, 0, 'f', 1)
+                        .arg(a.mapped - b.mapped, 0, 'f', 1)
+                        .arg(a.rss - b.rss, 0, 'f', 1)
+                        .arg(a.anon - b.anon, 0, 'f', 1)
+                        .arg(fmt(a), pa, fmt(b), priv()));
+            // The subtrees listed above may be gone now: nothing after this
+            // runs (MEMPROBE_KILL and the rest would read them).
+            fflush(stderr);
+            return;
         }
     }
     fflush(stderr);

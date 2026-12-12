@@ -7,14 +7,18 @@
 # The AppImage runs on systems with the build machine's glibc or newer, so
 # build it on the oldest system it should support (OST's releases: Ubuntu
 # 26.04). It bundles Qt (QML modules, platform and Wayland plugins,
-# multimedia, QtWebEngine), FFmpeg and webrtc-audio-processing; the system
+# multimedia, QtWebEngine), FFmpeg (built here from a pinned upstream
+# release with only what OST uses: build-ffmpeg.sh) and
+# webrtc-audio-processing; the system
 # provides glibc, the C++ runtime, the GPU stack, PipeWire/ALSA/PulseAudio
 # clients, D-Bus, systemd, the Wayland client libraries and OpenSSL.
 #
 # Needs qmake6 (QMAKE=…), curl, git, cmake, a C++ compiler, pkg-config,
-# patchelf, nlohmann-json, CImg, libpng and libjpeg headers, and LayerShellQt
-# (liblayershellqtinterface6) installed (build-deb.sh --deps-only plus the
-# release workflow's list).
+# patchelf, nlohmann-json, CImg, libpng and libjpeg headers, LayerShellQt
+# (liblayershellqtinterface6) and FFmpeg's build dependencies (nasm and the
+# x264, dav1d, libva, libdrm, OpenSSL, zlib and nv-codec-headers development
+# files) installed (build-deb.sh --deps-only plus the release workflow's
+# list).
 #
 # The build tools, all pinned (bump them together, after checking the new
 # versions' release notes):
@@ -96,6 +100,21 @@ if [ "$(cat "$T/linuxdeploy-plugin-qt.commit" 2>/dev/null)" != "$PLUGIN_QT_COMMI
 fi
 export PATH="$T:$PATH"
 
+# FFmpeg: the pinned upstream release, minimal (build-ffmpeg.sh). Its
+# libraries have the distribution's sonames, so ost-desktop and Qt
+# Multimedia's FFmpeg plugin (both built against the distribution's FFmpeg)
+# load them; linuxdeploy finds them first (it resolves libraries with ldd,
+# which follows LD_LIBRARY_PATH) and so never deploys the distribution's
+# FFmpeg or the libraries only it needs (libass, librist, libsrt, libbluray,
+# GnuTLS, ...). FFMPEG_PREFIX names an FFmpeg build-ffmpeg.sh already made.
+FF=${FFMPEG_PREFIX:-$W/ffmpeg}
+if [ -z "${FFMPEG_PREFIX:-}" ]; then
+  sh "$SRC/desktop/packaging/build-ffmpeg.sh" "$FF" "$T/ffmpeg-build"
+fi
+FF_INFO=$FF/share/doc/ffmpeg/BUILD-INFO
+FF_FILES=$(sed -n 's/^files: //p' "$FF_INFO")
+[ -n "$FF_FILES" ] || { echo "error: $FF_INFO lists no libraries" >&2; exit 1; }
+
 rm -rf "$W/AppDir" "$OUT"
 cd "$W"
 export APPIMAGE_EXTRACT_AND_RUN=1
@@ -121,7 +140,12 @@ export EXTRA_QT_PLUGINS="wayland-shell-integration;wayland-decoration-client;xcb
 EXCLUDES="libstdc++.so* libgcc_s.so* libpipewire-0.3.so* libasound.so* libpulse*.so* libdbus-1.so* libsystemd.so* libwayland-*.so* libssl.so* libcrypto.so* libGL*.so* libEGL*.so* libgbm.so* libdrm.so* libvulkan.so*"
 set --
 for e in $EXCLUDES; do set -- "$@" --exclude-library "$e"; done
+# Every FFmpeg library is deployed by name, not only those something links:
+# ost-desktop may open them itself when first used (TASK-0492), and Qt
+# Multimedia's plugin doesn't need libavfilter.
+for l in $FF_FILES; do set -- "$@" -l "$FF/lib/$l"; done
 
+LD_LIBRARY_PATH="$FF/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
 linuxdeploy-x86_64.AppImage --appdir AppDir "$@" \
   -e "$SRC/target/release/ost-desktop" \
   -e "$SRC/target/release/teams-cli" \
@@ -129,6 +153,17 @@ linuxdeploy-x86_64.AppImage --appdir AppDir "$@" \
   -i "$SRC/desktop/packaging/io.github.RandyNorthrup.ost.png" \
   -l "$LIB/libLayerShellQtInterface.so.6" \
   --plugin qt
+# Every library ffmpeg_lazy opens must be in the bundle: without one of
+# them it opens none, and video backgrounds and the clip editor stop
+# working in the AppImage only. ost-desktop links none of them, so the
+# symbol check below doesn't see them: these are the sonames it was built
+# against (desktop/src/ffmpeg_lazy.cpp), named in the binary.
+ff_lazy=0
+for so in $(strings "$SRC/target/release/ost-desktop" | grep -xE 'lib(avutil|avcodec|avformat|avfilter|swscale)\.so\.[0-9]+' | LC_ALL=C sort -u); do
+  ff_lazy=$((ff_lazy + 1))
+  [ -f "AppDir/usr/lib/$so" ] || { echo "error: $so (ffmpeg_lazy opens it) isn't in the AppImage's libraries" >&2; exit 1; }
+done
+[ "$ff_lazy" = 5 ] || { echo "error: ost-desktop names $ff_lazy FFmpeg sonames for ffmpeg_lazy, not 5" >&2; exit 1; }
 
 # EGL on Wayland, which the Qt plugin doesn't pick, and LayerShellQt's
 # shell (Teams-style banners on Wayland).
@@ -137,6 +172,7 @@ cp "$QTP/wayland-graphics-integration-client/libqt-plugin-wayland-egl.so" AppDir
 cp "$QTP/wayland-shell-integration/liblayer-shell.so" AppDir/usr/plugins/wayland-shell-integration/
 # Their own dependencies come from the bundle too (linuxdeploy sets their
 # RUNPATH).
+LD_LIBRARY_PATH="$FF/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \
 linuxdeploy-x86_64.AppImage --appdir AppDir "$@" \
   --deploy-deps-only AppDir/usr/plugins/wayland-graphics-integration-client \
   --deploy-deps-only AppDir/usr/plugins/wayland-shell-integration
@@ -173,6 +209,69 @@ if [ -n "$missing" ]; then
   exit 1
 fi
 
+# Every FFmpeg library in the bundle is this build's (the same GNU build ID:
+# linuxdeploy only changed its RUNPATH), none is the distribution's, and
+# every FFmpeg symbol anything in the bundle imports is one these
+# libraries define (a component left out can't take an exported function
+# with it unnoticed).
+build_id() { readelf -n "$1" 2>/dev/null | sed -n 's/.*Build ID: //p'; }
+for l in $FF_FILES; do
+  [ -f "AppDir/usr/lib/$l" ] || { echo "error: AppDir/usr/lib/$l is missing (nothing deployed this FFmpeg's $l)" >&2; exit 1; }
+  [ "$(build_id "AppDir/usr/lib/$l")" = "$(build_id "$FF/lib/$l")" ] \
+    || { echo "error: AppDir/usr/lib/$l isn't build-ffmpeg.sh's (the distribution's was deployed)" >&2; exit 1; }
+done
+for f in AppDir/usr/lib/libav*.so* AppDir/usr/lib/libsw*.so* AppDir/usr/lib/libpostproc*.so*; do
+  [ -e "$f" ] || continue
+  case " $FF_FILES " in *" $(basename "$f") "*) ;; *) echo "error: $f isn't part of build-ffmpeg.sh's FFmpeg" >&2; exit 1 ;; esac
+done
+for l in $FF_FILES; do nm -D --defined-only "AppDir/usr/lib/$l"; done | awk '{print $NF}' | sed 's/@@*/@/' | sort -u > "$W/ffmpeg-defined"
+find AppDir -type f \( -name '*.so*' -o -path 'AppDir/usr/bin/*' -o -path 'AppDir/usr/libexec/*' \) -exec sh -c '
+  for f; do nm -D --undefined-only "$f" 2>/dev/null | awk -v f="$f" "{print \$NF, f}"; done' sh {} + \
+  | grep -E '@(LIBAV|LIBSW)' | sort -u > "$W/ffmpeg-imported"
+unresolved=$(awk 'NR == FNR { have[$1] = 1; next } !($1 in have)' "$W/ffmpeg-defined" "$W/ffmpeg-imported")
+if [ -n "$unresolved" ]; then
+  echo "error: FFmpeg symbols the bundle imports that build-ffmpeg.sh's FFmpeg lacks:" >&2
+  echo "$unresolved" >&2
+  exit 1
+fi
+rm -f "$W/ffmpeg-defined" "$W/ffmpeg-imported"
+# The distribution's FFmpeg still gets traced where a plugin's deployment
+# resolves its libraries without LD_LIBRARY_PATH: the file of the same name
+# already in the bundle (this build's) stays, but that FFmpeg's own
+# dependencies (libbluray, libgme, librist, libsrt, librsvg, GnuTLS, ...)
+# are deployed beside it. Those this FFmpeg doesn't need go again once
+# nothing in the bundle needs them.
+closure() { for f; do ldd "$f" 2>/dev/null | awk '$2 == "=>" && $3 ~ /^\// { print $1 }'; done | LC_ALL=C sort -u; }
+sys_ff=""
+for l in $FF_FILES; do
+  p=$(ldconfig -p | awk -v n="$l" '$1 == n { print $NF; exit }')
+  [ -n "$p" ] && sys_ff="$sys_ff $p"
+done
+if [ -n "$sys_ff" ]; then
+  # shellcheck disable=SC2086  # paths without spaces
+  closure $sys_ff > "$W/sys-ff-deps"
+  ff_paths=""
+  for l in $FF_FILES; do ff_paths="$ff_paths $FF/lib/$l"; done
+  # shellcheck disable=SC2086
+  (LD_LIBRARY_PATH="$FF/lib" && export LD_LIBRARY_PATH && closure $ff_paths) > "$W/ff-deps"
+  only=$(LC_ALL=C comm -23 "$W/sys-ff-deps" "$W/ff-deps")
+  while :; do
+    find AppDir -type f \( -name '*.so*' -o -path 'AppDir/usr/bin/*' -o -path 'AppDir/usr/libexec/*' \) -exec readelf -d {} + 2>/dev/null \
+      | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | LC_ALL=C sort -u > "$W/needed"
+    gone=0
+    for l in $only; do
+      case " $FF_FILES " in *" $l "*) continue ;; esac
+      if [ -e "AppDir/usr/lib/$l" ] && ! grep -qxF "$l" "$W/needed"; then
+        echo "not needed (the distribution's FFmpeg's dependency): $l"
+        rm -f "AppDir/usr/lib/$l"
+        gone=1
+      fi
+    done
+    [ "$gone" = 1 ] || break
+  done
+  rm -f "$W/sys-ff-deps" "$W/ff-deps" "$W/needed"
+fi
+
 # Whatever a plugin's own deployment brought in from the excluded set goes.
 # shellcheck disable=SC2086  # each entry is a glob (libGL*.so*), expanded on purpose
 for e in $EXCLUDES; do rm -f AppDir/usr/lib/$e; done
@@ -206,16 +305,23 @@ install -Dm644 "$SRC/desktop/packaging/io.github.RandyNorthrup.ost.metainfo.xml"
   AppDir/usr/share/metainfo/io.github.RandyNorthrup.ost.metainfo.xml
 
 # Licences. OST's own and its third-party notices in usr/share/doc/ost; for
-# every bundled library (Qt is LGPL-3.0, FFmpeg LGPL/GPL, ...): its Ubuntu
+# every bundled library (Qt is LGPL-3.0, ...): its Ubuntu
 # package's copyright file in usr/share/doc/<package>/copyright, the
 # licence texts those files refer to in usr/share/common-licenses, and
 # BUNDLED-LIBRARIES.md, which names each library's package, version and
 # source package (bundled-libraries.sh; the release attaches that source as
 # ost-<version>-bundled-libraries-source.tar, fetch-bundled-sources.sh).
+# FFmpeg (GPL-3.0-or-later as built) isn't an Ubuntu package: its licence
+# and BUILD-INFO are in usr/share/doc/ffmpeg, and its source release and
+# build script are in the same source archive.
 D=AppDir/usr/share/doc/ost
 install -Dm644 "$SRC/LICENSE" "$D/LICENSE"
 install -Dm644 "$SRC/desktop/THIRD-PARTY-NOTICES.md" "$D/THIRD-PARTY-NOTICES.md"
 install -Dm644 "$SRC/THIRD-PARTY-NOTICES-teams-cli.md" "$D/THIRD-PARTY-NOTICES-teams-cli.md"
+# FFmpeg's licence and BUILD-INFO (what was built, from what source), which
+# bundled-libraries.sh lists it by.
+mkdir -p AppDir/usr/share/doc/ffmpeg
+cp "$FF"/share/doc/ffmpeg/* AppDir/usr/share/doc/ffmpeg/
 sh "$SRC/desktop/packaging/bundled-libraries.sh" --copyright AppDir "$V" "$D/BUNDLED-LIBRARIES.md"
 
 # AppRun: OST, or teams-cli ("<AppImage> teams-cli …", or the AppImage

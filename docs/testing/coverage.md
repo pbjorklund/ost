@@ -89,6 +89,14 @@ request code against a local HTTPS server instead
 Tests that use it run on one thread (plain `#[tokio::test]`). Nothing they
 do reaches the network, the keyring or the real configuration.
 
+The desktop's tests use the same server (`desktop/src/backend_net_tests.rs`,
+`work_location_net_tests.rs`): ost-desktop's dev-dependency on the engine
+turns on its `test-support` feature, which compiles `test_support` and the
+hooks above into test builds only (a release build never has them, and
+without a server started on the thread they do nothing). The engine's own
+`#[cfg(test)]` stand-ins for files on disk don't apply there, so desktop
+tests use it only for code that keeps nothing on disk.
+
 ## Left out of the measurement
 
 Only code that can't run in CI is left out: it needs hardware (cameras,
@@ -129,6 +137,8 @@ left out, side by side in the run's summary. Quote both.
 | `desktop/src/camera_feed.rs` | 133 | The `CameraFeed` QML item: opens a real camera (PipeWire, the Camera portal or V4L2) for the clip recorder and face capture. |
 | `desktop/src/clip_mask.rs` | 124 | The `ClipMask` QML item: segments frames from the clip recorder's camera video sink and paints the mask on the Qt scene graph. |
 | `desktop/src/lock_watch.rs` | 38 | The machine's lock state from logind on the system bus (`LockedHint`, suspend and resume). |
+| `desktop/src/hfp_calls.rs` | ~420 | A Bluetooth headset's answer and hang-up (TASK-0223): OST's calls offered as ModemManager's modem and call objects under its name on the system and session buses, for PipeWire's HFP gateway (`hfp.rs`'s side), and the bus I/O around them: taking and releasing the name, asking the bus who a caller is and who holds the name, and the call objects' signals. Left out under the hardware and system-bus rule, as `hfp.rs` and `lock_watch.rs` are, with the coordinator's approval (TASK-0657, 2026-12-10): 523 lines, 354 of them not covered, before its decisions moved out. Those decisions (whose commands count, the caller id, the modem the gateway reads, how OST's call becomes ModemManager's call states, what asking for the name came to and why the buttons aren't offered) are in `hfp_calls_logic.rs`, measured and unit-tested; `hfp_calls_bus_tests.rs` still runs the objects over a private D-Bus connection. |
+| `desktop/src/room_ble.rs` | ~190 | Room audio's Bluetooth discovery and a Teams Rooms device's beacon: BlueZ (org.bluez on the system bus) asked for its objects, discovery started and stopped on the adapter, and the beacon registered as an LE advertisement. Left out under the hardware and system-bus rule, with the coordinator's approval (TASK-0657, 2026-12-10): 344 lines, 211 of them not covered, before its decisions moved out. Those decisions (who wants a scan and when the scan task starts or stops, the rooms and phones heard and for how long, BlueZ's adapters, their power, a device's signal and manufacturer data, the beacon's data) are in `room_ble_logic.rs`, measured and unit-tested. |
 | `desktop/src/window_tool.rs` | 27 | The `WindowTool` QML item: asks the compositor (through Qt's native window) whether its window is shown and places it in a layer-shell layer. |
 | `desktop/src/key_typer.rs` | 20 | The `KeyTyper` QML item: sends real key events into its own window. |
 | `src/calling/call_test.rs` | 1,169 | The Test call: a real call to Microsoft's echo service (live Trouter session and media relays). Its parsing is tested. |

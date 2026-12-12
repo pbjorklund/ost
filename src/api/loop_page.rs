@@ -178,8 +178,12 @@ fn keep_until(now: Instant, expires_in: Option<u64>) -> Instant {
 /// each against its own server, so each test thread keeps its own.
 fn token_key(scope: &str) -> String {
     let key = scope.to_string();
-    #[cfg(test)]
-    let key = format!("{key}\n{:?}", std::thread::current().id());
+    #[cfg(any(test, feature = "test-support"))]
+    let key = if crate::config::test_config::isolated() {
+        format!("{key}\n{:?}", std::thread::current().id())
+    } else {
+        key
+    };
     key
 }
 
@@ -214,23 +218,21 @@ pub async fn token(scopes: &[String], force_refresh: bool) -> Result<(String, bo
     Ok((t, false))
 }
 
-/// Forget the Loop host's tokens (sign-out).
-#[cfg(not(test))]
+/// Forget the Loop host's tokens (sign-out). A test forgets only its own
+/// thread's (other threads' tests keep theirs).
 pub fn clear() {
+    #[cfg(any(test, feature = "test-support"))]
+    if crate::config::test_config::isolated() {
+        let mine = format!("\n{:?}", std::thread::current().id());
+        if let Ok(mut c) = TOKENS.lock()
+            && let Some(map) = c.as_mut()
+        {
+            map.retain(|k, _| !k.ends_with(&mine));
+        }
+        return;
+    }
     if let Ok(mut c) = TOKENS.lock() {
         *c = None;
-    }
-}
-
-/// Forget this test thread's Loop tokens (a test's sign-in or sign-out;
-/// other threads' tests keep theirs).
-#[cfg(test)]
-pub fn clear() {
-    let mine = format!("\n{:?}", std::thread::current().id());
-    if let Ok(mut c) = TOKENS.lock()
-        && let Some(map) = c.as_mut()
-    {
-        map.retain(|k, _| !k.ends_with(&mine));
     }
 }
 

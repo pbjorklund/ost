@@ -7,7 +7,53 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ## [Unreleased]
 
+### Added
+
+- Calls: with a second call taken and the first on hold, Merge Calls brings
+  the held person into the call ("Choose a call to merge", as Teams
+  desktop), which becomes a group call (TASK-0631).
+
+- Calls: Transfer and Consult open Teams' Transfer the call and Consult then
+  transfer the call dialogs: suggestions, the person's chip, Transfer to an
+  audio call or to their work voicemail, a call topic for the recipient
+  (48 characters), Ring back when your organization allows it, and Start a
+  call / Open chat for a consult; while a transfer goes through the call
+  reads "Transferring to …" with the bar's controls disabled, and a
+  refused one comes back held with "Couldn't reach …" (TASK-0622).
+
+- Calls: an incoming call's notification says why it reached you, as Teams
+  does: Forwarded by, Call for (a delegator or a call queue), Transferred
+  by, On behalf of, with that person's picture; a private line's, a group's
+  and a call topic's second line; and forwarded or delegated calls ring
+  with the ringtone chosen for them. Ctrl+Shift+J joins from a Meeting
+  started notification and Ctrl+Shift+R opens its chat (TASK-0606).
+- Calls: History now comes from Teams' call history service, as many calls
+  as your organization allows (up to 3,000), and a missed call with a
+  voicemail is one entry with a voicemail icon; the Voicemail filter lists
+  them (TASK-0606, TASK-0630).
+- Calls: when the connection goes during a call, the call says "Hold on"
+  and waits up to 90 seconds for it; if it doesn't come back, the call
+  window says it dropped and offers Call back or Rejoin. A call you hang up
+  within seconds of connecting asks why, as Teams does (for those who turned
+  the call quality survey on). A queue's call someone else answered says
+  who (TASK-0628).
+
 ### Changed
+
+- Calls: ending a call closes its window at once, as Teams does, instead of
+  showing "Call ended" for two seconds (TASK-0628).
+- Calls: holding and resuming a call is announced to screen readers;
+  Transfer and Consult hold the call first and leave it held on Cancel; the
+  dial pad is always usable (TASK-0622).
+- Calls: Speed dial is kept in your account (your contacts' speed dial tag),
+  so Teams and OST show the same list (TASK-0630).
+- Calls: a group chat's call asks "Are you sure you want to call everyone
+  in the group?" first when the chat has more than two people, and a call
+  waiting over your call beeps every 5 seconds instead of ringing, as
+  Teams does (TASK-0606).
+- Calls: the dial box takes several people, as chips; Call rings them all
+  in your group chat with exactly them (a new one when there's none), as
+  Teams does (TASK-0630).
 
 - Memory: OST holds far less while it sits idle. What isn't on screen is
   made the first time it's opened instead of at start: OneDrive, search

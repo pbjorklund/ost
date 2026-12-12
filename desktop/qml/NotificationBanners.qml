@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls
@@ -31,7 +32,55 @@ import QtMultimedia
 Window {
     id: root
     title: qsTr("OST notifications")
-    flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
+    // Teams' toasts never take the keyboard from the window you type in.
+    // The window refuses focus until you ask for it (Ctrl+Alt+T, or a click
+    // in Send a quick reply) and refuses again once it lets go: on Wayland
+    // the layer surface takes no keys until then (a compositor without a
+    // layer shell, which would focus every window it maps, gets the
+    // desktop's notifications instead: ost_banner_support); on X11 a banner
+    // is a tooltip-type window (override-redirect, never focused by the
+    // window manager), shown again as a focusable tool window while it has
+    // the keyboard.
+    property bool takesKeys: false
+    readonly property bool x11: Qt.platform.pluginName === "xcb"
+    flags: x11 && !takesKeys
+        ? Qt.ToolTip | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
+        : Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | (x11 ? Qt.BypassWindowManagerHint : 0) | (takesKeys ? 0 : Qt.WindowDoesNotAcceptFocus)
+    // (X11: a window's type changes only as it's mapped again.)
+    function remap() { if (x11 && visible) { visible = false; reveal() } }
+    // The keyboard left the banners: back to refusing it.
+    onActiveFocusItemChanged: if (!activeFocusItem && takesKeys) { takesKeys = false; Qt.callLater(remap) }
+    /// Take the keyboard (the flag lifted first), then focus `item`.
+    function takeKeys(item) {
+        const asked = !takesKeys
+        takesKeys = true
+        remap()
+        keysFor = item
+        // (Wayland: the compositor activates the surface only once it has
+        // committed its new keyboard interactivity; KWin refused the
+        // activation asked for in the same frame. So: a frame, and the
+        // activation as it's swapped, which commits the change.)
+        if (asked && !x11) { activateOnFrame = true; activateLater.tries = 0; activateLater.restart(); requestUpdate() }
+        else Qt.callLater(activateNow)
+    }
+    property Item keysFor: null
+    property bool activateOnFrame: false
+    function activateNow() { root.requestActivate(); if (keysFor) keysFor.forceActiveFocus(Qt.ShortcutFocusReason) }
+    onFrameSwapped: if (activateOnFrame) { activateOnFrame = false; activateNow(); activateLater.restart() }
+    // (The fallback: asked again while the compositor hasn't given it.)
+    Timer {
+        id: activateLater
+        property int tries: 0
+        interval: 150
+        onTriggered: {
+            if (!root.takesKeys || root.activeFocusItem) return
+            // (Still refused after three more: back to refusing the keyboard,
+            // rather than a surface left waiting to take it.)
+            if (++tries > 3) { root.takesKeys = false; root.remap(); return }
+            root.activateNow()
+            restart()
+        }
+    }
     color: "transparent"
     width: 372
     height: Math.max(1, stack.height + 4)
@@ -68,12 +117,15 @@ Window {
     property var order: ({ call: [], high: [], normal: [] })
     property var onScreen: []
     property int rev: 0
+    /// A meeting-started banner is on screen (its keys work).
     ListModel { id: shown }
 
     function priority(t) { return t.kind === "call" ? "call" : t.kind === "msn" ? "high" : "normal" }
     function cardHeight(t) {
         if (!t) return 0
-        if (t.kind === "call") return root.compact ? 114 : 240
+        // Teams' header (who forwarded or transferred the call, the
+        // delegator, the queue) adds 36, 50 in the compact toast.
+        if (t.kind === "call") return (root.compact ? 114 : 240) + (t.header ? (root.compact ? 50 : 36) : 0)
         if (t.kind === "msn") return root.compact ? 130 : 260
         return root.compact ? 76 : (t.quickReply ? 164 : 124)
     }
@@ -84,8 +136,10 @@ Window {
         corner = ["BR", "TR", "BL", "TL"].indexOf(settingsBackend.setting("notificationCorner")) >= 0 ? settingsBackend.setting("notificationCorner") : "BR"
         compact = settingsBackend.setting("notificationSize") === "COMPACT"
         const old = toasts[t.id]
-        // An update to a card you're holding is dropped, as in Teams.
-        if (old && old.pinned) return
+        // An update to a card you're holding is dropped, as in Teams; not a
+        // ringing call's end ("Call was answered by …": Teams' updatable
+        // call queue toast replaces it whatever the pointer does).
+        if (old && old.pinned && !t.answered) return
         t.pinned = false
         t.duration = t.kind === "call" ? 0 : Math.max(1, t.seconds || 5) * 1000
         t.expires = t.kind === "call" ? 0 : Date.now() + 30000
@@ -96,9 +150,14 @@ Window {
         regenerate(t.id)
         // Teams' sound for it (Settings ▸ Notifications ▸ Sound).
         if (!t.silent && t.kind !== "call" && t.sound) {
-            soundLoader.active = true
-            const sound = soundLoader.item
+            root.readDevices(); soundLoader.active = true
+            var sound = soundLoader.item as MediaPlayer
             sound.stop()
+            // (Settings ▸ Devices' speaker as it is now, as Teams switches at
+            // once: the setting doesn't notify, so it's read for each sound,
+            // and the output is only switched when it changed; TASK-0658.)
+            var speaker = root.speakerNow()
+            if (speaker && sound.audioOutput.device.description !== speaker.description) sound.audioOutput.device = speaker
             sound.source = "../assets/sounds/" + t.sound + ".mp3"
             sound.play()
         }
@@ -115,6 +174,8 @@ Window {
         else openChat(t.chatId, t.chatName || "")
         return true
     }
+    /// Test hook: the sound player, once made.
+    function soundForTest() { return soundLoader.item }
     /// Take a banner away (its action ran, it was closed, or it timed out).
     function dismiss(id) {
         forget(id)
@@ -168,6 +229,24 @@ Window {
         if (next.length && !visible) reveal()
         else if (!next.length) visible = false
     }
+    /// Teams' Move focus to toast (Ctrl+Alt+T): the newest banner on
+    /// screen takes the keyboard (Enter opens it, Esc dismisses it, Tab
+    /// goes through its buttons); false when none shows.
+    function focusNewest() {
+        let id = "", at = -1
+        for (const k of onScreen) { const t = toasts[k]; if (t && t.mounted > at) { at = t.mounted; id = k } }
+        if (!id || !visible) return false
+        // (each card's Loader stands at its toast's place in `shown`)
+        for (let i = 0; i < cardRepeater.count; i++) {
+            const slot = cardRepeater.itemAt(i) as Loader
+            const card = slot ? slot.item as Item : null
+            if (shown.get(i).tid === id && card) {
+                root.takeKeys(card)
+                return true
+            }
+        }
+        return false
+    }
     function sync(ids) {
         for (let i = shown.count - 1; i >= 0; i--)
             if (ids.indexOf(shown.get(i).tid) < 0) shown.remove(i)
@@ -181,18 +260,21 @@ Window {
     property bool prepared: false
     function reveal() {
         if (!prepared) { prepared = true; backend.prepareBannerWindow() }
-        backend.placeBannerWindow(corner)
+        place()
         visible = true
-        backend.placeBannerWindow(corner)
+        place()
     }
-    onHeightChanged: if (visible) backend.placeBannerWindow(corner)
-    onCornerChanged: if (visible) backend.placeBannerWindow(corner)
+    function place() { backend.placeBannerWindow(corner) }
+    onHeightChanged: if (visible) place()
+    onCornerChanged: if (visible) place()
+    // Wayland chooses the output when the layer surface is shown.
     onScreenChanged: {
         if (!visible) return
-        // The Wayland layer surface chooses its output when shown.
         visible = false
         Qt.callLater(() => { if (onScreen.length && !visible) reveal() })
     }
+    // (Wayland: the layer surface takes the keyboard only while this holds.)
+    onTakesKeysChanged: backend.bannerWindowKeys(takesKeys)
 
     Timer {
         interval: 100; repeat: true
@@ -214,7 +296,8 @@ Window {
         active: false
         sourceComponent: Component {
             MediaPlayer {
-                audioOutput: AudioOutput { device: root.speaker }
+                // (Made on the speaker chosen now; see add().)
+                audioOutput: AudioOutput { Component.onCompleted: { var d = root.speakerNow(); if (d) device = d } }
                 onErrorOccurred: (e, msg) => console.warn("BANNER sound error", source, msg)
                 onPlayingChanged: if (playing) console.info("BANNER sound", source)
             }
@@ -222,10 +305,30 @@ Window {
     }
     /// The speaker chosen in Settings ▸ Devices (Teams plays notification
     /// sounds there), else the default.
-    MediaDevices { id: outputs }
-    readonly property var speaker: {
+    // (Read just after the main window's first frame, which Main.qml asks
+    // for with readDevices(): reading the devices loads Qt Multimedia's
+    // backend, about 90 ms, which the first frame needn't wait for; and
+    // before the first sound if that comes sooner. TASK-0492.)
+    property MediaDevices outputs: null
+    Component { id: outputsMaker; MediaDevices {} }
+    function readDevices() {
+        if (root.outputs) return
+        root.outputs = outputsMaker.createObject(root)
+        // (Reading the list is what loads the backend, as on main.)
+        root.keepDevices()
+        root.outputs.audioOutputsChanged.connect(root.keepDevices)
+        console.info("BANNER devices", root.outputList.length)
+    }
+    // The speakers as last listed, and the default: asking for them again
+    // asks the sound server each time (a sound read them twice, 3-5 ms;
+    // TASK-0492), so they're kept until they change.
+    property var outputList: []
+    property var outputDefault: null
+    function keepDevices() { root.outputList = root.outputs.audioOutputs; root.outputDefault = root.outputs.defaultAudioOutput }
+    function speakerNow() {
+        if (!root.outputs) return null
         const want = settingsBackend.setting("speakerDevice")
-        return outputs.audioOutputs.find(d => d.description === want || d.id == want) || outputs.defaultAudioOutput
+        return root.outputList.find(d => d.description === want || d.id == want) || root.outputDefault
     }
 
     Column {
@@ -235,6 +338,7 @@ Window {
         spacing: 8
         bottomPadding: 8
         Repeater {
+            id: cardRepeater
             model: shown
             delegate: Loader {
                 id: slot
@@ -279,6 +383,10 @@ Window {
             cursorShape: Qt.PointingHandCursor
             onClicked: card.activated()
         }
+        activeFocusOnTab: true
+        // (The keyboard's ring while it holds the focus: Teams' 2 px
+        // strokeFocus2 edge.)
+        Rectangle { anchors.fill: parent; z: 50; radius: parent.radius; color: "transparent"; visible: card.activeFocus; border.width: 2; border.color: "white" }
         Keys.onEscapePressed: if (toast) root.dismiss(toast.id)
         Keys.onReturnPressed: card.activated()
         Accessible.role: Accessible.Grouping
@@ -450,7 +558,8 @@ Window {
             clip: true
             font.family: theme.font; font.pixelSize: 14
             color: theme.onFill(qr, "white"); selectionColor: theme.hc("#7579EB", "#1AEBFF"); selectedTextColor: theme.hc("white", "#000000")
-            onActiveFocusChanged: if (activeFocus) root.requestActivate()
+            // (Focus inside the banner never asks for the keyboard by
+            // itself: only a click here or Ctrl+Alt+T does.)
             Keys.onReturnPressed: event => { if (!(event.modifiers & Qt.ShiftModifier)) qr.send() }
             Keys.onEnterPressed: qr.send()
             Text {
@@ -464,7 +573,7 @@ Window {
         }
         MouseArea {
             anchors.fill: field; cursorShape: Qt.IBeamCursor
-            onPressed: mouse => { root.requestActivate(); field.forceActiveFocus(); mouse.accepted = false }
+            onPressed: mouse => { root.takeKeys(field); mouse.accepted = false }
         }
         HeadButton {
             small: true
@@ -605,7 +714,7 @@ Window {
                         Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Reply"); font.family: theme.font; font.pixelSize: 12; color: "white" }
                     }
                     HoverHandler { id: replyHover; cursorShape: Qt.PointingHandCursor }
-                    MouseArea { anchors.fill: parent; onClicked: { sc.replying = true; compactReply.input.forceActiveFocus() } }
+                    MouseArea { anchors.fill: parent; onClicked: { sc.replying = true; root.takeKeys(compactReply.input) } }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Reply")
                 }
@@ -782,6 +891,14 @@ Window {
             id: cc
             color: root.fill
             readonly property string peer: toast ? (toast.title || "") : ""
+            // Teams' second line: "is calling you", "… from a group", the
+            // private line, a spam verdict, the call's topic (TASK-0606).
+            readonly property string line: toast && toast.answered ? toast.answered
+                                           : toast && toast.subtitle !== undefined && toast.subtitle !== "" ? toast.subtitle
+                                           : (toast && toast.header === undefined ? qsTr("is calling you") : "")
+            readonly property var header: toast ? (toast.header || null) : null
+            // The header pushes the caller down: 36 (compact 50).
+            readonly property real down: header ? (root.compact ? 50 : 36) : 0
             // The backplate: the caller's picture (or initials) covering the
             // card, blurred (Teams' 10 px), inside the card's rounded corners.
             Item {
@@ -830,10 +947,52 @@ Window {
                 MoreButton {}
                 HeadButton { icon: "dismiss-20"; label: qsTr("Dismiss notification"); onClicked: cc.ignore() }
             }
-            Picture { visible: !root.compact; x: 140; y: 50; size: 80; toast: cc.toast }
+            // Teams' header (notifications-app's calling notification:
+            // the person's 36 px picture, 10 before "Forwarded by" over
+            // their name in semibold), under the title row.
+            Item {
+                visible: !!cc.header
+                x: 16; y: root.compact ? 12 : 44; width: 328; height: 36
+                Avatar {
+                    size: 36
+                    name: cc.header ? cc.header.name : "?"
+                    photoId: cc.header ? (cc.header.mri || "") : ""
+                }
+                Column {
+                    x: 46; width: (root.compact ? headButtons.x : parent.width) - x - 4
+                    Text {
+                        width: parent.width; height: root.compact ? 16 : 20
+                        verticalAlignment: Text.AlignVCenter
+                        textFormat: Text.PlainText
+                        text: cc.header ? cc.header.title : ""; elide: Text.ElideRight
+                        font.family: theme.font; font.pixelSize: 14
+                        color: "white"
+                    }
+                    Text {
+                        width: parent.width; height: 20
+                        verticalAlignment: Text.AlignVCenter
+                        textFormat: Text.PlainText
+                        text: cc.header ? cc.header.name : ""; elide: Text.ElideRight
+                        font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                        color: "white"
+                    }
+                }
+                // The compact toast's buttons move up to the header.
+                Row {
+                    id: headButtons
+                    visible: root.compact
+                    anchors.right: parent.right; anchors.rightMargin: -4
+                    height: 23.33
+                    MoreButton { small: true }
+                    HeadButton { small: true; icon: "dismiss-20"; label: qsTr("Dismiss notification"); onClicked: cc.ignore() }
+                }
+                Accessible.role: Accessible.StaticText
+                Accessible.name: cc.header ? cc.header.title + " " + cc.header.name : ""
+            }
+            Picture { visible: !root.compact; x: 140; y: 50 + cc.down; size: 80; toast: cc.toast }
             Text {
                 visible: !root.compact
-                x: 16; y: 142; width: 328; height: 16
+                x: 16; y: 142 + cc.down; width: 328; height: 16
                 horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
                 textFormat: Text.PlainText
                 text: cc.peer; elide: Text.ElideRight
@@ -842,19 +1001,21 @@ Window {
             }
             Text {
                 visible: !root.compact
-                x: 16; y: 158; width: 328; height: 16
+                x: 16; y: 158 + cc.down; width: 328; height: 16
                 horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
-                text: qsTr("is calling you")  // Teams says it for video calls too
+                textFormat: Text.PlainText
+                text: cc.line  // Teams says it for video calls too
+                elide: Text.ElideRight
                 font.family: theme.font; font.pixelSize: 14
                 color: "white"
             }
 
-            Picture { visible: root.compact; x: 16; y: 14; toast: cc.toast }
+            Picture { visible: root.compact; x: 16; y: 14 + cc.down; toast: cc.toast }
             Item {
                 visible: root.compact
-                x: 74; y: 12; width: 274; height: 23.33
+                x: 74; y: 12 + cc.down; width: 274; height: 23.33
                 Text {
-                    width: callButtons.x - 4; height: parent.height
+                    width: (cc.header ? parent.width : callButtons.x) - 4; height: parent.height
                     verticalAlignment: Text.AlignVCenter
                     textFormat: Text.PlainText
                     text: cc.peer; elide: Text.ElideRight
@@ -863,6 +1024,7 @@ Window {
                 }
                 Row {
                     id: callButtons
+                    visible: !cc.header
                     anchors.right: parent.right; height: parent.height
                     MoreButton { small: true }
                     HeadButton { small: true; icon: "dismiss-20"; label: qsTr("Dismiss notification"); onClicked: cc.ignore() }
@@ -870,19 +1032,26 @@ Window {
             }
             Text {
                 visible: root.compact
-                x: 74; y: 37.33; width: 274; height: 16
+                x: 74; y: 37.33 + cc.down; width: 274; height: 16
                 verticalAlignment: Text.AlignVCenter
-                text: qsTr("is calling you")  // Teams says it for video calls too
+                textFormat: Text.PlainText
+                text: cc.line  // Teams says it for video calls too
+                elide: Text.ElideRight
                 font.family: theme.font; font.pixelSize: 14
                 color: "white"
             }
 
             Row {
-                x: 16; y: root.compact ? 70 : 192
+                visible: !cc.toast || !cc.toast.answered
+                x: 16; y: (root.compact ? 70 : 192) + cc.down
                 spacing: 8
-                CallButton { icon: "video-filled"; label: qsTr("Accept with video"); onClicked: cc.waiting ? root.acceptWaitingCall(true) : root.acceptCall(true) }
-                CallButton { icon: "call-filled-24"; label: qsTr("Accept with audio"); onClicked: cc.waiting ? root.acceptWaitingCall(false) : root.acceptCall(false) }
-                CallButton { icon: "call-end-filled"; label: qsTr("Decline call"); decline: true; onClicked: cc.waiting ? root.declineWaitingCall() : root.declineCall() }
+                // Teams offers no video for a queue's call or a phone call;
+                // its buttons share the row (flex-grow), 8 apart.
+                readonly property bool video: !cc.toast || cc.toast.videoAllowed !== false
+                readonly property real each: (328 - spacing * (video ? 2 : 1)) / (video ? 3 : 2)
+                CallButton { visible: parent.video; width: parent.each; icon: "video-filled"; label: qsTr("Accept with video"); onClicked: cc.waiting ? root.acceptWaitingCall(true) : root.acceptCall(true) }
+                CallButton { width: parent.each; icon: "call-filled-24"; label: qsTr("Accept with audio"); onClicked: cc.waiting ? root.acceptWaitingCall(false) : root.acceptCall(false) }
+                CallButton { width: parent.each; icon: "call-end-filled"; label: qsTr("Decline call"); decline: true; onClicked: cc.waiting ? root.declineWaitingCall() : root.declineCall() }
             }
             readonly property bool waiting: !!toast && !!toast.waiting
             // Ignore: the ringing stops; the call isn't declined.

@@ -65,6 +65,10 @@ Popup {
             [qsTr("Start audio call"), "Alt+Shift+A", "StartAudioCallInChat"], [qsTr("Accept audio call"), "Ctrl+Shift+S", "AcceptIncomingCallWithAudio"],
             [qsTr("Accept video call"), "Ctrl+Shift+A", "AcceptIncomingCallWithVideo"], [qsTr("Decline call"), "Ctrl+Shift+D", "RejectIncomingCall"],
             [qsTr("Schedule a meeting"), "Alt+N", "ScheduleMeeting"] ] },
+        // Teams 26304's Activity feed section (testpc2 2026-12-09).
+        { title: qsTr("Activity feed"), items: [
+            [qsTr("See all unread activities"), "Ctrl+Alt+U", "ActivityUnreadFilter"], [qsTr("Filter Activity by @mentions only"), "Ctrl+Alt+M", "ActivityMentionsFilter"],
+            [qsTr("Mark all activities as read"), "Shift+Esc", "ActivityMarkAllAsRead"] ] },
         { title: qsTr("Debug"), items: [
             [qsTr("Download log files"), "Ctrl+Alt+Shift+1", "DownloadLogFiles"] ] }
     ]

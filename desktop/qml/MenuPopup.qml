@@ -125,7 +125,7 @@ Popup {
     /// Rows' `tip` under the row, centred, its arrow on top (Teams' title
     /// bar history menus) instead of after it.
     property bool tipBelow: false
-    function rowLabelX(i) { return radioColumn ? radioLabelX : i.tag ? 56 : checkColumn ? (i.icon ? 54 : 30) : perItemIcons ? (i.icon ? 30 : 6) : labelX }
+    function rowLabelX(i) { var ic = !!i.icon || !!i.image; return radioColumn ? radioLabelX : i.tag ? 56 : checkColumn ? (ic ? 54 : 30) : perItemIcons ? (ic ? 30 : 6) : labelX }
     /// OneDrive's viewer menus (Preview's Share ▾ and ···): a dark Fabric
     /// callout, #1B1A19, padding 4, rows 36 tall with radius 2, #F3F2F1.
     property bool darkCallout: false
@@ -906,7 +906,7 @@ Popup {
                     }
                     Text {
                         id: rowLabel
-                        x: row.modelData.toggle ? 60 : row.modelData.zoom ? 8 : root.viewStyle && !row.modelData.icon ? 10 : root.rowLabelX(row.modelData); y: row.wrapped ? 6 : (parent.height - height) / 2
+                        x: row.modelData.toggle ? 60 : row.modelData.zoom ? 8 : root.viewStyle && !row.modelData.icon && !row.modelData.image ? 10 : root.rowLabelX(row.modelData); y: row.wrapped ? 6 : (parent.height - height) / 2
                         width: parent.width - x - 6 - (secondaryText.visible ? secondaryText.implicitWidth + 8 : 0)
                             - (root.wrapLabels && row.modelData.keys ? 24 + keysText.implicitWidth : 0)
                             - (row.modelData.pill ? pillBadge.width + root.keysMargin + 8 : 0)

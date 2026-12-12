@@ -31,6 +31,10 @@ pub struct IncomingCall {
     /// `callNotification.conversationType` "groupCall"), measured
     /// 2026-11-18 on a Teams group chat's Audio call.
     group_thread: Option<String>,
+    /// What Teams' toast says besides the caller (forwarded, delegated,
+    /// a queue's call, private line, spam, topic), from the push and,
+    /// once attached, the full invitation.
+    context: super::call_toast::ToastContext,
 }
 
 /// A ringing call's group chat, when it is a group call.
@@ -65,11 +69,13 @@ impl IncomingCall {
             .is_some()
         {
             let group_thread = group_thread_of(&v);
+            let context = super::call_toast::ToastContext::from_push(&v);
             return Some(Self {
                 notification: None,
                 forked: Some(v),
                 attached: None,
                 group_thread,
+                context,
             });
         }
         let notification = super::parse_call_notification(json)?;
@@ -85,6 +91,7 @@ impl IncomingCall {
             forked: None,
             attached: None,
             group_thread: group_thread_of(&v),
+            context: super::call_toast::ToastContext::from_push(&v),
         })
     }
 
@@ -94,11 +101,24 @@ impl IncomingCall {
         self.group_thread.as_deref()
     }
 
+    /// What Teams' incoming-call toast says about the call besides who
+    /// calls.
+    pub fn toast_context(&self) -> &super::call_toast::ToastContext {
+        &self.context
+    }
+
     /// The caller's display name, or "Unknown caller".
     pub fn caller_name(&self) -> String {
         self.caller_field("displayName")
             .filter(|n| !n.trim().is_empty())
             .unwrap_or_else(|| crate::i18n::tr_id("Unknown caller", "calling:k7mbq3lf2"))
+    }
+
+    /// The callback tag its attach (the video probe) would have given it
+    /// (TASK-0661): an invitation joined instead of answered leaves it, so
+    /// its late events aren't the joined call's.
+    pub fn callback_tag(&self) -> Option<String> {
+        self.forked.as_ref().and_then(answered_call_tag)
     }
 
     /// The caller's MRI (for example `8:orgid:<oid>`).
@@ -186,7 +206,16 @@ impl IncomingCall {
     /// full invitation is kept for answering.
     pub fn probed(&mut self, attached: Result<CallNotification>) {
         match attached {
-            Ok(n) => self.attached = Some(n),
+            Ok(n) => {
+                if let Some(inv) = n.call_invitation.as_ref() {
+                    self.context.merge_invitation(&serde_json::json!({
+                        "spamProperties": inv.spam_properties,
+                        "customContext": inv.custom_context,
+                        "transferor": inv.transferor,
+                    }));
+                }
+                self.attached = Some(n)
+            }
             Err(e) => tracing::info!("Early attach failed: {:#}", e),
         }
     }
@@ -269,7 +298,12 @@ struct LocalParticipant {
     display_name: String,
     endpoint_id: String,
     participant_id: String,
+    /// Our Trouter callback base, with this call's tag in it when it has
+    /// one (`…/x<tag>/`): its events then carry it as `callTag`.
     trouter_surl: String,
+    /// This call's callback tag ([`answered_call_tag`]), as a placed
+    /// call's ([`super::outgoing::new_call_tag`]).
+    call_tag: Option<String>,
 }
 
 impl LocalParticipant {
@@ -828,16 +862,40 @@ pub(crate) async fn request_resume(
     Ok(())
 }
 
+/// How a call is handed on (Teams' Transfer the call dialog, V2; its
+/// callTransferService `transferCall`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TransferHow {
+    /// Consult then transfer: our consult call with the target (its
+    /// `links.replace`), which the transferred call replaces.
+    pub replaces: Option<String>,
+    /// "Transfer to their work voicemail" (`transferCallToVoicemail`).
+    pub to_voicemail: bool,
+    /// "Include a call topic for the recipient": shown on their toast.
+    pub topic: Option<String>,
+    /// "Ring back if there's no answer." (safe transfer V2).
+    pub ring_back: bool,
+}
+
+/// The longest call topic Teams' dialog takes ("0/48 characters").
+pub const TRANSFER_TOPIC_MAX: usize = 48;
+
 /// Teams' transfer request (`callTransfer`, as its calling stack builds
-/// it: the target, our transferor details, the acceptance and completion
-/// callbacks). A consult-then-transfer names the consult call it replaces,
-/// `replacementDetails {replaces: <that call's links.replace>}`, so the
-/// target's consult call is swapped for the transferred one.
+/// it, calling-pluginless `lG`: the target, our transferor details, the
+/// acceptance and completion callbacks). A consult-then-transfer names the
+/// consult call it replaces, `replacementDetails {replaces: <that call's
+/// links.replace>}`, so the target's consult call is swapped for the
+/// transferred one. A transfer to voicemail sets the target's
+/// `endpointType: "voicemail"` and carries nothing else; an audio transfer
+/// carries Teams' `transferContext` (`{customContext: {callDetails:
+/// {callTopic}}}`, the topic the target's toast shows), and a safe one
+/// (Ring back) `disableForwardingAndUnanswered: true`, so the call comes
+/// back to us rather than going to their voicemail or forwarding.
 pub fn transfer_body(
     target: &str,
     transferor: serde_json::Value,
     cb: impl Fn(&str) -> String,
-    replaces: Option<&str>,
+    how: &TransferHow,
 ) -> Result<serde_json::Value> {
     let oid = crate::identity::work_object_id(target).context("Not a person to transfer to")?;
     if uuid::Uuid::parse_str(oid).is_err() {
@@ -853,8 +911,29 @@ pub fn transfer_body(
             },
         }
     });
-    if let Some(r) = replaces {
-        body["callTransfer"]["replacementDetails"] = serde_json::json!({ "replaces": r });
+    let t = &mut body["callTransfer"];
+    if let Some(r) = &how.replaces {
+        t["replacementDetails"] = serde_json::json!({ "replaces": r });
+    } else if how.to_voicemail {
+        t["target"]["endpointType"] = "voicemail".into();
+    } else {
+        let mut details = serde_json::json!({});
+        if let Some(topic) = how
+            .topic
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+        {
+            details["callTopic"] = topic
+                .chars()
+                .take(TRANSFER_TOPIC_MAX)
+                .collect::<String>()
+                .into();
+        }
+        t["transferContext"] = serde_json::json!({ "customContext": { "callDetails": details } });
+        if how.ring_back {
+            t["disableForwardingAndUnanswered"] = true.into();
+        }
     }
     Ok(body)
 }
@@ -915,8 +994,9 @@ pub(crate) async fn request_park(
 }
 
 /// Hand the call to someone else (Teams' Transfer): the call controller
-/// rings `target` (an `8:orgid:` MRI) and connects them in our place; with
-/// `replaces`, it swaps them into the consult call we have with them.
+/// rings `target` (an `8:orgid:` MRI) and connects them in our place (see
+/// [`TransferHow`]: into the consult call we have with them, their
+/// voicemail, with a topic or a ring back).
 /// `transferor`: our participant details; `cb`: makes our callback URLs.
 pub(crate) async fn request_transfer(
     http: &reqwest::Client,
@@ -925,9 +1005,9 @@ pub(crate) async fn request_transfer(
     target: &str,
     transferor: serde_json::Value,
     cb: impl Fn(&str) -> String,
-    replaces: Option<&str>,
+    how: &TransferHow,
 ) -> Result<()> {
-    let body = transfer_body(target, transferor, cb, replaces)?;
+    let body = transfer_body(target, transferor, cb, how)?;
     cc_request(
         http,
         skype_token,
@@ -1309,6 +1389,14 @@ impl ActiveCall {
         &mut self.webrtc
     }
 
+    /// Its media session's call health counts, while it has one (not
+    /// while an operation has it out).
+    pub fn media_health(&self) -> Option<std::sync::Arc<super::call_health::Media>> {
+        self.webrtc
+            .as_ref()
+            .map(webrtc_audio::WebRtcAudioSession::health)
+    }
+
     /// Pick up what the attach's join answer says about the meeting's
     /// recorder.
     fn with_conversation(mut self) -> Self {
@@ -1424,6 +1512,45 @@ impl ActiveCall {
             recorder
                 .command(&http, &token, &me, &call_id, command, &meeting)
                 .await
+        })
+    }
+
+    /// Merge a held call's person into this answered call (Teams' Merge
+    /// Calls, its P2P-into-P2P merge): this call becomes a group call on
+    /// `thread_id` (the chat of everyone in both calls) and each person is
+    /// added with the leg they replace in the held call
+    /// ([`super::outgoing::merge_body`]), as an outgoing call does
+    /// ([`super::outgoing::OutgoingCall::merge_in_request`]). The held call
+    /// is left afterwards.
+    pub fn merge_in_request(
+        &self,
+        auth: &CallAuth,
+        thread_id: &str,
+        people: &[super::outgoing::MergePerson],
+    ) -> Request<()> {
+        let Some(link) = self.conversation_link("addParticipant") else {
+            return super::call_request::failed(anyhow::anyhow!("No addParticipant link"));
+        };
+        let Some(me) = self.me.as_ref() else {
+            return super::call_request::failed(anyhow::anyhow!("Not in the call's conversation"));
+        };
+        let mut from = me.json();
+        from["languageId"] = "en-US".into();
+        let body = super::outgoing::merge_body(&from, thread_id, people, |p| me.callback(p));
+        tracing::info!(people = people.len(), "merging calls");
+        let (http, token) = (auth.http.clone(), auth.skype_token.clone());
+        Box::pin(async move {
+            cc_request(
+                &http,
+                &token,
+                reqwest::Method::POST,
+                &link,
+                &body,
+                "Merging calls",
+            )
+            .await?;
+            tracing::info!("merge requested");
+            Ok(())
         })
     }
 
@@ -1759,6 +1886,12 @@ impl ActiveCall {
         }
     }
 
+    /// This call's callback tag (its events carry it as `callTag`), when
+    /// it was answered with one (TASK-0661).
+    pub fn call_tag(&self) -> Option<&str> {
+        self.me.as_ref()?.call_tag.as_deref()
+    }
+
     /// The merge leg last seen for `mri`.
     pub fn remote_leg(&self, mri: &str) -> Option<serde_json::Value> {
         self.remote_legs.get(&mri.to_ascii_lowercase()).cloned()
@@ -1886,14 +2019,12 @@ impl ActiveCall {
         })
     }
 
-    /// Transfer the call to `target` (an `8:orgid:` MRI); `replaces`: our
-    /// consult call with them (its `links.replace`), for consult then
-    /// transfer.
+    /// Transfer the call to `target` (an `8:orgid:` MRI), as `how` says.
     pub fn transfer_request(
         &self,
         auth: &CallAuth,
         target: &str,
-        replaces: Option<&str>,
+        how: &TransferHow,
     ) -> Request<()> {
         let Some(me) = self.me.clone() else {
             return super::call_request::failed(anyhow::anyhow!("Transfer needs a Teams call"));
@@ -1906,7 +2037,7 @@ impl ActiveCall {
             "participantId": me.participant_id, "languageId": "en-US",
         });
         let (http, token) = (auth.http.clone(), auth.skype_token.clone());
-        let (target, replaces) = (target.to_string(), replaces.map(str::to_string));
+        let (target, how) = (target.to_string(), how.clone());
         Box::pin(async move {
             request_transfer(
                 &http,
@@ -1915,7 +2046,7 @@ impl ActiveCall {
                 &target,
                 details,
                 |p| me.callback(p),
-                replaces.as_deref(),
+                &how,
             )
             .await
         })
@@ -2938,13 +3069,42 @@ fn local_participant(forked: Option<&serde_json::Value>) -> Result<LocalParticip
     let participant_id = forked
         .and_then(|v| str_at(v, "/callNotification/to/participantId"))
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    let call_tag = forked.and_then(answered_call_tag);
+    let trouter_surl = match &call_tag {
+        Some(tag) => tagged_surl(&trouter_surl, tag),
+        None => trouter_surl,
+    };
     Ok(LocalParticipant {
         id: mri,
         display_name: config.display_name().unwrap_or_default(),
         endpoint_id,
         participant_id,
         trouter_surl,
+        call_tag,
     })
+}
+
+/// An answered call's callback tag (TASK-0661): Teams' calling stack gives
+/// each call its own callbacks, so two calls with the same person (their
+/// Teams on two devices) are never mixed up; OST's placed calls have tags
+/// for that, and so does an answered one. Made from its call id, so the
+/// callbacks given as it's attached (the video probe) and as it's
+/// answered carry the same one.
+fn answered_call_tag(forked: &serde_json::Value) -> Option<String> {
+    let id = str_at(forked, "/debugContent/callId").filter(|i| !i.is_empty())?;
+    // FNV-1a, 48 bits: 12 hex digits, as a placed call's tag.
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in id.bytes() {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    Some(format!("{:012x}", h & 0xffff_ffff_ffff))
+}
+
+/// The Trouter callback base with a call's tag in it (`…/x<tag>/`), as a
+/// placed call's.
+fn tagged_surl(surl: &str, tag: &str) -> String {
+    format!("{}/x{tag}/", surl.trim_end_matches('/'))
 }
 
 fn invitation_link(
@@ -3222,6 +3382,14 @@ pub enum EndReason {
     /// to this device" there: code 0, subCode 5027, its
     /// isMeetingTransferred).
     Transferred,
+    /// The meeting wants a (new) CAPTCHA: the answer was wrong (403 /
+    /// 6521) or missing (400 / 6500). Teams joins again with one
+    /// (isCaptchaEnabledOnRetry).
+    CaptchaRequired,
+    /// The pre-meeting consent wasn't given (403 / 5859).
+    ConsentRequired,
+    /// An email-passcode user isn't on the invite list (403 / 5861).
+    EmailNotInvited,
 }
 
 impl EndReason {
@@ -3232,6 +3400,9 @@ impl EndReason {
             EndReason::TimedOutInLobby => "notAdmittedForLongTime",
             EndReason::Removed => "removed",
             EndReason::Transferred => "transferred",
+            EndReason::CaptchaRequired => "captchaRequired",
+            EndReason::ConsentRequired => "consentRequired",
+            EndReason::EmailNotInvited => "emailNotInvited",
         }
     }
 }
@@ -3244,6 +3415,15 @@ pub fn end_reason(json: &str) -> Option<EndReason> {
     let end = body.get("callEnd").unwrap_or(body);
     let code = end.get("code").and_then(|c| c.as_u64())?;
     let sub = end.get("subCode").and_then(|c| c.as_u64())?;
+    // The meeting's checks (Teams' join denials, TASK-0625).
+    if let Some(d) = super::join_checks::join_denial(code as i64, sub as i64) {
+        return Some(match d {
+            super::join_checks::JoinDenial::CaptchaFailed
+            | super::join_checks::JoinDenial::CaptchaMissing => EndReason::CaptchaRequired,
+            super::join_checks::JoinDenial::ConsentRequired => EndReason::ConsentRequired,
+            super::join_checks::JoinDenial::EmailNotInvited => EndReason::EmailNotInvited,
+        });
+    }
     if code != 0 {
         return None;
     }
@@ -3285,13 +3465,8 @@ impl ActiveCall {
         self.park_request(auth).await
     }
 
-    pub async fn transfer(
-        &self,
-        auth: &CallAuth,
-        target: &str,
-        replaces: Option<&str>,
-    ) -> Result<()> {
-        self.transfer_request(auth, target, replaces).await
+    pub async fn transfer(&self, auth: &CallAuth, target: &str, how: &TransferHow) -> Result<()> {
+        self.transfer_request(auth, target, how).await
     }
 
     pub async fn acknowledge_answer(&self, auth: &CallAuth, link: &str) -> Result<()> {
@@ -3375,6 +3550,33 @@ impl CallAuth {
 
 #[cfg(test)]
 mod tests {
+    /// An answered call's tag comes from its call id: the same for its
+    /// attach and its answer, another for another call, none without one
+    /// (TASK-0661); its callbacks go under it, as a placed call's.
+    #[test]
+    fn an_answered_calls_tag_is_its_call_ids() {
+        let call = |id: &str| serde_json::json!({ "debugContent": { "callId": id } });
+        let a = super::answered_call_tag(&call("0b7c2d6e-aaaa-4bbb-8ccc-0123456789ab")).unwrap();
+        assert_eq!(a.len(), 12);
+        assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_eq!(
+            Some(a.clone()),
+            super::answered_call_tag(&call("0b7c2d6e-aaaa-4bbb-8ccc-0123456789ab"))
+        );
+        assert_ne!(
+            Some(a.clone()),
+            super::answered_call_tag(&call("0b7c2d6e-aaaa-4bbb-8ccc-0123456789ac"))
+        );
+        assert_eq!(super::answered_call_tag(&serde_json::json!({})), None);
+        assert_eq!(super::answered_call_tag(&call("")), None);
+        let surl = super::tagged_surl("https://trouter.example/v4/f/abc/", &a);
+        assert_eq!(surl, format!("https://trouter.example/v4/f/abc/x{a}/"));
+        assert!(
+            super::signaling::trouter_callback(&surl, "ep", "conversation/rosterUpdate/")
+                .contains(&format!("/x{a}/callAgent/"))
+        );
+    }
+
     #[test]
     fn a_failed_resume_keeps_the_call_resumable() {
         let mut link = Some("https://cc.example/resume".to_string());
@@ -3504,7 +3706,13 @@ mod tests {
     fn transfers_are_teams_and_consult_names_the_call_it_replaces() {
         let me = serde_json::json!({ "id": "8:orgid:a", "endpointId": "e", "participantId": "p", "languageId": "en-US" });
         let t = "8:orgid:4287e791-1b98-4963-8b94-281c50472683";
-        let blind = transfer_body(t, me.clone(), |p| format!("cb/{p}"), None).unwrap();
+        let blind = transfer_body(
+            t,
+            me.clone(),
+            |p| format!("cb/{p}"),
+            &TransferHow::default(),
+        )
+        .unwrap();
         assert_eq!(blind["callTransfer"]["target"]["id"], t);
         assert_eq!(blind["callTransfer"]["transferor"]["details"], me);
         assert!(blind["callTransfer"]["transferor"]["authorizationToken"].is_null());
@@ -3513,23 +3721,79 @@ mod tests {
             "cb/call/transferCompletion/"
         );
         assert!(blind["callTransfer"].get("replacementDetails").is_none());
+        // Teams' blind transfer always carries the (empty) call details.
+        assert_eq!(
+            blind["callTransfer"]["transferContext"],
+            serde_json::json!({ "customContext": { "callDetails": {} } })
+        );
+        assert!(
+            blind["callTransfer"]
+                .get("disableForwardingAndUnanswered")
+                .is_none()
+        );
+        assert!(
+            blind["callTransfer"]["target"]
+                .get("endpointType")
+                .is_none()
+        );
         let consult = transfer_body(
             t,
-            me,
+            me.clone(),
             |p| format!("cb/{p}"),
-            Some("https://cc/consult/replace"),
+            &TransferHow {
+                replaces: Some("https://cc/consult/replace".into()),
+                ..Default::default()
+            },
         )
         .unwrap();
         assert_eq!(
             consult["callTransfer"]["replacementDetails"],
             serde_json::json!({ "replaces": "https://cc/consult/replace" })
         );
+        assert!(consult["callTransfer"].get("transferContext").is_none());
+        // Their work voicemail: the target's endpoint type, nothing else.
+        let vm = transfer_body(
+            t,
+            me.clone(),
+            |p| format!("cb/{p}"),
+            &TransferHow {
+                to_voicemail: true,
+                topic: Some("ignored".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            vm["callTransfer"]["target"],
+            serde_json::json!({ "id": t, "endpointType": "voicemail" })
+        );
+        assert!(vm["callTransfer"].get("transferContext").is_none());
+        // A topic (trimmed, at most 48 characters) and a ring back.
+        let topic = transfer_body(
+            t,
+            me,
+            |p| format!("cb/{p}"),
+            &TransferHow {
+                topic: Some(format!("  {}  ", "x".repeat(60))),
+                ring_back: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            topic["callTransfer"]["transferContext"]["customContext"]["callDetails"]["callTopic"],
+            "x".repeat(TRANSFER_TOPIC_MAX)
+        );
+        assert_eq!(
+            topic["callTransfer"]["disableForwardingAndUnanswered"],
+            true
+        );
         assert!(
             transfer_body(
                 "4:+14255550100",
                 serde_json::json!({}),
                 |p| p.to_string(),
-                None
+                &TransferHow::default()
             )
             .is_err()
         );
@@ -3713,6 +3977,25 @@ mod tests {
         assert_eq!(
             end_reason(r#"{"callEnd":{"code":480,"subCode":5854}}"#),
             None
+        );
+        // The meeting's checks (TASK-0625).
+        assert_eq!(
+            end_reason(
+                r#"{"callAgentPath":"call/end/","body":{"callEnd":{"code":403,"subCode":6521}}}"#
+            ),
+            Some(EndReason::CaptchaRequired)
+        );
+        assert_eq!(
+            end_reason(r#"{"callEnd":{"code":400,"subCode":6500}}"#).map(|r| r.key()),
+            Some("captchaRequired")
+        );
+        assert_eq!(
+            end_reason(r#"{"callEnd":{"code":403,"subCode":5859}}"#),
+            Some(EndReason::ConsentRequired)
+        );
+        assert_eq!(
+            end_reason(r#"{"callEnd":{"code":403,"subCode":5861}}"#).map(|r| r.key()),
+            Some("emailNotInvited")
         );
         assert!(is_renegotiation_event(
             r#"{"callAgentPath":"call/mediaRenegotiation/","body":{}}"#

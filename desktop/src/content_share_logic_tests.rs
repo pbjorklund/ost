@@ -31,10 +31,16 @@ fn ids(placed: &str, answered: Option<&str>) -> CallIds {
 #[test]
 fn a_reply_finds_its_meetings_content() {
     let mut shown = ContentShare::default();
-    let mut held = Some(ContentShare {
-        held_for: "held-call".into(),
-        ..Default::default()
-    });
+    let mut held = vec![
+        ContentShare {
+            held_for: "older-held-call".into(),
+            ..Default::default()
+        },
+        ContentShare {
+            held_for: "held-call".into(),
+            ..Default::default()
+        },
+    ];
     let placed = ids("placed-call", None);
     let (_, is_shown) = content_in(&placed, &mut shown, &mut held, "placed-call").unwrap();
     assert!(is_shown);
@@ -49,7 +55,7 @@ fn a_reply_finds_its_meetings_content() {
             .unwrap()
             .1
     );
-    let mut none = None;
+    let mut none: Vec<ContentShare> = Vec::new();
     assert!(content_in(&answered, &mut shown, &mut none, "held-call").is_none());
 }
 

@@ -81,29 +81,29 @@ Item {
     }
     function play(fromQuality) {
         error = ""
-        if (state_ === "ended") { player.position = 0; player.play(); state_ = "playback"; return }
-        if (localPath) { player.source = localPath; state_ = "playback"; player.play(); surface.forceActiveFocus(); return }
+        if (state_ === "ended") { root.player.position = 0; root.player.play(); state_ = "playback"; return }
+        if (localPath) { needPlayer().source = localPath; state_ = "playback"; root.player.play(); surface.forceActiveFocus(); return }
         state_ = "loading"
         if (oneDrive) { chatBackend.personalVideoLoad(videoClip.id || "", videoClip.url || "", videoClip.name || ""); return }
         chatBackend.videoClipLoad(videoClip.id || "", videoClip.url || "", fromQuality === undefined ? quality : fromQuality)
     }
     function setQuality(q) {
         if (q === quality) return
-        resumeAt = player.position
-        resumePlaying = player.playbackState === MediaPlayer.PlayingState
+        resumeAt = root.player.position
+        resumePlaying = root.player.playbackState === MediaPlayer.PlayingState
         quality = q
         play(q)
     }
     property real resumeAt: 0
     property real seekOnLoad: 0
     property bool resumePlaying: true
-    function skip(ms) { player.position = Math.max(0, Math.min(player.duration, player.position + ms)) }
+    function skip(ms) { root.player.position = Math.max(0, Math.min(root.player.duration, root.player.position + ms)) }
     function closePopups() { speedMenu.close(); optionsMenu.close(); qualityMenu.close(); shortcuts.visible = false }
     readonly property var speeds: [2, 1.8, 1.5, 1.2, 1, 0.8]
     function stepSpeed(dir) {
-        const i = speeds.indexOf(player.playbackRate)
+        const i = speeds.indexOf(root.player.playbackRate)
         const j = Math.max(0, Math.min(speeds.length - 1, (i < 0 ? 4 : i) - dir))
-        player.playbackRate = speeds[j]
+        root.player.playbackRate = speeds[j]
     }
 
     Connections {
@@ -114,25 +114,58 @@ Item {
             if (r.quality !== root.quality) return
             if (r.error) { root.error = r.error; root.state_ = "preview"; return }
             root.qualities = r.qualities || []
-            player.source = r.path
+            root.needPlayer().source = r.path
             root.state_ = "playback"
             // A quality change carries on where it was (once the new file
             // has loaded: seeking before that is lost).
             root.seekOnLoad = root.resumeAt
             root.resumeAt = 0
-            if (root.resumePlaying) player.play(); else player.pause()
+            if (root.resumePlaying) root.player.play(); else root.player.pause()
             root.resumePlaying = true
             surface.forceActiveFocus()
         }
     }
 
-    MediaPlayer {
-        id: player
-        audioOutput: AudioOutput { id: audio }
-        videoOutput: root.fullScreen ? fullVideo : video
-        onPlaybackStateChanged: if (playbackState === MediaPlayer.StoppedState && root.state_ === "playback" && duration > 0 && position >= duration - 250) root.state_ = "ended"
-        onErrorOccurred: (e, s) => { root.error = s; root.state_ = "preview" }
-        onMediaStatusChanged: if ((mediaStatus === MediaPlayer.LoadedMedia || mediaStatus === MediaPlayer.BufferedMedia) && root.seekOnLoad > 0) { position = root.seekOnLoad; root.seekOnLoad = 0 }
+    // The player and its video outputs are made when the pointer first
+    // comes onto the card (or at the first play): a media player or video
+    // output loads Qt Multimedia's backend when it's made, which no longer
+    // loads at start-up, and a chat showing clips shouldn't wait for it
+    // (TASK-0492). Until then `player` and `audio` are stand-ins that read
+    // as stopped.
+    property var mediaPlayer: null
+    readonly property var player: mediaPlayer || idlePlayer
+    readonly property var audio: mediaPlayer ? mediaPlayer.audioOutput : idleAudio
+    /// Where the player draws: the card, or the full-screen window.
+    readonly property var videoTarget: root.fullScreen ? fullVideoLoader.item : videoLoader.item
+    function needPlayer() {
+        if (!mediaPlayer) {
+            videoLoader.active = true
+            fullVideoLoader.active = true
+            const p = playerMaker.createObject(root, { videoOutput: root.videoTarget })
+            p.playbackStateChanged.connect(() => { if (p.playbackState === MediaPlayer.StoppedState && root.state_ === "playback" && p.duration > 0 && p.position >= p.duration - 250) root.state_ = "ended" })
+            p.errorOccurred.connect((e, s) => { root.error = s; root.state_ = "preview" })
+            p.mediaStatusChanged.connect(() => { if ((p.mediaStatus === MediaPlayer.LoadedMedia || p.mediaStatus === MediaPlayer.BufferedMedia) && root.seekOnLoad > 0) { p.position = root.seekOnLoad; root.seekOnLoad = 0 } })
+            mediaPlayer = p
+        }
+        return mediaPlayer
+    }
+    onVideoTargetChanged: if (mediaPlayer) mediaPlayer.videoOutput = videoTarget
+    QtObject {
+        id: idlePlayer
+        readonly property int playbackState: MediaPlayer.StoppedState
+        property real position: 0
+        readonly property real duration: 0
+        readonly property bool hasAudio: false
+        property real playbackRate: 1
+        property url source
+        function play() { root.needPlayer().play() }
+        function pause() {}
+        function stop() {}
+    }
+    QtObject { id: idleAudio; property bool muted: false; property real volume: 1 }
+    Component {
+        id: playerMaker
+        MediaPlayer { audioOutput: AudioOutput {} }
     }
 
     Rectangle { id: hcFill1; anchors.fill: parent; color: "black"; visible: root.state_ === "playback" || root.state_ === "loading" }
@@ -156,11 +189,12 @@ Item {
         fillMode: Image.PreserveAspectCrop
         smooth: true
     }
-    VideoOutput {
-        id: video
+    Loader {
+        id: videoLoader
+        active: false
         anchors.fill: parent
         visible: root.state_ === "playback"
-        fillMode: VideoOutput.PreserveAspectFit
+        sourceComponent: Component { VideoOutput { fillMode: VideoOutput.PreserveAspectFit } }
     }
 
     // Keys and hover over the whole card.
@@ -173,16 +207,16 @@ Item {
             const alt = ev.modifiers & Qt.AltModifier
             if (ev.key === Qt.Key_Escape) { root.closePopups(); ev.accepted = true; return }
             if (!alt) {
-                if (ev.key === Qt.Key_Space) { player.playbackState === MediaPlayer.PlayingState ? player.pause() : player.play(); ev.accepted = true }
+                if (ev.key === Qt.Key_Space) { root.player.playbackState === MediaPlayer.PlayingState ? root.player.pause() : root.player.play(); ev.accepted = true }
                 return
             }
             ev.accepted = true
             switch (ev.key) {
-            case Qt.Key_K: player.playbackState === MediaPlayer.PlayingState ? player.pause() : player.play(); break
+            case Qt.Key_K: root.player.playbackState === MediaPlayer.PlayingState ? root.player.pause() : root.player.play(); break
             case Qt.Key_Return: case Qt.Key_Enter: root.fullScreen = !root.fullScreen; break
-            case Qt.Key_M: audio.muted = !audio.muted; break
-            case Qt.Key_Up: audio.volume = Math.min(1, audio.volume + 0.1); break
-            case Qt.Key_Down: audio.volume = Math.max(0, audio.volume - 0.1); break
+            case Qt.Key_M: root.audio.muted = !root.audio.muted; break
+            case Qt.Key_Up: root.audio.volume = Math.min(1, root.audio.volume + 0.1); break
+            case Qt.Key_Down: root.audio.volume = Math.max(0, root.audio.volume - 0.1); break
             case Qt.Key_X: root.stepSpeed(1); break
             case Qt.Key_Z: root.stepSpeed(-1); break
             case Qt.Key_L: root.skip(10000); break
@@ -191,15 +225,15 @@ Item {
             case Qt.Key_Left: root.skip(-15000); break
             case Qt.Key_G: shortcuts.visible = true; break
             default:
-                if (ev.key >= Qt.Key_0 && ev.key <= Qt.Key_9) player.position = player.duration * (ev.key - Qt.Key_0) / 10
+                if (ev.key >= Qt.Key_0 && ev.key <= Qt.Key_9) root.player.position = root.player.duration * (ev.key - Qt.Key_0) / 10
                 else ev.accepted = false
             }
         }
-        HoverHandler { id: cardHover }
+        HoverHandler { id: cardHover; onHoveredChanged: if (hovered) root.needPlayer() }
         // Clicking the video plays or pauses it (Teams' player).
         TapHandler {
             enabled: root.state_ === "playback"
-            onTapped: { surface.forceActiveFocus(); player.playbackState === MediaPlayer.PlayingState ? player.pause() : player.play() }
+            onTapped: { surface.forceActiveFocus(); root.player.playbackState === MediaPlayer.PlayingState ? root.player.pause() : root.player.play() }
         }
     }
 
@@ -280,7 +314,7 @@ Item {
         z: 7
         FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: "white" }
         HoverHandler { id: removeHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: { player.stop(); root.removeRequested() } }
+        TapHandler { onTapped: { root.player.stop(); root.removeRequested() } }
         ToolTip.visible: removeHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Remove video clip")
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Remove video clip")
@@ -347,7 +381,7 @@ Item {
     Item {
         id: controls
         anchors.fill: parent
-        visible: root.state_ === "playback" && !shortcuts.visible && (cardHover.hovered || player.playbackState !== MediaPlayer.PlayingState || speedMenu.opened || optionsMenu.opened || qualityMenu.opened)
+        visible: root.state_ === "playback" && !shortcuts.visible && (cardHover.hovered || root.player.playbackState !== MediaPlayer.PlayingState || speedMenu.opened || optionsMenu.opened || qualityMenu.opened)
         Rectangle {
             anchors.bottom: parent.bottom; width: parent.width; height: 64
             gradient: Gradient {
@@ -360,14 +394,14 @@ Item {
             id: bar
             x: 8; y: parent.height - 8 - 32 - 4 - 12
             width: parent.width - 16; height: 12
-            readonly property real frac: player.duration > 0 ? player.position / player.duration : 0
+            readonly property real frac: root.player.duration > 0 ? root.player.position / root.player.duration : 0
             Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 4; radius: 2; color: theme.hc("#66FFFFFF", "#000000") }
             Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width * bar.frac; height: 4; radius: 2; color: theme.hc("white", "#000000") }
             Rectangle { x: parent.width * bar.frac - 6; width: 12; height: 12; radius: 6; color: theme.hc("white", "#000000") }
             MouseArea {
                 anchors.fill: parent; anchors.topMargin: -4; anchors.bottomMargin: -4
                 cursorShape: Qt.PointingHandCursor
-                function seek(mx) { if (player.duration > 0) player.position = Math.max(0, Math.min(1, mx / bar.width)) * player.duration }
+                function seek(mx) { if (root.player.duration > 0) root.player.position = Math.max(0, Math.min(1, mx / bar.width)) * root.player.duration }
                 onPressed: m => seek(m.x)
                 onPositionChanged: m => { if (pressed) seek(m.x) }
             }
@@ -397,18 +431,18 @@ Item {
         Row {
             x: 8; y: parent.height - 8 - 32
             CtlButton {
-                readonly property bool playing: player.playbackState === MediaPlayer.PlayingState
+                readonly property bool playing: root.player.playbackState === MediaPlayer.PlayingState
                 icon: playing ? "pause-20" : "play-20"
                 label: playing ? qsTr("Pause") : qsTr("Play")
-                onClicked: playing ? player.pause() : player.play()
+                onClicked: playing ? root.player.pause() : root.player.play()
             }
             CtlButton { icon: "skip-back-10-20"; label: qsTr("Skip 10 seconds backward"); onClicked: root.skip(-10000) }
             CtlButton { icon: "skip-forward-10-20"; label: qsTr("Skip 10 seconds forward"); onClicked: root.skip(10000) }
             CtlButton {
-                enabledCtl: player.hasAudio
-                icon: !player.hasAudio || audio.muted || audio.volume === 0 ? "speaker-mute-20" : "speaker-2-20"
-                label: !player.hasAudio ? qsTr("This video has no sound") : audio.muted ? qsTr("Unmute (%1 + M)").arg("Alt") : qsTr("Mute (%1 + M)").arg("Alt")
-                onClicked: audio.muted = !audio.muted
+                enabledCtl: root.player.hasAudio
+                icon: !root.player.hasAudio || root.audio.muted || root.audio.volume === 0 ? "speaker-mute-20" : "speaker-2-20"
+                label: !root.player.hasAudio ? qsTr("This video has no sound") : root.audio.muted ? qsTr("Unmute (%1 + M)").arg("Alt") : qsTr("Mute (%1 + M)").arg("Alt")
+                onClicked: root.audio.muted = !root.audio.muted
             }
         }
         Row {
@@ -417,8 +451,8 @@ Item {
             CtlButton { enabledCtl: false; icon: "closed-caption-20"; label: qsTr("This video doesn't contain closed captions.") }
             CtlButton {
                 id: speedBtn
-                text: player.playbackRate + "x"
-                label: qsTr("Playback speed is %1").arg(player.playbackRate)
+                text: root.player.playbackRate + "x"
+                label: qsTr("Playback speed is %1").arg(root.player.playbackRate)
                 onClicked: speedMenu.opened ? speedMenu.close() : speedMenu.openAt(speedBtn)
             }
             CtlButton {
@@ -427,7 +461,7 @@ Item {
                 onClicked: optionsMenu.opened ? optionsMenu.close() : optionsMenu.openAt(optionsCtl)
             }
             CtlButton { icon: "full-screen-maximize-20"; label: root.fullScreen ? qsTr("Exit Fullscreen") : qsTr("Full screen"); onClicked: root.fullScreen = !root.fullScreen }
-            CtlButton { visible: root.oneDrive; icon: "open-20"; label: qsTr("Open in browser"); onClicked: { player.pause(); root.openInBrowser() } }
+            CtlButton { visible: root.oneDrive; icon: "open-20"; label: qsTr("Open in browser"); onClicked: { root.player.pause(); root.openInBrowser() } }
         }
     }
 
@@ -494,8 +528,8 @@ Item {
     DarkMenu {
         id: speedMenu
         minRow: 80.7
-        rows: root.speeds.map(s => ({ label: s + "x", checked: player.playbackRate === s }))
-        onPickedRow: i => { player.playbackRate = root.speeds[i]; close() }
+        rows: root.speeds.map(s => ({ label: s + "x", checked: root.player.playbackRate === s }))
+        onPickedRow: i => { root.player.playbackRate = root.speeds[i]; close() }
     }
     readonly property string qualityLabel: {
         if (!quality) return qsTr("Auto")
@@ -582,27 +616,32 @@ Item {
         color: "black"
         title: qsTr("Video Clip")
         onClosing: root.fullScreen = false
-        VideoOutput { id: fullVideo; anchors.fill: parent; fillMode: VideoOutput.PreserveAspectFit }
+        Loader {
+            id: fullVideoLoader
+            active: false
+            anchors.fill: parent
+            sourceComponent: Component { VideoOutput { fillMode: VideoOutput.PreserveAspectFit } }
+        }
         Item {
             anchors.fill: parent
             focus: true
             Keys.onEscapePressed: root.fullScreen = false
-            Keys.onSpacePressed: player.playbackState === MediaPlayer.PlayingState ? player.pause() : player.play()
-            TapHandler { onTapped: player.playbackState === MediaPlayer.PlayingState ? player.pause() : player.play() }
+            Keys.onSpacePressed: root.player.playbackState === MediaPlayer.PlayingState ? root.player.pause() : root.player.play()
+            TapHandler { onTapped: root.player.playbackState === MediaPlayer.PlayingState ? root.player.pause() : root.player.play() }
             TapHandler { acceptedButtons: Qt.LeftButton; onDoubleTapped: root.fullScreen = false }
         }
     }
 
     // Test hooks (--videoclip-test).
-    function stateForTest() { return { state: state_, quality: quality, qualities: qualities, error: error, position: player.position, duration: player.duration, hasAudio: player.hasAudio, rate: player.playbackRate, source: String(player.source) } }
+    function stateForTest() { return { state: state_, quality: quality, qualities: qualities, error: error, position: root.player.position, duration: root.player.duration, hasAudio: root.player.hasAudio, rate: root.player.playbackRate, source: String(root.player.source) } }
     function openSpeedForTest() { speedMenu.openAt(speedBtn) }
     function openOptionsForTest() { optionsMenu.openAt(optionsCtl) }
     function openQualityForTest() { qualityMenu.openAt(optionsCtl) }
     function closeMenusForTest() { closePopups() }
     function showShortcutsForTest(on) { shortcuts.visible = on }
-    function pauseForTest() { player.pause() }
-    function resumeForTest() { player.play() }
-    function seekForTest(frac) { player.position = player.duration * frac }
+    function pauseForTest() { root.player.pause() }
+    function resumeForTest() { root.player.play() }
+    function seekForTest(frac) { root.player.position = root.player.duration * frac }
     function openClipMenuForTest() { clipMenu.popup(optionsBtn, optionsBtn.width - clipMenu.width, optionsBtn.height + 4) }
 
     Accessible.role: Accessible.Grouping
