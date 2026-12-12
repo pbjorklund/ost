@@ -1415,7 +1415,7 @@ Window {
     }
     NotificationBanners {
         id: banners
-        screen: window.screen
+        targetScreen: window.screen
         onOpenChat: (chatId, chatName) => window.openNotifiedChat(chatId, chatName)
         onOpenView: view => {
             if (view !== "reminders" && view.indexOf("activity:") !== 0) return

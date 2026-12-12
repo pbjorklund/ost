@@ -32,15 +32,10 @@ import QtMultimedia
 Window {
     id: root
     title: qsTr("OST notifications")
-    // Teams' toasts never take the keyboard from the window you type in.
-    // The window refuses focus until you ask for it (Ctrl+Alt+T, or a click
-    // in Send a quick reply) and refuses again once it lets go: on Wayland
-    // the layer surface takes no keys until then (a compositor without a
-    // layer shell, which would focus every window it maps, gets the
-    // desktop's notifications instead: ost_banner_support); on X11 a banner
-    // is a tooltip-type window (override-redirect, never focused by the
-    // window manager), shown again as a focusable tool window while it has
-    // the keyboard.
+    required property var targetScreen
+    // Only take focus for Ctrl+Alt+T or a click in Send a quick reply.
+    // Wayland uses layer-shell keyboard interactivity; X11 switches from
+    // a tooltip to a focusable tool window.
     property bool takesKeys: false
     readonly property bool x11: Qt.platform.pluginName === "xcb"
     flags: x11 && !takesKeys
@@ -259,6 +254,10 @@ Window {
     }
     property bool prepared: false
     function reveal() {
+        // Before the first map Qt can pick the output containing (0, 0).
+        // Put the hidden window on the requested output before layer-shell binds it.
+        screen = targetScreen
+        if (!x11) { x = targetScreen.virtualX; y = targetScreen.virtualY }
         if (!prepared) { prepared = true; backend.prepareBannerWindow() }
         place()
         visible = true
@@ -267,8 +266,7 @@ Window {
     function place() { backend.placeBannerWindow(corner) }
     onHeightChanged: if (visible) place()
     onCornerChanged: if (visible) place()
-    // Wayland chooses the output when the layer surface is shown.
-    onScreenChanged: {
+    onTargetScreenChanged: {
         if (!visible) return
         visible = false
         Qt.callLater(() => { if (onScreen.length && !visible) reveal() })
