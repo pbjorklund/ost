@@ -448,8 +448,9 @@ unsafe extern "C" {
     fn tzset();
 }
 
-/// Limits, closed descriptors, the cached time zone, then the seccomp filter.
 fn harden() -> Result<(), String> {
+    // Seed run_vm's HashMap keys before lockdown: glibc's first getrandom uses rt_sigprocmask.
+    let _ = std::hash::RandomState::new();
     confine();
     let prog = filter().map_err(|e| e.to_string())?;
     seccompiler::apply_filter_all_threads(&prog).map_err(|e| e.to_string())
@@ -471,10 +472,8 @@ fn confine() {
     limit(libc::RLIMIT_FSIZE, 0, 0);
     limit(libc::RLIMIT_CPU, 330, 340);
     limit(libc::RLIMIT_DATA, 1536 << 20, 1536 << 20);
-    // Load the time zone now, while a file can still be opened (below, only
-    // stdin, stdout and stderr stay, and RLIMIT_NOFILE leaves no room for
-    // /etc/localtime): Date's local time reads it once, and the filter
-    // forbids opening files later.
+    // Cache Date's local time zone before RLIMIT_NOFILE and the filter
+    // prevent glibc from opening /etc/localtime.
     // SAFETY: tzset and time take no pointers we own beyond a null; tm is
     // plain data (all-zero is a valid value) that localtime_r fills from
     // the live `now`. glibc takes its time-zone lock in tzset and
