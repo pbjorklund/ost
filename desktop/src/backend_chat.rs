@@ -6717,15 +6717,9 @@ impl qobject::ChatBackend {
     }
 
     fn is_channel_conversation(&self, id: &str) -> bool {
-        id.ends_with("@thread.tacv2")
-            || (id.ends_with("@thread.skype")
-                && serde_json::from_str::<serde_json::Value>(&self.rust().teams_json.to_string())
-                    .unwrap_or_default()
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .flat_map(|team| team["channels"].as_array().into_iter().flatten())
-                    .any(|channel| channel["id"].as_str() == Some(id)))
+        chat_logic::is_channel_conversation(id, || {
+            serde_json::from_str(&self.rust().teams_json.to_string()).unwrap_or_default()
+        })
     }
 
     /// Whether a channel is in the threads layout (Conversational), as
