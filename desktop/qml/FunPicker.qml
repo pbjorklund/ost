@@ -3,10 +3,16 @@ import QtQuick.Controls.Basic
 import QtCore
 
 // Teams' unified fun picker (sendMessageCommands-UnifiedFunPicker-content,
-// measured on winpc): 316 x 485, NeutralBackground (#FAFAFA) with tabs
+// measured on winpc; Teams 26304 on testpc2 2026-12-12, TASK-0700):
+// 316 x 485 in a 1 px border, NeutralBackground (#FAFAFA; Dark #242424) with tabs
 // All | Emoji | GIFs | Stickers (14 px, the open one semibold, 50 tall, from
 // 2 down), over a white body (radius 6 6 0 0) from 53.
-// - Search: 286 x 32 at (15, 68), #F5F5F5, radius 4, "Find something fun".
+// - Search: 286 x 32 at (15, 68), #F5F5F5 (Dark #1F1F1F), radius 4, "Find
+//   something fun" (NeutralForeground4); focused (it is, on opening), a 2 px
+//   underline (#5B5FC7; Dark #7579EB; High contrast #1AEBFF with a 1 px
+//   border). The body is #FFFFFF (Dark #292929).
+// - Placed by MessageHost: its right edge on its Emoji button's right edge
+//   and its bottom on the button's top, the button pressed meanwhile.
 // - All: "Emoji", "GIFs" and "Stickers" headings (14 medium) with "See all"
 //   (opens that tab); six recent emoticons (46 px cells), three trending
 //   GIFs (89.3 x 86.3), four recent stickers (69 px tiles).
@@ -21,6 +27,8 @@ import QtCore
 // sticker {id, url, preview, title}; editable stickers ask to be captioned.
 Popup {
     id: root
+    /// The window's theme (Main.qml's), read once.
+    readonly property Theme th: theme
     signal pickedEmoji(string id)
     signal pickedGif(var item)
     signal pickedSticker(var item)
@@ -39,7 +47,14 @@ Popup {
     width: 316; height: 485; padding: 0
     modal: false; focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-    background: FluentSurface { depth: 16; radius: 4; color: theme.pick("#FAFAFA", "#1F1F1F", "#000000") }
+    // Teams' dialog is 1 px bigger all round: a ring of the body's colour
+    // (its transparent border over its background), white in High
+    // contrast.
+    leftInset: -1; rightInset: -1; topInset: -1; bottomInset: -1
+    background: FluentSurface {
+        depth: 16; radius: 4; color: root.th.pick("#FAFAFA", "#242424", "#000000")
+        borderColor: root.th.highContrast ? "#FFFFFF" : root.th.menu
+    }
 
     // Teams' sticker catalogue (shipped with OST; pictures from Teams' CDN).
     property var catalog: ({ statics: "", cdnVersion: 5, categories: [], stickers: [], popular: [], defaultRecent: [] })
@@ -151,8 +166,8 @@ Popup {
     // The white body.
     Rectangle {
         y: 53; width: root.width; height: root.height - 53; radius: 6
-        color: theme.surface
-        Rectangle { y: 6; width: parent.width; height: parent.height - 6; color: theme.surface }
+        color: root.th.menu
+        Rectangle { y: 6; width: parent.width; height: parent.height - 6; color: root.th.menu }
     }
 
     // Back (GIF results, a sticker pack) and search.
@@ -161,8 +176,8 @@ Popup {
         id: hcFill1
         visible: root.tab !== "emoji" && root.showBack
         x: 15; y: 68; width: 32; height: 32; radius: 4
-        color: backHover.hovered ? theme.hover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "arrow-left-20"; size: 20; color: theme.onFill(hcFill1, theme.textStrong) }
+        color: backHover.hovered ? root.th.hover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: "arrow-left-20"; size: 20; color: root.th.onFill(hcFill1, root.th.textStrong) }
         HoverHandler { id: backHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: { if (root.tab === "gifs") { root.gifResultsOpen = false; search.text = "" } else if (editor.sticker) editor.sticker = null; else root.openPack = "" } }
         Accessible.role: Accessible.Button
@@ -170,19 +185,30 @@ Popup {
     }
     Rectangle {
         visible: root.tab !== "emoji"
+        id: searchBox
         x: root.showBack ? 59 : 15; y: 68; width: root.showBack ? 242 : 286; height: 32; radius: 4
-        color: theme.pick("#F5F5F5", "#292929", "#000000")
+        color: root.th.pick("#F5F5F5", "#1F1F1F", "#000000")
+        // Focused: Teams' 2 px underline along the rounded bottom (its
+        // ::after), and in High contrast a 1 px border round the field.
+        border.width: root.th.highContrast && search.activeFocus ? 1 : 0
+        border.color: "#1AEBFF"
+        Rectangle {
+            visible: search.activeFocus
+            y: parent.height - 4; width: parent.width; height: 4; radius: 4
+            color: root.th.pick("#5B5FC7", "#7579EB", "#1AEBFF")
+            Rectangle { width: parent.width; height: 2; color: searchBox.color }
+        }
         TextInput {
             id: search
             x: 10; width: parent.width - 10 - 34; anchors.verticalCenter: parent.verticalCenter
-            font.family: theme.font; font.pixelSize: theme.base; color: theme.text
+            font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text
             clip: true
             onTextChanged: root.query = text
-            Text { visible: !search.text; text: qsTr("Find something fun"); font: search.font; color: theme.textSecondary }
+            Text { visible: !search.text; text: qsTr("Find something fun"); font: search.font; color: root.th.textTertiary }
             Accessible.role: Accessible.EditableText
             Accessible.name: qsTr("Search for emoji, GIFs or stickers")
         }
-        FluentIcon { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; name: "search-20"; size: 20; color: theme.textSecondary }
+        FluentIcon { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; name: "search-20"; size: 20; color: root.th.textSecondary }
     }
 
     // Section heading with "See all ›" (titlerow-end-button 83.2 x 31.3).

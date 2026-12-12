@@ -2,8 +2,8 @@ import QtQuick
 import QtQuick.Controls.Basic
 
 // Teams' formatting bar (simplified-formatting-toolbar, measured on winpc):
-// 43 tall; 32 px buttons from x 6, y 9; groups split by a divider in an
-// 8.7 gap; what doesn't fit goes into More options (newMessageCommands-
+// 43 tall; 32 px buttons from x 6, y 9; groups split by a divider in a
+// 9 px gap (Teams desktop 26304/26334; 8.7 on winpc's web client); what doesn't fit goes into More options (newMessageCommands-
 // more-options), taken from the end, with no divider before the button;
 // Discard (or Cancel when editing) at the end. Highlight, font colour and
 // font size open Teams' popups above their button; Insert link its link
@@ -67,7 +67,7 @@ Item {
     // conversation keeps Highlight, Font color and Font size).
     property real tierWidth: width
     readonly property real slot: Math.min(tierWidth >= 640 ? 490 : tierWidth >= 480 ? 385 : 280, width) - (post ? 0 : 32)
-    // [{item, group, x}] shown, and the groups (lists of items) that go to
+    // [{item, group, x, divider, glyph}] shown, and the groups (lists of items) that go to
     // More options.
     readonly property var layout: {
         const shown = [], over = []
@@ -77,10 +77,10 @@ Item {
             for (let i = 0; i < groups[g].length; i++) {
                 const it = groups[g][i]
                 const w = it.wide ? 100 : 32
-                const gap = i === 0 && g > 0 && !full ? 8.7 : 0
+                const gap = i === 0 && g > 0 && !full ? 9 : 0
                 const more = g < groups.length - 1 || i < groups[g].length - 1 ? 32 : 0
                 if (!full && x + gap + w + more <= 6 + slot) {
-                    shown.push({ item: it, group: g, x: x + gap, divider: gap > 0 })
+                    shown.push({ item: it, group: g, x: x + gap, divider: gap > 0, glyph: it.wide ? 20 : root.glyphSize(it.icon) })
                     x += gap + w
                 } else {
                     full = true
@@ -92,6 +92,16 @@ Item {
         return { shown: shown, over: over, moreX: x }
     }
 
+    /// A button's glyph size, as Teams desktop draws them (TASK-0703;
+    /// measured on 26304 and 26334): the fmt- icons cut to the 16 px middle
+    /// of Fluent's 20 px grid (viewBox 2 2 16 16) at 16, Text highlight
+    /// color's whole 20 px grid at 18, and the other whole-grid icons (Code
+    /// block, Announcement, the table ones) at 20, so every glyph is drawn
+    /// at Teams' own scale.
+    function glyphSize(icon) {
+        if (icon === "fmt-highlight") return 18
+        return ["fmt-code-block", "fmt-announcement", "fmt-announcement-filled", "fmt-rich-style", "fmt-table-insert", "fmt-table-delete"].indexOf(icon) >= 0 ? 20 : 16
+    }
     /// Insert link from a shortcut (Teams + Slack's Ctrl+E): under the
     /// bar's own button when it shows, else under the compose box.
     function showLink(anchor) { link.show(anchor) }
@@ -116,17 +126,17 @@ Item {
         Item {
             id: slotItem
             required property var modelData
-            x: modelData.x - (modelData.divider ? 8.7 : 0); y: 9
-            width: (modelData.divider ? 8.7 : 0) + (modelData.item.wide ? 100 : 32); height: 32
+            x: modelData.x - (modelData.divider ? 9 : 0); y: 9
+            width: (modelData.divider ? 9 : 0) + (modelData.item.wide ? 100 : 32); height: 32
             Rectangle { visible: slotItem.modelData.divider; x: 4; y: 6; width: 1; height: 20; color: theme.stroke }
             Rectangle {
                 id: btn
-                x: slotItem.modelData.divider ? 8.7 : 0
+                x: slotItem.modelData.divider ? 9 : 0
                 width: slotItem.modelData.item.wide ? 100 : 32; height: 32; radius: 4
                 readonly property bool on: !!slotItem.modelData.item.on
                 color: "transparent"
                 FluentIcon {
-                    x: slotItem.modelData.item.wide ? 6 : 6; anchors.verticalCenter: parent.verticalCenter; size: 20
+                    x: slotItem.modelData.item.wide ? 6 : (32 - size) / 2; anchors.verticalCenter: parent.verticalCenter; size: slotItem.modelData.glyph
                     name: slotItem.modelData.item.icon
                     color: hover.hovered || btn.on ? theme.brand : theme.textStrong
                 }
@@ -157,7 +167,7 @@ Item {
         visible: root.layout.over.length > 0
         x: root.layout.moreX; y: 9; width: 32; height: 32; radius: 4
         color: "transparent"
-        FluentIcon { anchors.centerIn: parent; size: 20; name: "fmt-more"; color: moreHover.hovered || overflow.opened ? theme.brand : theme.textStrong }
+        FluentIcon { anchors.centerIn: parent; size: 16; name: "fmt-more"; color: moreHover.hovered || overflow.opened ? theme.brand : theme.textStrong }
         HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: overflow.show() }
         Accessible.role: Accessible.Button
@@ -168,7 +178,7 @@ Item {
         visible: !root.post && root.discard
         x: root.width - 6 - 32; y: 9; width: 32; height: 32; radius: 4
         color: "transparent"
-        FluentIcon { anchors.centerIn: parent; size: 20; name: root.editing ? "dismiss-20" : "fmt-discard"; color: discardHover.hovered ? theme.brand : theme.textStrong }
+        FluentIcon { anchors.centerIn: parent; size: root.editing ? 20 : 16; name: root.editing ? "dismiss-20" : "fmt-discard"; color: discardHover.hovered ? theme.brand : theme.textStrong }
         HoverHandler { id: discardHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.discardRequested() }
         Accessible.role: Accessible.Button

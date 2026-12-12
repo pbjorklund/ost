@@ -12,7 +12,8 @@ import QtQuick.Controls.Basic
 //   Messages ▾ / Files ▾ (54, brand), then the filters turned on (brand,
 //   with ×) in the order they were, then the rest (#E8EBFA): Date ▾,
 //   From ▾, and Attachment and Mentions (36) for messages or Type ▾ for
-//   files; a line under them at 152.7;
+//   files; a 1 px NeutralStroke3 line under them at 153, across the pane
+//   (Teams desktop 26304);
 // - results grouped by month (12 px #616161, 12.7 in, 8 above and below):
 //   a message row (inset 4.7, padding 12 / 8, radius 3; hover #FAFAFA,
 //   the open one #EBEBEB) has the sender's 28 px picture with presence,
@@ -453,7 +454,10 @@ Rectangle {
         items: pane.typeKeys.map(k => ({ label: pane.typeNames[k], icon: pane.typeIcons[k] }))
         onPicked: i => { close(); pane.fileType = pane.typeKeys[i]; pane.setActive("type", true); pane.run() }
     }
-    Rectangle { x: 0.67; y: pane.listY - 0.7; width: parent.width - 0.67; height: 0.67; color: theme.pick("#E0E0E0", "#3D3D3D", "#000000") }
+    // The line under the pills, across the pane over whatever the list
+    // shows (Teams desktop 26304/26334: 1 px at 153, #F0F0F0, Dark #3D3D3D,
+    // High contrast white; TASK-0704).
+    Rectangle { z: 2; x: 0.67; y: Math.round(pane.listY); width: parent.width - 0.67; height: 1; color: theme.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
     Rectangle { visible: pane.windowed; x: 0.67; y: pane.headerHeight; width: parent.width - 0.67; height: 0.67; color: theme.pick("#E0E0E0", "#3D3D3D", "#000000") }
 
     // Date ▾ (254 x 336.7, under the pill, its right edge on the pill's):
@@ -814,7 +818,9 @@ Rectangle {
             font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; color: theme.text
         }
         Text {
-            anchors.horizontalCenter: parent.horizontalCenter; y: emptyTitle.y + emptyTitle.height + 10; width: 228
+            // 208 wide, as Teams desktop 26304's (TASK-0704): the idle hint
+            // breaks after "shared".
+            anchors.horizontalCenter: parent.horizontalCenter; y: emptyTitle.y + emptyTitle.height + 10; width: 208
             horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
             lineHeight: 16; lineHeightMode: Text.FixedHeight
             textFormat: Text.PlainText

@@ -288,7 +288,10 @@ Rectangle {
             return [{ heading: qsTr("Show") },
                     { key: "AlwaysShowWhenNonEmpty", label: qsTr("Always"), checked: g !== "ShowIfUnread" },
                     { key: "ShowIfUnread", label: k === "reminders" ? qsTr("When due") : qsTr("When unread"), checked: g === "ShowIfUnread" }]
-        if (k === "discover" || k === "drafts" || k === "saved") return [{ key: "Hide", label: qsTr("Hide") }]
+        // Discover adds Open in new window (Teams desktop 26304, testpc2
+        // 2026-12-11: "Open in new window", a divider, "Hide").
+        if (k === "discover") return [{ key: "window", label: qsTr("Open in new window"), icon: "open-window-20" }, { separator: true }, { key: "Hide", label: qsTr("Hide") }]
+        if (k === "drafts" || k === "saved") return [{ key: "Hide", label: qsTr("Hide") }]
         return []
     }
     function openSliceMenu(k, navId, anchor, px, py) {
@@ -304,6 +307,7 @@ Rectangle {
         property string navId: ""
         onPicked: i => {
             const g = items[i].key, f = root.quickFolder
+            if (g === "window") { root.openDiscoverWindow(); return }
             if (!f || !f.id || g === root.sliceGesture(slice)) return
             root.backendRef.folderAction("slice", JSON.stringify({ id: f.id, item: root.sliceIds[slice], gesture: g }))
         }
@@ -1221,6 +1225,8 @@ Rectangle {
     /// The community whose page is open (its id), or "".
     property string communityOpen: ""
     signal openCommunity(var community)
+    /// Quick views ▸ Discover's Open in new window.
+    signal openDiscoverWindow()
     // Anything else opened beside the list closes the community's page.
     onDraftsOpenChanged: if (draftsOpen) communityOpen = ""
     onMentionsOpenChanged: if (mentionsOpen) communityOpen = ""

@@ -404,6 +404,28 @@ async fn voice_settings_and_admin_settings() {
 }
 
 #[tokio::test]
+async fn phone_numbers_come_from_the_aggregated_settings() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    mint(&server);
+    server.json(
+        "POST",
+        &format!("{MT}/beta/users/useraggregatesettings"),
+        200,
+        json!({ "teamsUserPhoneNumbers": { "value": { "phoneNumbers": [
+            { "telephoneNumber": "+14255550100", "assignmentCategory": "Primary" },
+            { "telephoneNumber": "+14255550101", "assignmentCategory": "Alternate" }
+        ] } } }),
+    );
+    let n = user_phone_numbers(&client).await.unwrap();
+    let sent = &server.requests_to(&format!("{MT}/beta/users/useraggregatesettings"))[0];
+    assert_eq!(sent.json(), json!({ "teamsUserPhoneNumbers": true }));
+    let lines = crate::calling::phone_lines::lines(&n);
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0].telephone_number, "+14255550100");
+}
+
+#[tokio::test]
 async fn calls_settings_are_saved_as_teams_saves_them() {
     let server = MockServer::start();
     let client = server.sign_in();

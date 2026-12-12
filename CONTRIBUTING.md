@@ -87,7 +87,7 @@ files in [.github/workflows](.github/workflows) are the source of truth.
 
 | When | What runs | Workflow |
 |---|---|---|
-| Every pull request and every push to `main` | Format, Clippy, the build and the Rust unit tests, the JavaScript tests, the linters, the dependency audit, the release-build checks and the Ubuntu 26.10 package; CodeQL | `ci.yml`, CodeQL |
+| Every pull request and every push to `main` | Format, Clippy, the build and the Rust unit tests, the JavaScript tests, the linters, the dependency audit, the release-build checks and the Ubuntu 26.10 package; CodeQL | `ci.yml`, `codeql.yml` |
 | A pull request that changes code a fuzz target reaches, and `main` after one merges | Each fuzz target's seeds and fixed crashes, replayed | `fuzz-replay.yml` |
 | A pull request that changes the packaging, the build settings or the dependencies, and every Monday | The release packages built twice and compared byte for byte | `reproducible.yml` |
 | Every push to `main` and every Monday | The unit tests under coverage, failing below the floor | `coverage.yml` |

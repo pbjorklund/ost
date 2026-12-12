@@ -972,9 +972,10 @@ Item {
         if (a[0] === "open") { const d = new Date(a[1] + "T12:00:00"); openPlanCard(d, planFor(d), todayPlanButton || root) }
         const w = planCardLoader.item as WorkPlanCard
         if (a[0] === "fold" && w) w.officeOpen = !w.officeOpen
+        else if (a[0] === "after" && w) w.pickAfterForTest(parseInt(a[1]))
         else if (a[0] === "close" && w) w.pop.close()
         const c = w ? w.pop : null
-        return JSON.stringify({ open: !!c && c.opened, status: c ? planStatus(c.seg) : "", place: c ? c.place : "", colleagues: c ? c.colleagues : null,
+        return JSON.stringify({ open: !!c && c.opened, status: c ? planStatus(c.seg) : "", place: c ? c.place : "", colleagues: c ? c.colleagues : null, now: backend.myWorkLocation,
             officeOpen: !w || w.officeOpen, h: c ? c.height : 0 })
     }
     /// A day header's work plan button: {visible, icon, color}. During the

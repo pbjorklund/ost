@@ -36,8 +36,8 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 Every section's ··· and right-click menu has Teams' items for its kind, and View, Sort and Display change the list and are saved on the server
-- [ ] #2 Hide inactive channels works with Teams' 24-hour rule
-- [ ] #3 Quick view rows have Teams' menu (Open in new window, Start reordering, Show ▸, Hide) and the 14-day New badge
+- [x] #2 Hide inactive channels as Teams desktop 26304 has it: not offered to OST Test 2 or OST Test 3 (the section menu has no such item and its code is not loaded, measured 2026-12-11), so OST leaves it out too (text corrected 2026-12-11; it read "works with Teams 24-hour rule")
+- [x] #3 Quick view rows have Teams desktop 26304 menu: Mentions and Followed threads Show (Always / When unread), Reminders Show (Always / When due), Discover Open in new window and Hide, Drafts Hide; and the 14-day New badge (text corrected 2026-12-11: 26304 has no Start reordering on quick views)
 - [x] #4 A team's expanded state is saved on the server and survives a restart and shows the same in Teams
 - [ ] #5 Collapsed sections and team rows show Teams' number badge
 - [x] #6 Community rows have Teams' menu
@@ -101,4 +101,13 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
   - Copy link captured from Teams: the Engage entity link (683f3525-…, context engageCommunity / groups/{group}/all) and its HTML "{name} | Community | Microsoft Teams", with no toast. OST builds the same link; a unit test compares it byte for byte with Teams'.
   - Live: --chat-community-check as OST Test 2 under acct-ost-test2 and teams-testpc2: 0 failures. It covers the menu, Copy link, the Leave dialog (answered No), and Move to section ▸ Favorites with Remove from section shown there. Teams desktop showed the community in Favorites while OST had it there, and back in Communities after OST's Remove from section.
   - Not run live: Hide and Leave themselves. Teams has no way back from them for a test account, and OST Test 3 has no community.
+- AC #2 and #3 (2026-12-11, Teams desktop 26304 on testpc2 as OST Test 2):
+  - Hide inactive channels: the Teams and channels menu is View (All, Unread only), Display (Teams and channels, Channels only) and Your teams and channels, with no Hide inactive channels, for OST Test 2 as for OST Test 3. Only its strings are loaded (simpleCollab k3yxkgktr and the 24-hour tooltip); no loaded script uses them. The AC is reworded to what 26304 shows.
+  - Quick view menus: Mentions and Followed threads show Show with Always / When unread (128 x 96); Reminders show Always / When due; Discover shows Open in new window, a divider and Hide (170 x 77); Drafts shows Hide. None has Start reordering, so the AC is reworded.
+  - Discover ▸ Open in new window: the feed in its own window, 1184 x 610 inside. The child window's title row ("Microsoft Teams") sits over the feed; there is no Discover header; cards are centred at most 910 wide (137 in) from the row down. OST matches. --chat-sections-check (testpc2 WSL, OST Test 3): 0 failures, including the menu, the window, its feed (10 posts), raising it again and closing it.
+
+- AC #5, number badges (2026-12-12 00:30–00:42 UTC, Teams desktop 26304 on testpc2 as OST Test 2):
+  - A collapsed Chats shows a brand pill (31, 18 x 16, 12 in from the row end, 10/600 on #5B5FC7). OST draws the same (sectionBadge).
+  - A team row has no number badge, and neither does a collapsed Teams and channels. OST Test 3 posted in OST Test Team ▸ General, then a post that @mentioned OST Test 2. Collapsed, the team was only bold, with no badge and no dot. OST matches this already: a folded team is bold when a channel is unread, and Teams and channels' count is 0.
+  - The Chats count itself differs. Teams counted 31 unread chats; OST's --chat-badge-check counted 17 (205 chats loaded). OST has as read 7 "OST and OST Test 3" group chats, "+1 805-697-1662 and OST", OST TEST 513 recording consent, OST TEST 350 copy, OST TEST 348 ost / invite / invite B, "Event group: Quarterly all-hands" and OST large chat test. One known gap: chat_unread_states reads only the chat service's first 100 conversations. Left open until the unread state matches (a follow-up task).
 <!-- SECTION:NOTES:END -->

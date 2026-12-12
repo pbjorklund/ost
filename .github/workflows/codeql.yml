@@ -1,0 +1,63 @@
+# CodeQL code scanning (Security > Code scanning, tool "CodeQL"; the
+# required "CodeQL" check). It analyses what GitHub's default setup analysed
+# until TASK-0720, in the same way: the same five languages, the default query
+# suite, build mode none (nothing is compiled), Ubuntu runners, and the same
+# categories (/language:<language>), so every existing alert, fixed or
+# dismissed, keeps its key and its state.
+#
+# A workflow of our own, rather than default setup, so that a pull request's
+# newer push cancels the analysis of its older one (default setup ran every
+# superseded analysis to the end: about 32 runner-hours a day, TASK-0668), and
+# so each job has a time limit. Runs on main never cancel each other.
+#
+# GitHub refuses these results while default setup is on: it is turned off
+# (Settings > Code security > CodeQL analysis) when this workflow merges.
+name: CodeQL
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    # Weekly, as default setup.
+    - cron: "29 3 * * 2"
+  workflow_dispatch:
+
+# No token permissions at the top; the job asks for what it uses.
+permissions: {}
+
+concurrency:
+  # A pull request's newer push cancels its older analysis; main's runs (one
+  # group per commit) never cancel each other.
+  group: codeql-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    # Rust, the longest, takes 15-18 min.
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      # Upload the results to code scanning.
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [actions, c-cpp, javascript-typescript, python, rust]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The default query suite (no `queries`), as default setup's
+      # "query_suite": "default".
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      # Default setup's category for each language: results keep their keys.
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}

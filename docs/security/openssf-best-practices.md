@@ -120,7 +120,7 @@ criterion against the register before answering it.
 
 | Criterion | Level | Met | Evidence |
 |---|---|---|---|
-| `static_analysis`: a static analysis tool on every release | MUST | Yes | CodeQL (GitHub default setup: Rust, C/C++, JavaScript/TypeScript, Python, GitHub Actions) on every push and pull request; Clippy with warnings as errors in CI. Justification for the form: "CodeQL default setup and cargo clippy -D warnings run on every pull request and push to main (ci.yml)." |
+| `static_analysis`: a static analysis tool on every release | MUST | Yes | CodeQL (`.github/workflows/codeql.yml`, as GitHub's default setup ran it until TASK-0720: Rust, C/C++, JavaScript/TypeScript, Python, GitHub Actions) on every push and pull request; Clippy with warnings as errors in CI. Justification for the form: "CodeQL default setup and cargo clippy -D warnings run on every pull request and push to main (ci.yml)." |
 | `static_analysis_common_vulnerabilities` | SUGGESTED | Yes | CodeQL's security queries; `cargo deny`/`cargo audit` for dependencies |
 | `static_analysis_fixed`: medium+ findings fixed promptly | MUST | Yes | No open code scanning alert (2026-12-03); alerts are fixed, never dismissed without the maintainer's review |
 | `static_analysis_often` | SUGGESTED | Yes | Every push and pull request |
@@ -426,7 +426,8 @@ These need the repository owner and can't be changed from a pull request.
    checks** (Settings ▸ Code security).
 
 Already on: private vulnerability reporting, Dependabot alerts and security
-updates, secret scanning with push protection, CodeQL default setup, force
+updates, secret scanning with push protection, CodeQL (since TASK-0720 a
+workflow, `.github/workflows/codeql.yml`, in place of default setup), force
 pushes and deletion of `main` blocked.
 
 ## The badge entry

@@ -408,29 +408,39 @@ pub async fn voice_settings(client: &TeamsClient) -> Result<serde_json::Value> {
     resp.json().await.context("Voice settings reply")
 }
 
-/// Your voice admin settings as Teams' voice settings store reads them
-/// (`POST {mt}/beta/users/useraggregatesettings {"voiceAdminSettings":
-/// true}` → voiceAdminSettings.value): ringtoneSettings, electedSettings
-/// (the voicemail settings), isEvEnabled, ….
-pub async fn voice_admin_settings(client: &TeamsClient) -> Result<serde_json::Value> {
+/// One of your settings from Teams' aggregated settings (`POST
+/// {mt}/beta/users/useraggregatesettings {"<name>": true}` → `<name>.value`,
+/// Teams' getUserAggregatedSettings).
+async fn aggregated_setting(client: &TeamsClient, name: &str) -> Result<serde_json::Value> {
     let mt = client.middle_tier_url().context("No middle-tier address")?;
     let token = super::directory::middle_tier_token().await?;
     let resp = client
         .http()
         .post(format!("{mt}/beta/users/useraggregatesettings"))
         .bearer_auth(token)
-        .json(&serde_json::json!({ "voiceAdminSettings": true }))
+        .json(&serde_json::json!({ name: true }))
         .send()
         .await
-        .context("Voice admin settings request")?;
+        .with_context(|| format!("{name} request"))?;
     if !resp.status().is_success() {
-        anyhow::bail!(
-            "HTTP {} reading voice admin settings",
-            resp.status().as_u16()
-        );
+        anyhow::bail!("HTTP {} reading {name}", resp.status().as_u16());
     }
-    let v: serde_json::Value = resp.json().await.context("Voice admin settings reply")?;
-    Ok(v["voiceAdminSettings"]["value"].clone())
+    let v: serde_json::Value = resp.json().await.with_context(|| format!("{name} reply"))?;
+    Ok(v[name]["value"].clone())
+}
+
+/// Your voice admin settings as Teams' voice settings store reads them
+/// (the aggregated voiceAdminSettings): ringtoneSettings, electedSettings
+/// (the voicemail settings), isEvEnabled, delegationSettings, ….
+pub async fn voice_admin_settings(client: &TeamsClient) -> Result<serde_json::Value> {
+    aggregated_setting(client, "voiceAdminSettings").await
+}
+
+/// Your phone numbers (the aggregated teamsUserPhoneNumbers, as Teams'
+/// Calls app reads them): `{phoneNumbers: [{telephoneNumber,
+/// assignmentCategory: Primary | Private | Alternate}]}`.
+pub async fn user_phone_numbers(client: &TeamsClient) -> Result<serde_json::Value> {
+    aggregated_setting(client, "teamsUserPhoneNumbers").await
 }
 
 /// Your ringtone settings as Teams reads them (the voice admin settings'

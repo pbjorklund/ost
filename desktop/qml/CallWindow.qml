@@ -454,6 +454,11 @@ Window {
     /// Teams' stage visual refresh (ECS Calling enableStageVisualRefresh):
     /// tile reactions sized by the tile's shorter side.
     readonly property bool stageVisualRefresh: backend.ecsSetting("calling", "enableStageVisualRefresh") === "true"
+    /// High contrast tiles as Teams draws them (TASK-0712, Teams 26304):
+    /// plain black, a 1 px outline in the text colour, the name as plain
+    /// text. (Read by MeetingTile through `call`.)
+    readonly property bool tilesHighContrast: theme.highContrast
+    readonly property color tileOutlineHighContrast: theme.text
     signal reactionFloated(string name, int tone)
     function showReaction(mri, name, tone) {
         if (!Stage.REACTION_ASSETS[name]) return
@@ -8149,6 +8154,11 @@ Window {
         /// taps).
         readonly property bool mainEnabled: !split || control.length === 0 || bb.host.controlEnabled(control) && bb.disabledTip.length === 0
         readonly property bool usable: enabled && mainEnabled
+        /// High contrast draws a disabled button and its chevron at full
+        /// strength in the HC disabled colour (Teams: #3FF23F glyph and
+        /// label), not faded.
+        readonly property bool hcOff: bb.skin.highContrast && !bb.usable
+        readonly property bool hcChevronOff: bb.skin.highContrast && !bb.chevronEnabled
         /// Disabled: the reason in place of the tooltip, without the
         /// shortcut (Teams' disabledTooltip; the shortcut only shows on an
         /// enabled control). Teams' forced reasons by default.
@@ -8224,9 +8234,10 @@ Window {
                  : (chevHover.hovered && bb.chevronEnabled || bb.chevronChecked) ? (bb.danger ? bb.skin.nmcLeaveHover : bb.skin.nmcHover)
                  : bbHover.hovered && bb.usable ? (bb.danger ? bb.skin.nmcLeaveHoverOther : bb.skin.nmcHoverOther) : "transparent"
             // Disabled together with the button (Teams' split buttons).
-            opacity: bb.chevronEnabled ? 1 : 0.45
+            opacity: bb.chevronEnabled || bb.skin.highContrast ? 1 : 0.45
             FluentIcon { x: bb.compact ? 4 : 3; y: bb.compact ? 10 : 16; name: "call-chevron"; size: bb.compact ? 12 : 16
-                         color: bb.skin.onFill(hcFill14, !bb.host.newControls || bb.strong || chevHover.hovered || bb.chevronChecked ? bb.skin.text : bb.skin.textStrong) }
+                         color: bb.hcChevronOff ? bb.skin.disabled
+                              : bb.skin.onFill(hcFill14, !bb.host.newControls || bb.strong || chevHover.hovered || bb.chevronChecked ? bb.skin.text : bb.skin.textStrong) }
             HoverHandler { id: chevHover; cursorShape: bb.chevronEnabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
             TapHandler { enabled: bb.chevronEnabled; onTapped: if (!bb.host.barClickSuppressed()) bb.chevronClicked() }
             Accessible.role: Accessible.Button
@@ -8241,7 +8252,7 @@ Window {
                  : bb.dropTarget ? bb.skin.nmcDropTarget
                  : bbHover.hovered && bb.usable ? (bb.danger ? bb.skin.nmcLeaveHover : bb.skin.nmcHover)
                  : bb.split && chevHover.hovered && bb.usable ? (bb.danger ? bb.skin.nmcLeaveHoverOther : bb.skin.nmcHoverOther) : "transparent"
-            opacity: bb.usable ? 1 : 0.45
+            opacity: bb.usable || bb.skin.highContrast ? 1 : 0.45
             // A meeting app's button (PlatformTabSection): the app's own
             // colour icon, 20 px, where the glyph goes.
             Image {
@@ -8258,14 +8269,15 @@ Window {
                 // hover colour.
                 fill: bb.skin.pick(bbHover.hovered ? "#FFFFFF" : "#C5CBFA", bbHover.hovered ? "#3D3E78" : "#5B5FC7",
                                  bbHover.hovered ? bb.skin.text : bb.skin.brand)
-                color: bb.skin.onFill(hcFill15, bb.iconColor)
+                color: bb.hcOff ? bb.skin.disabled : bb.skin.onFill(hcFill15, bb.iconColor)
             }
             FluentIcon {
                 visible: !bb.levelIcon && !bb.iconSource
                 x: bb.compact ? 6 : (bb.bw - 25) / 2; y: bb.compact ? 6 : 3.5
                 // The new controls draw a checked control's glyph in brand
                 // (white in High contrast).
-                name: bb.icon; size: bb.compact ? 20 : 25; color: bb.skin.onFill(hcFill15, bb.host.newControls && (bb.checked || bb.dropTarget) ? bb.skin.nmcChecked : bb.iconColor)
+                name: bb.icon; size: bb.compact ? 20 : 25
+                color: bb.hcOff ? bb.skin.disabled : bb.skin.onFill(hcFill15, bb.host.newControls && (bb.checked || bb.dropTarget) ? bb.skin.nmcChecked : bb.iconColor)
                 // Teams' alert badge (roster-button-badge): 18 px with a
                 // 2 px white ring, #C50F1F, 10/700 white, 16 px right of
                 // and 1.8 px above the glyph's corner.
@@ -8306,7 +8318,8 @@ Window {
                 textFormat: Text.PlainText
                 text: bb.label
                 elide: Text.ElideRight
-                color: bb.skin.onFill(hcFill15, bb.strong || bbHover.hovered || (bb.host.newControls && bb.checked) ? bb.skin.text : bb.skin.textStrong)
+                color: bb.hcOff ? bb.skin.disabled
+                     : bb.skin.onFill(hcFill15, bb.strong || bbHover.hovered || (bb.host.newControls && bb.checked) ? bb.skin.text : bb.skin.textStrong)
                 font.family: bb.skin.font; font.pixelSize: 11
             }
             // Teams' open-panel bar: 2 px, 66 % of the button, 5 px under it
@@ -8457,8 +8470,11 @@ Window {
     }
     function openShareTray() {
         const b = barItem("ShareButton")
-        const c = b && b !== bar ? b.mapToItem(win.contentItem, b.width / 2, 0).x : win.contentItem.width / 2
-        shareTray.x = Math.max(8, Math.min(win.contentItem.width - 360 - 8, c - 180))
+        // Teams (26334, testpc2 2026-12-12): the tray's left edge at the
+        // Share button's (share-popup x 511, the button at 511), kept 8 px
+        // inside the window.
+        const left = b && b !== bar ? b.mapToItem(win.contentItem, 0, 0).x : win.contentItem.width / 2 - 180
+        shareTray.x = Math.max(8, Math.min(win.contentItem.width - 360 - 8, left))
         shareTray.y = bar.y + bar.height - 0.7
         shareTray.open()
         // PowerPoint Live's and Excel Live's recent files (Office's MRU).
@@ -8470,6 +8486,7 @@ Window {
         id: shareTray
         parent: win.contentItem
         cameraOn: win.cameraOn
+        cameraAvailable: !win.ubarFacts.noCamera
         mode: win.presentingState.mode || "ContentOnly"
         backgroundId: win.presentingState.background ? win.presentingState.background.id : ""
         onShare: kind => { close(); win.startShare(kind) }

@@ -3,11 +3,11 @@ id: TASK-0643
 title: >-
   Calendar extras as Teams: weather and work location, calendar search, event
   reminders, target calendar picker, channel calendar tab
-status: In Progress
+status: Done
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-09T01:06:00Z'
-updated_date: '2026-12-11T17:00:00Z'
+updated_date: '2026-12-12T03:37:00Z'
 labels:
   - parity
   - desktop
@@ -96,6 +96,13 @@ Priority from the gap list: P2 (raised in the 2026-12-08 recheck: it now covers 
   - **Live check:** test1 and test3 were set to Office through Teams' me control. As test2, Teams showed "People in office" ▸ "In office" with O3 and O1, with presence badges; folded, the pictures sat 23 px apart in list order, the later on top, ending at 318. OST showed the same (its log: 2 collaborators, both Office/ForcedLocation, both in office; screenshots match, expanded and folded).
   - **Cleared:** both with the me control's "Clear work location", which Teams offers while one is set. Read back: "Set work location", presence `workLocation: null`. Yesterday's Office had lapsed at its 01:00 UTC expiry, and was confirmed clear at 15:50 and 16:01 before this check.
 - Still open: the after-hours line's Office and Remote (their request, at 17:00 PT).
+
+- 2026-12-11 22:26–22:49 UTC, three-person fold: test1, test3 and OST Test Room were set to Office with the me control (four locks held). As OST Test 2, Teams' today card listed only OST Tests 3 and 1, also after a reload. The room account isn't among test2's suggested collaborators, so no fold with more than two people can be produced with the test accounts. OST shows up to three in the folded row; Teams' cap or "+N" beyond two is unmeasured. All three were cleared and read back as "Set work location".
+
+- 2026-12-12 01:02 UTC (17:02 PT), the after-hours line (Teams on the web, OST Test 2, under acct-ost-test2 and teams-testpc2): picking Office there sends no work plan request. It sets your current work location: test2's presence became `workLocation {location: Office, locationSource: ForcedLocation, isForced: true}` until the local day's end, the same as the me control's "Set work location". The card then shows "In office" on the top line, "Office ▾ / After working hours", and a "Checked-in here" pill under it. test2's work location was cleared with the me control afterwards and read back as "Set work location".
+- OST: the after-hours line's Office and Remote now call the me control's `setWorkLocationToday`. The line shows your current location, and the top line and the pill follow it. To be checked live in OST after hours.
+
+- 2026-12-12 02:12–02:19 UTC, OST checked live as test2 after hours (testpc2, under acct-ost-test2): the after-hours menu's Office set the current location (`myWorkLocation` Office). The card then showed "In office" on top, "Office ▾ / After working hours" and "Checked-in here", as Teams does. The work location was cleared afterwards with Teams' me control and read back. The card's footer now starts at its line, as Teams', so the heights match (it was 1 px taller).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
@@ -114,4 +121,10 @@ The requests were captured in Teams on the web and replayed through the harness.
 Still open:
 - #2: a day with colleagues in the office isn't checked.
 - A calendar's own More options.
+
+Follow-ups in #370 and #442:
+- Work plan set-up as Teams' "Which days do you usually go to the office?": day chips, fully remote, building list, Set plan, Add more locations review. Shown while every recurring day is unset; one UpdateFlexibleWorkingHours per day.
+- People in office: other days from colleagues' plans; today from their presence work location ("In office" checked in or set by hand, then "Planned to be in office"), under a fold with presence badges.
+- Today's card: its top line, 6 px shift, before-hours and after-hours layouts. The after-hours line's Office and Remote set your current work location, as the me control does.
+- Checked live against Teams on the web and desktop with the test accounts, under account locks; all test plans and work locations cleared and read back.
 <!-- SECTION:FINAL_SUMMARY:END -->

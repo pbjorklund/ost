@@ -3167,6 +3167,14 @@ fn channel_action_outcome(
         outcome["mri"] = json!(a["mri"].as_str().unwrap_or_default());
         outcome["list"] = a["list"].clone();
     }
+    // Discover's answers name the request they answer, failed ones too:
+    // the main window's Discover and its own window both hear every answer.
+    if op.starts_with("discover-") {
+        let a: serde_json::Value = serde_json::from_str(arg).unwrap_or_default();
+        if let Some(req) = a.get("req") {
+            outcome["req"] = req.clone();
+        }
+    }
     // Each outcome of these is told, though the same as the last (a second
     // failed Leave channel or team fold must show again).
     if matches!(
@@ -15755,6 +15763,21 @@ mod channel_action_outcome_tests {
             )
         };
         assert_ne!(fold(), fold());
+    }
+
+    // A Discover answer names its request whether it failed or not.
+    #[test]
+    fn discover_answers_name_their_request() {
+        let arg = json!({ "continuation": "", "req": 1000002 }).to_string();
+        let failed = super::channel_action_outcome(
+            "discover-feed",
+            "",
+            &arg,
+            &Err(anyhow::anyhow!("HTTP 500")),
+        );
+        assert_eq!(failed["req"], 1000002);
+        let ok = super::channel_action_outcome("discover-feed", "poll", &arg, &Ok(json!({})));
+        assert_eq!(ok["req"], 1000002);
     }
 
     // Each VIP edit's result names its person, failed or not, so the

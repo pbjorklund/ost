@@ -3,11 +3,11 @@ id: TASK-0637
 title: >-
   Calendar grid interaction as Teams: drag to reschedule, quick create, event
   keyboard, calendar shortcuts, F6 regions
-status: In Progress
+status: Done
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-09T01:05:00Z'
-updated_date: '2026-12-10T13:10:00Z'
+updated_date: '2026-12-12T03:37:00Z'
 labels:
   - parity
   - desktop
@@ -97,4 +97,6 @@ Node tests cover the drag maths and the key table; harness runs cover --cal-keys
 Still open:
 - #1: dragging an occurrence of a series.
 - #4: F6 and Alt+F1 aren't checked on Teams desktop.
+
+Follow-ups in #370: series occurrence drag (one occurrence moves, no prompt, as Teams), and Alt+F1 on a narrow calendar opening the pane with the focus on the Date selector. Both checked live.
 <!-- SECTION:FINAL_SUMMARY:END -->

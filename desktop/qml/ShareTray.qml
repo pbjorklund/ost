@@ -30,6 +30,17 @@ Popup {
     id: tray
     property bool includeSound: false
     property bool cameraOn: false
+    /// A camera can be used here (one is connected and video is allowed).
+    /// Without one Teams' tray (26304, testpc1 with no camera, 2026-12-12)
+    /// has no Presenter mode section and no Content from camera.
+    property bool cameraAvailable: true
+    /// The room the Presenter mode section takes (its heading, radios and
+    /// Add background, down to the Screen and Window labels) and the
+    /// Content from camera row's, left out without a camera (measured
+    /// against Teams' tray: its Screen label 90.3 higher, PowerPoint Live
+    /// 61 more).
+    readonly property real presenterGap: cameraAvailable ? 0 : 90.3
+    readonly property real cameraGap: cameraAvailable ? 0 : 61
     /// The presenter mode picked (Teams' names).
     property string mode: "ContentOnly"
     /// Add background's picture id ("" for Teams' default).
@@ -134,8 +145,9 @@ Popup {
                 id: body
                 width: flick.width
                 // Teams' content: 622 (the last row ends at 621.7).
-                implicitHeight: 622 - tray.whiteboardGap
+                implicitHeight: 622 - tray.whiteboardGap - tray.presenterGap - tray.cameraGap
                 Text {
+                    visible: tray.cameraAvailable
                     x: 23.7; y: 10; height: 20; verticalAlignment: Text.AlignVCenter
                     text: qsTr("Presenter mode")
                     font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
@@ -145,6 +157,7 @@ Popup {
                 // the camera modes need the camera ("Turn on your camera
                 // to select this layout").
                 Row {
+                    visible: tray.cameraAvailable
                     x: 23.7; y: 41
                     spacing: 10
                     Repeater {
@@ -177,22 +190,23 @@ Popup {
                     }
                 }
                 SettingsParts.Button {
+                    visible: tray.cameraAvailable
                     x: 204.3; y: 42; label: qsTr("Add background")
                     onClicked: tray.drill = "backgrounds"
                 }
                 // Screen and Window.
                 Text {
-                    x: 23.7; y: 100.3; height: 20; verticalAlignment: Text.AlignVCenter
+                    x: 23.7; y: 100.3 - tray.presenterGap; height: 20; verticalAlignment: Text.AlignVCenter
                     text: qsTr("Screen")
                     font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
                 }
                 Text {
-                    x: 191.7; y: 100.3; height: 20; verticalAlignment: Text.AlignVCenter
+                    x: 191.7; y: 100.3 - tray.presenterGap; height: 20; verticalAlignment: Text.AlignVCenter
                     text: qsTr("Window")
                     font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
                 }
                 Tile {
-                    x: 18.7; y: 124.3
+                    x: 18.7; y: 124.3 - tray.presenterGap
                     accessibleName: qsTr("Screen %1").arg(1)
                     onPicked: tray.share("screen")
                     Rectangle {
@@ -208,7 +222,7 @@ Popup {
                     }
                 }
                 Tile {
-                    x: 186.7; y: 124.3
+                    x: 186.7; y: 124.3 - tray.presenterGap
                     accessibleName: qsTr("Opens list of active windows")
                     onPicked: tray.share("window")
                     Rectangle {
@@ -227,7 +241,7 @@ Popup {
                 // Teams for personal use, so a personal account's tray
                 // leaves it out and the rows below move up.
                 RowButton {
-                    x: 23.7; y: 238.3; height: 36
+                    x: 23.7; y: 238.3 - tray.presenterGap; height: 36
                     visible: !backend.personalAccount
                     accessibleName: qsTr("Share %1").arg(qsTr("Microsoft Whiteboard")) + " " + qsTr("Start Whiteboard")
                     title: qsTr("Microsoft Whiteboard")
@@ -242,7 +256,8 @@ Popup {
                 }
                 // Content from camera (content-camera-button).
                 RowButton {
-                    x: 23.7; y: 298.3 - tray.whiteboardGap; height: 37.3
+                    visible: tray.cameraAvailable
+                    x: 23.7; y: 298.3 - tray.whiteboardGap - tray.presenterGap; height: 37.3
                     accessibleName: qsTr("Content from camera") + " " + qsTr("Share a document, a whiteboard, and more")
                     title: qsTr("Content from camera")
                     subtitle: qsTr("Share a document, a whiteboard, and more")
@@ -257,21 +272,21 @@ Popup {
                 }
                 // PowerPoint Live and Excel Live.
                 OfficeSection {
-                    y: 359.7 - tray.whiteboardGap
+                    y: 359.7 - tray.whiteboardGap - tray.presenterGap - tray.cameraGap
                     title: qsTr("PowerPoint Live")
                     subtitle: qsTr("See your notes, slides, and audience while you present.")
                     files: tray.pptFiles
                     onPicked: f => tray.officeFile("ppt", f)
                 }
                 OfficeSection {
-                    y: 451.7 - tray.whiteboardGap
+                    y: 451.7 - tray.whiteboardGap - tray.presenterGap - tray.cameraGap
                     title: qsTr("Excel Live")
                     subtitle: qsTr("Share a workbook for everyone to work on together.")
                     files: tray.excelFiles
                     onPicked: f => tray.officeFile("excel", f)
                 }
                 Column {
-                    x: 23.7; y: 555.7 - tray.whiteboardGap
+                    x: 23.7; y: 555.7 - tray.whiteboardGap - tray.presenterGap - tray.cameraGap
                     spacing: 2
                     BrowseRow { icon: "onedrive-color"; colour: true; label: qsTr("Browse OneDrive"); onPicked: tray.browse("onedrive") }
                     BrowseRow { icon: "share-browse-computer"; label: qsTr("Browse my computer"); onPicked: tray.browse("computer") }

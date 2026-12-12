@@ -1536,6 +1536,8 @@ The chosen layout is saved through `updateUserExperiencePreferences{stageSetting
   2. **"Presenter mode"**: icon radio buttons "Content only", "Standout", "Side-by-side", "Reporter", plus "Add background".
      - Shown if `isWeatherpersonPresenterEnabled`, more than one layout is supported, not `forceAttendeeStreaming`, and screen sharing is supported.
      - The camera layouts are disabled when the camera is off ("Turn on your camera to select this layout") and during multi-share ("Presenter modes won't work while multiple people are sharing.").
+     - With no camera available (none connected, or video not allowed) the tray has no Presenter mode section and no Content from camera at all, and everything below moves up (Teams 26304 on testpc1, no camera, 2026-12-12: the Screen label 90.3 px higher, PowerPoint Live 61 more). OST: ShareTray's `cameraAvailable`, from the bar's noCamera fact.
+     - Placement (Teams 26334, testpc2, 2026-12-12): a 360-wide flyout under the bar with its left edge at the Share button's (share-popup at x 511 with the button at 511), kept 8 px inside the window.
   3. **"Screen"** ("Screen (n)" when n>1): live thumbnails in a 2-column grid (1 column for a single screen).
      - At most `maxDesktopPreviewsAllowedInMainView` = 4. More screens go behind a "More" drill-down.
      - Missing preview: "Screen {{screenNumber}}".

@@ -42,6 +42,7 @@ Item {
             if (root.meetingPhase) { root.meetingStep(s); return }
             if (root.iconPhase) { root.iconStep(s); return }
             if (root.communityCheck) { root.communityStep(s); return }
+            if (root.badgeCheck) { root.badgeStep(s); return }
             switch (s) {
             case 0: {
                 root.refs.kRail.current = "chat"
@@ -377,6 +378,7 @@ Item {
             root.check("Followed threads: Show Always / When unread", root.labels(L.sliceMenuItems("followed")).indexOf("[Show], Always") === 0)
             root.check("Reminders: Show Always / When due", root.labels(L.sliceMenuItems("reminders")).indexOf("When due") > 0)
             root.check("Drafts: Hide", root.labels(L.sliceMenuItems("drafts")) === "Hide")
+            root.check("Discover: Open in new window, Hide", root.labels(L.sliceMenuItems("discover")) === "Open in new window, Hide")
             const fav = root.folderOf("Favorites")
             root.favId = fav ? fav.id : ""
             if (fav) L.sectionPicked(fav, "view:UnreadOnly")
@@ -504,8 +506,27 @@ Item {
         }
         else if (s === 54) {
             root.check("and put back", JSON.stringify(L.groupOrder("sections")) === JSON.stringify(root.sectionOrder))
+            // Discover ▸ Open in new window.
+            L.openDiscoverWindow()
         }
-        else if (s === 56) { console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit() }
+        else if (s === 66) {
+            const dw = root.win.discoverWindow
+            root.discoverWin = dw
+            root.check("Discover ▸ Open in new window: the feed in a 1184 x 610 window, no header", !!dw && dw.visible && dw.width === 1184 && dw.height === 610 && dw.feedForTest.inWindow)
+            root.check("and it loads there", !!dw && (dw.feedForTest.loaded || dw.feedForTest.failed))
+            if (dw) root.log("feed posts:", dw.feedForTest.items.length)
+            const shots = Qt.application.arguments.find(a => a.startsWith("--shots="))
+            if (dw && shots) dw.contentItem.grabToImage(r => r.saveToFile(shots.slice(8) + "/chatkeys-discoverwindow.png"))
+        }
+        else if (s === 68) {
+            L.openDiscoverWindow()
+            root.check("asked again, the same window", root.win.discoverWindow === root.discoverWin)
+            if (root.win.discoverWindow) root.win.discoverWindow.close()
+        }
+        else if (s === 70) {
+            root.check("and closed", !root.win.discoverWindow)
+            console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit()
+        }
     }
     // --chat-icon-check=<phase> (TASK-0609 #9): a section's icon as Teams
     // desktop 26304 sets it. make: Create a new section with Add icon ▸
@@ -734,6 +755,32 @@ Item {
             root.check("Remove from section: back in Communities", !root.sectionHas("Favorites", id) && root.sectionHas("EngageCommunities", id))
         }
         else if (s >= 99) { console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit() }
+    }
+    // --chat-badge-check (TASK-0609 #5): the number badge a section would
+    // show folded, as Teams desktop 26304 shows it (measured 2026-12-11 as
+    // OST Test 2): Chats the unread, unmuted, unhidden chats; Teams and
+    // channels none, and a team row none (only bold), even with an unread
+    // channel post and a mention in it. Logs each section's count for a
+    // side-by-side with Teams; changes nothing.
+    readonly property bool badgeCheck: Qt.application.arguments.indexOf("--chat-badge-check") >= 0
+    function badgeStep(s) {
+        const L = root.list
+        if (s === 0) { root.refs.kRail.current = "chat"; root.win.requestActivate(); L.clearFilters() }
+        else if (s === 12 || s === 40 || s === 75) {
+            root.log("chats loaded", L.chats.length, "others", L.others.length, "unread others", L.others.filter(c => c.unread).length, "muted unread", L.others.filter(c => c.unread && c.muted).length, "hidden unread", L.chats.filter(c => c.unread && c.hidden).length, "all unread", L.chats.filter(c => c.unread).length)
+            for (const f of L.folders) root.log("badge", f.kind, f.title || "", L.sectionBadge(f))
+            if (s === 75) {
+                root.log("unread:", L.chats.filter(c => c.unread).map(c => c.name).join(" ; "))
+                for (const c of L.chats.filter(c => /^OST perf chat (1|2|14)$|^OST TEST 350 copy$|^OST large chat test$/.test(c.name || ""))) root.log("chat", c.name, JSON.stringify({ unread: c.unread, hidden: c.hidden, muted: c.muted, shown: L.chatShown(c), time: c.time, read: c.readHorizon || c.consumption || c.read_at || "", lastMine: c.lastFromMe || c.last_mine || "" }))
+            }
+            const tc = root.folderOf("TeamsAndChannels")
+            root.check("Teams and channels has no number badge", !tc || L.sectionBadge(tc) === 0)
+            const chats = root.folderOf("RecentChats")
+            root.check("Chats counts its unread, unmuted, unhidden chats", !!chats && L.sectionBadge(chats) === L.others.filter(c => c.unread && !c.muted && !c.hidden).length)
+            const unread = L.teams.filter(t => (t.channels || []).some(c => c.unread))
+            root.log("teams with unread channels:", unread.map(t => t.name).join(", "))
+        }
+        else if (s >= 77) { console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit() }
     }
     // --chat-channel-check=<phase> (TASK-0609 #10/#11): a private and a
     // shared channel in OST Test Team. setup (ost-test1, the team's owner):
@@ -1046,6 +1093,7 @@ Item {
     }
     property string favId: ""
     property var sectionOrder: []
+    property var discoverWin: null
     property string teamId: ""
     property bool teamWasOpen: true
     property bool toastSeen: false

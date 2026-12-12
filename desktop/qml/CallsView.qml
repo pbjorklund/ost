@@ -55,6 +55,24 @@ Item {
     // (the banner's: Active when on, Inactive once set up, else Requires
     // setup).
     readonly property var paPolicy: mt.attendantPolicy || {}
+    /// Teams Phone lines (TASK-0631, backend_settings' phoneLines): the
+    /// tabs after Personal (another number of yours, or a person you take
+    /// calls for) and the numbers you can call from. Teams lists a tab's
+    /// own calls (its call history service filters by the line or the
+    /// delegator); OST can't read that yet, so the history stays yours.
+    readonly property var phoneLines: phoneLinesForTest || mt.phoneLines || ({})
+    readonly property var lineTabs: (phoneLines.tabs || []).filter(t => t.tabType !== "PERSONAL")
+    readonly property var callFromLines: phoneLines.lines || []
+    /// (Tests: lines handed in, as no test account has any.)
+    property var phoneLinesForTest: null
+    /// The tab shown ("" for Personal).
+    property string lineTab: ""
+    readonly property var peopleNames: backend.peopleNamesJson ? JSON.parse(backend.peopleNamesJson) : ({})
+    onLineTabsChanged: {
+        var sla = lineTabs.filter(t => t.tabType === "SLA").map(t => t.delegatorId)
+        if (sla.length) backend.resolveNames(JSON.stringify(sla))
+        if (lineTab !== "" && !lineTabs.some(t => t.id === lineTab)) lineTab = ""
+    }
     // (The settings are read first: ECS lookups notify nothing, so a
     // binding that stopped at them would never be evaluated again.)
     readonly property bool paEligible: {
@@ -333,6 +351,7 @@ Item {
         // The Personal tab right after the title (its box 75 wide from 127,
         // the indicator 51 x 3 under the centred text).
         Item {
+            id: personalTab
             x: 127; y: 3; width: 75; height: 54
             Text {
                 anchors.centerIn: parent
@@ -340,9 +359,47 @@ Item {
                 font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold
                 color: theme.text
             }
-            Rectangle { anchors.bottom: parent.bottom; x: 12; width: parent.width - 24; height: 3; radius: 1.5; color: theme.brand }
+            Rectangle { visible: root.lineTab === ""; anchors.bottom: parent.bottom; x: 12; width: parent.width - 24; height: 3; radius: 1.5; color: theme.brand }
+            TapHandler { enabled: root.lineTabs.length > 0; onTapped: root.lineTab = "" }
             Accessible.role: Accessible.PageTab
             Accessible.name: qsTr("Personal")
+            Accessible.selected: root.lineTab === ""
+        }
+        // Teams Phone lines (Teams' CallsAppTabs): a tab per other number
+        // you have (its number) and per person you take calls for (their
+        // picture and name), after Personal, as wide as their text with
+        // Personal's 12 px either side. None without them.
+        Row {
+            x: personalTab.x + personalTab.width; y: 3
+            Repeater {
+                model: root.lineTabs
+                Item {
+                    id: lineTabItem
+                    required property var modelData
+                    readonly property bool sla: modelData.tabType === "SLA"
+                    readonly property string label: sla ? (root.peopleNames[modelData.delegatorId] || "") : modelData.displayName
+                    width: lineTabRow.implicitWidth + 24; height: 54
+                    Row {
+                        id: lineTabRow
+                        anchors.centerIn: parent
+                        spacing: 6
+                        Avatar { visible: lineTabItem.sla; anchors.verticalCenter: parent.verticalCenter; size: 20; name: lineTabItem.label || "?"; photoId: lineTabItem.modelData.delegatorId }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: lineTabItem.label
+                            textFormat: Text.PlainText
+                            font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold
+                            color: theme.text
+                        }
+                    }
+                    Rectangle { visible: root.lineTab === lineTabItem.modelData.id; anchors.bottom: parent.bottom; x: 12; width: parent.width - 24; height: 3; radius: 1.5; color: theme.brand }
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: root.lineTab = lineTabItem.modelData.id }
+                    Accessible.role: Accessible.PageTab
+                    Accessible.name: lineTabItem.label
+                    Accessible.selected: root.lineTab === lineTabItem.modelData.id
+                }
+            }
         }
         Rectangle {
             id: hcFill2
@@ -386,6 +443,10 @@ Item {
             people: root.people
             mt: root.mt
             attendantOn: root.paOn
+            callFromLines: root.callFromLines
+            delegators: root.lineTabs.filter(t => t.tabType === "SLA").map(t => ({ id: t.delegatorId, name: root.peopleNames[t.delegatorId] || "" }))
+            tabLine: { var t = root.lineTabs.find(x => x.id === root.lineTab); return t && t.tabType === "PHONELINE" ? t.alternateId : "" }
+            tabDelegator: { var t = root.lineTabs.find(x => x.id === root.lineTab); return t && t.tabType === "SLA" ? t.delegatorId : "" }
             onCallPerson: (oid, name) => root.callPerson(oid, name)
             onSearchPeople: q => root.searchPeople(q)
             onOpenSettings: id => root.openSettings(id)

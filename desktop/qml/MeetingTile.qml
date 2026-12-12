@@ -11,6 +11,8 @@ Item {
     id: mt
     /// The call window (its roster state: videos, hands, speaker, you).
     property var call
+    /// High contrast (the call window's theme; TASK-0712).
+    readonly property bool hc: !!call && !!call.tilesHighContrast
     property var person: ({})
     readonly property bool self: !!person.self
     /// A bot in the call (Teams' isBot: the id starts with "28:").
@@ -62,13 +64,16 @@ Item {
         anchors { fill: parent; margins: 2 }
         radius: 6
         color: theme.callBackground
-        border.width: 0.67; border.color: theme.tileBorder
+        // High contrast (Teams 26304): a black tile with a 1 px outline in
+        // the text colour.
+        border.width: mt.hc ? 1 : 0.67; border.color: mt.hc ? mt.call.tileOutlineHighContrast : theme.tileBorder
         // Teams' camera-off background: four radial gradients, each an
         // ellipse to the farthest corner, CSS-style.
         Canvas {
             id: backdrop
             anchors.fill: parent
-            visible: !video.visible
+            // (None in High contrast: Teams' tiles are plain black there.)
+            visible: !video.visible && !mt.hc
             readonly property var spec: mt.call && mt.person.id !== undefined ? mt.call.tileBackground(mt.person.id || "me") : []
             onSpecChanged: requestPaint()
             onWidthChanged: requestPaint()
@@ -268,7 +273,8 @@ Item {
             anchors { left: parent.left; bottom: parent.bottom; leftMargin: mt.compact ? 4 : 8; bottomMargin: mt.compact ? 4 : 8 }
             height: 24; radius: 4
             width: tagRow.implicitWidth + 12
-            color: Qt.rgba(0, 0, 0, 0.5)
+            // (High contrast: the name is plain text on the black tile.)
+            color: mt.hc ? "transparent" : Qt.rgba(0, 0, 0, 0.5)
             Row {
                 id: tagRow
                 anchors { left: parent.left; leftMargin: 6; verticalCenter: parent.verticalCenter }

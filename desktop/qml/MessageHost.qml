@@ -154,7 +154,49 @@ Item {
     function startEdit(m) { if (root.canEdit(m) || m.scheduled_at) root.editingId = m.id }
     // The emoji picker inserts into whichever compose asked for it.
     property var emojiTarget: null
-    function openEmojiFor(box) { emojiTarget = box; emojiPickerNow().parent = box; emojiPickerNow().open() }
+    // Teams 26304 (measured on testpc2, TASK-0700): the picker's right edge
+    // on its button's right edge and its bottom on the button's top (its
+    // 1 px ring included); with no such button on show, over the box's
+    // right end.
+    function openEmojiFor(box) {
+        const p = emojiPickerNow()
+        // (Moved to another box while open: the first one's button is
+        // released.)
+        if (emojiTarget && emojiTarget !== box && emojiTarget.funOpen === true) emojiTarget.funOpen = false
+        emojiTarget = box
+        p.parent = box
+        const b = root.funButtonOf(box)
+        if (b) {
+            // Placed in the box's coordinates, then its corner rounded to
+            // whole pixels in the window, as Teams' is, however the box lies
+            // (and whatever the window's zoom).
+            const at = b.mapToItem(box, b.width, 0)
+            const s = box.mapToItem(null, at.x - 1 - p.width, at.y - 1 - p.height)
+            const r = box.mapFromItem(null, Math.round(s.x), Math.round(s.y))
+            p.x = r.x; p.y = r.y
+        } else {
+            p.x = box.width - p.width; p.y = -p.height - 8
+        }
+        p.open()
+        // Its box's button shows pressed while it's open, as Teams'.
+        if (box.funOpen !== undefined) box.funOpen = true
+    }
+    Connections {
+        target: root.emojiPickerObj
+        function onClosed() { if (root.emojiTarget && root.emojiTarget.funOpen !== undefined) root.emojiTarget.funOpen = false }
+    }
+    // A compose box's Emoji, GIFs and Stickers button on show.
+    function funButtonOf(item) {
+        var kids = item.children
+        for (var i = 0; i < kids.length; i++) {
+            var c = kids[i]
+            if (!c.visible) continue
+            if (c.modelData && c.modelData.id === "UnifiedFunPicker") return c
+            var f = root.funButtonOf(c)
+            if (f) return f
+        }
+        return null
+    }
     // The fun picker's picks go into the box it was opened from: GIFs and
     // stickers as pictures, emoticons as Teams' inline emoticons (as text
     // where the box sends plain text). A box that sends its pictures too
@@ -847,7 +889,7 @@ Item {
         FunPicker {
             id: emojiPicker
             parent: root.defaultBox
-            x: parent ? parent.width - width : 0; y: -height - 8
+            // (Placed by openEmojiFor.)
             // Emoticons show in the compose box as Teams' own 20 px picture;
             // custom emoji ("{name};{documentId}") as their cached picture.
             onPickedEmoji: id => {

@@ -582,7 +582,12 @@ updateConversationFolder sends it.
 
 Quick view rows (··· "More quick view options", 128 wide): Followed
 threads (and Mentions): Show (Always, When unread); Reminders: Show
-(Always, When due); Discover, Drafts: Hide. Saved as the slice's
+(Always, When due); Drafts: Hide; Discover: **Open in new window**, a
+divider, Hide (170 wide; Teams desktop 26304 on testpc2, 2026-12-11; no
+Start reordering on any quick view there). Discover's Open in new window
+shows the feed in a window of its own, 1184 x 610 inside: the child
+window's title row ("Microsoft Teams") over the feed, no Discover header,
+the cards centred at most 910 wide (137 in) from the row down. Saved as the slice's
 `selectedGesture` (AlwaysShowWhenNonEmpty, ShowIfUnread, Hide) with
 `{action: "UpdateItem", folderId, itemId, selectedGesture, firstSeenAt?,
 firstNavAt?}`. The New badge (Pin, shared worker): not on
@@ -1914,7 +1919,8 @@ Read from Teams 26304's discover-surface bundles and worker
     no toast.
 - Quick view menu: **Open in new window** (`canOpenInPopOut`), **Start
   reordering**, divider, **Show ▸ Always / When unread** (slice
-  gestures), divider, **Hide**.
+  gestures), divider, **Hide** (definition order; what 26304 shows per
+  quick view is in §3.1).
 
 ### 5.8 ··· menus: placement, keyboard and focus (TASK-0404)
 
@@ -2178,7 +2184,9 @@ Live: header 892 px wide (bucket 834) in a 1280 px window.
   options") whose menu has only **"Audio call"**. Above 20 members
   disabled: "Calls aren't available in chats with more than
   {{groupChatRosterSizeLimit}} people". In a call: Join / live roster.
-- Roster count (`chat-header-participant-count`): 32 px high, min 28 px,
+- Roster count (`chat-header-participant-count`): 32 px high, min 28 px
+  (Teams desktop 26304: 2 + the 20 px icon + 2 + the count + 2, 32.9
+  wide for "3"),
   bold 12 px count of members (minus TFL off-network); icon PeopleAdd
   for members, People otherwise; tooltip **"View and add
   participants"** (member), **"Add people and agents"** (with
@@ -2392,9 +2400,9 @@ the channel again, or **Go to channel**, returns to its posts).
 - The header is 61 tall, white, with a 0.67 px #E0E0E0 bottom border.
 - Left to right:
   - the 32 px avatar at (20, 14.2) (`tfw-group-chat-avatar-button`, "Change the group profile picture", with a 12 px camera icon);
-  - the title (18/25.7, weight 700) at 62;
+  - the title (18/25.7, weight 700) at 62 (64 on Teams desktop 26304: 12 after the picture);
   - the rename pencil (21.3) 4 after the title;
-  - the tabs Chat, Shared, Notes, Recap and "Add a tab" (no Storyline in group chats).
+  - the tabs Chat, Shared, Notes, Recap and "Add a tab" (no Storyline in group chats). On Teams desktop 26304 (TASK-0702) each tab is its label (14 px; 600 when selected) plus 8 each side (6 padding and a 2 px inner margin), 56 tall; the selected one's 3 px brand pill is as wide as the label, under it.
 - The toolbar (`entity-header-toolbar`) holds:
   - Meet now (`audio-drop-in-button`, 101.8 × 32, video icon plus "Meet now" 14 semibold #424242) and its chevron (28 × 36);
   - the participant count (32.2 × 32, PeopleAdd plus a bold 12 px count, aria "View and add participants, 2 participants");

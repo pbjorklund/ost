@@ -499,6 +499,36 @@ impl qobject::SettingsBackend {
                     mt["delegation"] = admin["delegationSettings"].clone();
                     mt["attendant"] = admin["personalAttendantSettings"].clone();
                 }
+                // Teams Phone lines (TASK-0631): the Calls app's line and
+                // delegator tabs and the numbers to call from, from your
+                // numbers (teamsUserPhoneNumbers) and the people you take
+                // calls for (the voice admin settings' delegationSettings),
+                // as Teams' Calls app makes them. A line's tab and the
+                // choice of number need multi-line calling (ECS calling
+                // enableMultilineCalling); delegators' tabs
+                // enableBossLineTabs (on unless ECS says otherwise).
+                {
+                    use teams_cli::calling::phone_lines;
+                    let numbers = api::preferences::user_phone_numbers(&client).await.unwrap_or_default();
+                    // (ECS loads beside this at sign-in: without its cache
+                    // it can come later; wait for it a little rather than
+                    // take its flags as off.)
+                    if !api::ecs::loaded() {
+                        api::ecs::wait_loaded(std::time::Duration::from_secs(20)).await;
+                    }
+                    let flag = |k: &str, d: bool| api::ecs::setting("calling", k).and_then(|v| v.as_bool()).unwrap_or(d);
+                    let (multiline, boss) = (flag("enableMultilineCalling", false), flag("enableBossLineTabs", true));
+                    let tabs: Vec<_> = phone_lines::tabs(&numbers, &mt["delegation"])
+                        .into_iter()
+                        .filter(|t| match t.tab_type {
+                            "PHONELINE" => multiline,
+                            "SLA" => boss,
+                            _ => true,
+                        })
+                        .collect();
+                    let lines = if multiline { phone_lines::lines(&numbers) } else { Vec::new() };
+                    mt["phoneLines"] = json!({ "tabs": tabs, "lines": lines });
+                }
                 // Notifications ▸ Apps (api::app_notifications): the apps
                 // from your feed and saved settings, with their rows.
                 {

@@ -22,6 +22,8 @@ Item {
     /// "People in office" unfolded (Teams keeps the fold until it reloads).
     property bool officeOpen: true
     readonly property alias pop: planCard
+    /// Test hook (--cal-plan "after:<n>"): the after-hours menu's item n.
+    function pickAfterForTest(i) { afterMenu.picked(i) }
     // The gear: a 24 px button with a tooltip.
     component GearButton: Rectangle {
         id: gb
@@ -70,9 +72,14 @@ Item {
             // office line moves to 187: Teams on the web, OST Test 2,
             // 2026-12-09 23:58 PT and 2026-12-10 07:23 PT.)
             readonly property real lift: liveDay ? 6 : 0
-            readonly property real ruleY: afterHours ? 187 : liveDay ? 112 : 108
+            /// Where you are now (the me control's work location: Office,
+            /// Remote or ""), which the after-hours line shows and sets.
+            readonly property string now: card.app ? String(card.app.myWorkLocation || "") : ""
+            /// (In the office after hours: "Checked-in here" under the line, 24 more.)
+            readonly property bool checkedIn: afterHours && now === "Office"
+            readonly property real ruleY: afterHours ? 187 + (checkedIn ? 24 : 0) : liveDay ? 112 : 108
             Avatar { x: 16; y: 10 + body.lift; size: 24; name: card.view.me.name || ""; photoId: "me" }
-            Text { x: 48; y: 14 + body.lift; textFormat: Text.PlainText; text: card.view.planStatus(planCard.seg) || planCard.place; font.family: card.th.font; font.pixelSize: 12; color: card.th.textSecondary }
+            Text { x: 48; y: 14 + body.lift; textFormat: Text.PlainText; text: body.liveDay && body.now === "Office" ? qsTr("In office") : body.liveDay && body.now === "Remote" ? qsTr("Working remotely") : card.view.planStatus(planCard.seg) || planCard.place; font.family: card.th.font; font.pixelSize: 12; color: card.th.textSecondary }
             GearButton { th: card.th; x: 296; y: 10 + body.lift; tip: qsTr("Work hours and location settings"); onClicked: { planCard.close(); card.view.openOutlookCommand(["Calendar settings", "Work hours and location"]) } }
             Rectangle {
                 id: planPick
@@ -102,7 +109,9 @@ Item {
             }
             Rectangle { visible: body.afterHours; x: 25; y: 80; width: 1; height: 34; color: card.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
             // After the day's hours: where you are now (its menu as
-            // the day's; Office and Remote wait for its request).
+            // the day's, which set the me control's work location: Teams on
+            // the web, 2026-12-12 01:02 UTC: a forced presence location to
+            // the day's end).
             Rectangle {
                 id: afterPick
                 visible: body.afterHours
@@ -112,23 +121,38 @@ Item {
                 Row {
                     id: apRow
                     anchors.verticalCenter: parent.verticalCenter; spacing: 10
-                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "location-off-20"; size: 20; color: card.th.brand }
+                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: body.now === "Office" ? "building-20" : body.now === "Remote" ? "home-20" : "location-off-20"; size: 20; color: card.th.brand }
                     Row {
                         spacing: 4
-                        Text { textFormat: Text.PlainText; text: qsTr("No location"); font.family: card.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: card.th.text }
+                        Text { textFormat: Text.PlainText; text: body.now === "Office" ? qsTr("Office") : body.now === "Remote" ? qsTr("Remote") : qsTr("No location"); font.family: card.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: card.th.text }
                         FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: card.th.pick("#707070", "#ADADAD", "#FFFFFF") }
                     }
                 }
                 HoverHandler { id: apH; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: afterMenu.openFor(afterPick) }
                 Accessible.role: Accessible.ComboBox
-                Accessible.name: qsTr("After working hours, work location %1").arg(qsTr("No location"))
+                Accessible.name: qsTr("After working hours, work location %1").arg(body.now === "Office" ? qsTr("Office") : body.now === "Remote" ? qsTr("Remote") : qsTr("No location"))
             }
             Text {
                 visible: body.afterHours
                 x: 46; y: 155
                 textFormat: Text.PlainText; text: qsTr("After working hours")
                 font.family: card.th.font; font.pixelSize: 14; color: card.th.textSecondary
+            }
+            // "Checked-in here" (10/600 #616161 on #F0F0F0, 16 tall, round)
+            // 27 under it while you're in the office.
+            Rectangle {
+                visible: body.checkedIn
+                x: 46; y: 182; height: 16; radius: 8
+                width: ciText.implicitWidth + 12
+                color: card.th.pick("#F0F0F0", "#3D3D3D", "#000000")
+                border.width: card.th.highContrast ? 1 : 0; border.color: card.th.text
+                Text {
+                    id: ciText
+                    anchors.centerIn: parent
+                    textFormat: Text.PlainText; text: qsTr("Checked-in here")
+                    font.family: card.th.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: card.th.textSecondary
+                }
             }
             // Who's in the office, under a #F0F0F0 line at 108 (Teams
             // on the web, OST Test 2 seeing OST Tests 1 and 3,
@@ -268,7 +292,8 @@ Item {
             Rectangle { y: body.ruleY + body.officeHeight; width: 336; height: 1; color: card.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
             Item {
                 id: footer
-                y: body.ruleY + 1 + body.officeHeight; width: 336; height: 44
+                // (The line is its top edge, as Teams' footer border: 44 with it.)
+                y: body.ruleY + body.officeHeight; width: 336; height: 44
                 Row {
                     anchors.centerIn: parent; spacing: 4
                     FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "building-20"; size: 16; color: card.th.pick("#4F52B2", "#7F85F5", "#1AEBFF") }
@@ -285,8 +310,12 @@ Item {
     MenuPopup {
         id: afterMenu
         function openFor(item) { parent = item; x = 0; y = item.height + 2; open() }
-        items: [{ label: qsTr("Office"), icon: "building-20", enabled: false }, { label: qsTr("Remote"), icon: "home-20", enabled: false }, { separator: true }, { label: qsTr("Set out of office"), icon: "location-off-20", iconColor: "#C239B3" }]
-        onPicked: i => { planCard.close(); if (i === 3) card.view.openOutOfOffice(planCard.day, planCard.seg) }
+        items: [{ label: qsTr("Office"), icon: "building-20" }, { label: qsTr("Remote"), icon: "home-20" }, { separator: true }, { label: qsTr("Set out of office"), icon: "location-off-20", iconColor: "#C239B3" }]
+        onPicked: i => {
+            planCard.close()
+            if (i === 3) card.view.openOutOfOffice(planCard.day, planCard.seg)
+            else if (card.app) card.app.setWorkLocationToday(i === 0 ? "Office" : "Remote")
+        }
     }
     MenuPopup {
         id: planMenu

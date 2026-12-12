@@ -25,11 +25,14 @@ FluentSurface {
     }
     readonly property real headerW: nameText.implicitWidth + (showTime ? 8 + timeText.implicitWidth : 0) + (dismissable ? 8 + 20 : 0)
     width: Math.min(maxWidth, 18 + Math.max(headerW, previewMetrics.advanceWidth) + 8)
-    height: dismissable ? 56 : 52
+    /// In a message's bubble: Teams desktop 26334's quoted-reply card is 53
+    /// tall, the name 8 down and the quoted text 25 (TASK-0701).
+    property bool inMessage: false
+    height: dismissable ? 56 : inMessage ? 53 : 52
     Rectangle { x: 4; y: 4; width: 2; height: parent.height - 8; radius: 1; color: theme.quoteBar }
     Text {
         id: nameText
-        x: 18; y: root.dismissable ? 9 : 7
+        x: 18; y: root.dismissable ? 9 : root.inMessage ? 8 : 7
         textFormat: Text.PlainText
         text: root.quote ? root.quote.sender_name : ""
         font.family: theme.font; font.pixelSize: theme.small; color: theme.textSecondary
@@ -44,7 +47,7 @@ FluentSurface {
     FontMetrics { id: previewFont; font.family: theme.font; font.pixelSize: theme.base }
     TextMetrics { id: previewMetrics; font: previewFont.font; text: root.quote ? root.quote.preview : "" }
     Text {
-        x: 18; y: root.dismissable ? 28 : 24
+        x: 18; y: root.dismissable ? 28 : root.inMessage ? 25 : 24
         width: root.width - 18 - 8
         textFormat: Text.PlainText
         text: root.quote ? root.quote.preview : ""

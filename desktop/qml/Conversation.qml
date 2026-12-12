@@ -1453,7 +1453,7 @@ Rectangle {
     function plainText() { return input.getText(0, input.length) }
     function setPlain(t) { input.clear(); if (t) input.insert(0, root.escapeHtml(t)) }
     function attachForTest(paths) { root.pendingFiles = paths; root.checkFileConflicts(paths) }
-    function openEmojiForTest() { msgHost.emojiPickerNow().open() }
+    function openEmojiForTest() { msgHost.openEmojiFor(compose) }
     function formatForTest(a, b, tag) { input.select(a, b); root.wrapSelection(tag) }
     function openParticipantsForTest() { participants.visible = true }
     function sendForTest() { root.sendCompose() }
@@ -1939,7 +1939,8 @@ Rectangle {
         // Title, tabs and actions at Teams desktop's measured positions.
         Text {
             id: title
-            x: 61
+            // 12 after the 32 px picture (Teams desktop 26304, TASK-0702).
+            x: root.isChannel ? 61 : 64
             // Below 640 Teams sets the title 14/700 (line 20) at 10, the
             // tab dropdown under it.
             y: root.narrowTitle ? 10 : root.titleMail ? 9 : (parent.height - height) / 2
@@ -2101,13 +2102,13 @@ Rectangle {
             const names = root.tabNames
             const selIdx = Math.max(0, names.indexOf(root.tab))
             const maxW = root.width >= 768 ? 150 : 70
-            return names.length === 0 ? 0 : Math.min(maxW, tabFontSel.advanceWidth(root.tabLabel(selIdx)) + 12) + (names.length > 1 ? tabFont.advanceWidth("+" + names.length) + 4 : 0) + 10 + (root.canAddTab ? 32 : 0)
+            return names.length === 0 ? 0 : Math.min(maxW, tabFontSel.advanceWidth(root.tabLabel(selIdx)) + 16) + (names.length > 1 ? tabFont.advanceWidth("+" + names.length) + 4 : 0) + 10 + (root.canAddTab ? 32 : 0)
           }
           readonly property var shown: {
             const names = root.tabNames
             const selIdx = Math.max(0, names.indexOf(root.tab))
             const maxW = root.width >= 768 ? 150 : 70
-            const w = names.map((n, i) => Math.min(maxW, (i === selIdx ? tabFontSel : tabFont).advanceWidth(root.tabLabel(i)) + 12 + 20 * (i === selIdx && !!root.channelTabs.find(t => t.name === n && t.menu.length > 0))))
+            const w = names.map((n, i) => Math.min(maxW, tabFontSel.advanceWidth(root.tabLabel(i)) + 16 + 20 * (i === selIdx && !!root.channelTabs.find(t => t.name === n && t.menu.length > 0))))
             // The "+" (Add a tab, 32 wide) follows the tabs and "+N".
             const avail = (root.isChannel ? header.width - 160 : root.pane ? header.width - 48 : header.toolbarLeft) - tabs.x - 2 - 10 - (root.canAddTab ? 32 : 0)
             if (w.reduce((a, b) => a + b, 0) <= avail) return names.map((n, i) => i)
@@ -2154,18 +2155,31 @@ Rectangle {
                     // menu; any tab with a right-click menu opens it there.
                     readonly property var channelTab: root.channelTabs.find(t => t.name === modelData) || null
                     readonly property bool menuable: sel && !!channelTab && channelTab.menu.length > 0
-                    // 6 px padding each side of the label; at most 15rem wide
+                    // 8 px each side of the label (Teams desktop 26304: 6
+                    // padding and a 2 px inner margin; TASK-0702); at most 15rem wide
                     // (7rem when the app is under 768 wide; Teams'
                     // enableResponsiveFwDeprecation, TASK-0613), the label
                     // cut with an ellipsis.
                     readonly property real maxW: root.width >= 768 ? 150 : 70
-                    width: Math.min(maxW, tabText.implicitWidth + 12 + (menuable ? 20 : 0)); height: parent.height
+                    // Fluent's tab keeps its semibold label's width whether
+                    // selected or not (a hidden semibold copy reserves it),
+                    // the label centred in it (Teams desktop 26334, measured:
+                    // "Shared" 42.92 regular in 44.02; TASK-0702).
+                    readonly property real labelW: Math.min(reservedText.implicitWidth, maxW - 16 - (menuable ? 20 : 0))
+                    width: Math.min(maxW, labelW + 16 + (menuable ? 20 : 0)); height: parent.height
                     // Tabs that don't fit go under "+N".
                     visible: tabsFit.shown.indexOf(index) >= 0
                     Text {
+                        id: reservedText
+                        visible: false
+                        textFormat: Text.PlainText
+                        text: tabText.text
+                        font.family: tabText.font.family; font.pixelSize: tabText.font.pixelSize; font.weight: Font.DemiBold
+                    }
+                    Text {
                         id: tabText
-                        x: 6; anchors.verticalCenter: parent.verticalCenter
-                        width: Math.min(implicitWidth, tabItem.maxW - 12 - (tabItem.menuable ? 20 : 0))
+                        x: 8 + Math.max(0, (tabItem.labelW - width) / 2); anchors.verticalCenter: parent.verticalCenter
+                        width: Math.min(implicitWidth, tabItem.labelW)
                         elide: Text.ElideRight
                         textFormat: Text.PlainText
                         text: root.tabLabel(tabItem.index)
@@ -2178,12 +2192,15 @@ Rectangle {
                         x: tabText.x + tabText.width + 4; anchors.verticalCenter: parent.verticalCenter
                         name: "chevron-down-12"; size: 12; color: root.hdrText
                     }
-                    // Selected: a 3 px brand pill, inset 8 px, at the bottom.
+                    // Selected: a 3 px brand pill under the label, at the
+                    // bottom (Teams desktop 26304: as wide as the label).
                     Rectangle {
                         visible: tabItem.sel
-                        x: 8; width: tabText.width - 4 + (tabItem.menuable ? 20 : 0); height: 3; radius: 1.5
+                        x: 8; width: tabItem.labelW + (tabItem.menuable ? 20 : 0); height: 3; radius: 1.5
                         anchors.bottom: parent.bottom
-                        color: root.liveBand ? theme.hc("#FFFFFF", "#000000") : theme.brand
+                        // CompoundBrandStroke: #5B5FC7, Dark #7579EB (Teams
+                        // desktop 26334), High contrast #1AEBFF.
+                        color: root.liveBand ? theme.hc("#FFFFFF", "#000000") : theme.pick("#5B5FC7", "#7579EB", "#1AEBFF")
                     }
                     // qmllint disable unqualified
                     HoverHandler { cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered && tabItem.channelTab) root.warmWeb() }
@@ -2696,7 +2713,9 @@ Rectangle {
             // action area's right edge when the roster is in ···.
             readonly property real leftEdge: visible ? x : root.actionRight
             x: root.actionRight - width; anchors.verticalCenter: parent.verticalCenter
-            width: Math.max(28, 4 + 20 + 2 + countLabel.implicitWidth + 4); height: 32; radius: 4
+            // Teams desktop 26304 (TASK-0702): 2 + the 20 px icon + 2 + the
+            // count + 2 (32.9 wide for "3").
+            width: Math.max(28, 2 + 20 + 2 + countLabel.implicitWidth + 2); height: 32; radius: 4
             color: rosterHover.hovered && !root.liveBand ? theme.hover : "transparent"
             Row {
                 anchors.centerIn: parent; spacing: 2
@@ -3269,7 +3288,10 @@ Rectangle {
         // preview ends over its Block / Accept bar.
         anchors { top: externalBanner.visible ? externalBanner.bottom : header.bottom; bottom: root.readOnly ? undefined : root.chatRequest ? requestView.top : root.selecting ? selectBar.top : root.peerNoteShown ? peerNoteBar.top : compose.top; left: parent.left; right: parent.right }
         height: Math.min(contentHeight + 12, root.height - header.height - 12)
-        anchors.bottomMargin: 12
+        // Over the compose box, Teams 26334 keeps its 25.8 px gutter (where
+        // "… is typing" shows) and 6 more, its newest message's bottom 34
+        // over the box (TASK-0701).
+        anchors.bottomMargin: root.chatRequest || root.selecting || root.peerNoteShown ? 12 : 34
         clip: true
         spacing: 0
         verticalLayoutDirection: ListView.BottomToTop
@@ -3413,7 +3435,8 @@ Rectangle {
             readonly property int topPad: dividerH + (isRow ? 0 : grouped ? 2 : 12)
             // A grouped message that was edited: Teams puts "Edited" (12 px
             // #616161) over its bubble, 2 under the group's previous one and
-            // 3 above its own (OST TEST 126's results, edited by Polls).
+            // 2 above its own (Teams desktop 26334, TASK-0701; 3 on the web,
+            // OST TEST 126's results, edited by Polls).
             readonly property bool groupedEdited: !root.compact && !isRow && !showMeta && grouped && modelData.edited === true && !modelData.deleted
             // A grouped message's status bar without "Edited": its Saved and
             // reminder icons (16 px) on a line of their own, 2 under the
@@ -3421,7 +3444,7 @@ Rectangle {
             // 2026-11-27).
             readonly property bool groupedIcons: !root.compact && !isRow && !showMeta && grouped && !modelData.deleted && !groupedEdited
                 && (modelData.saved === true || (modelData.reminder_due || 0) > 0)
-            readonly property int bubbleY: root.compact && !isRow ? topPad + (showMeta ? 26 : 2) : topPad + (groupedEdited ? 21 : groupedIcons ? 18 : !showMeta || isCall ? 0 : meta.height + 2)
+            readonly property int bubbleY: root.compact && !isRow ? topPad + (showMeta ? 26 : 2) : topPad + (groupedEdited ? 18 : groupedIcons ? 18 : !showMeta || isCall ? 0 : meta.height + 2)
             // A thread starter's replies line (Threads layout), 28 tall.
             readonly property real threadLineH: root.threadsLayout && (modelData.thread_replies || 0) > 0 ? 30 : 0
             // A thread pane's "{N} replies" divider under its first message
@@ -3697,7 +3720,7 @@ Rectangle {
             Loader {
                 active: (msg.groupedEdited || msg.groupedIcons) && !msg.editingThis
                 x: msg.mine ? bubble.x + bubble.width - width : bubble.x
-                y: msg.groupedEdited ? msg.topPad + 2 : msg.topPad
+                y: msg.topPad
                 sourceComponent: Row {
                 height: 16; spacing: 4
                 Text {
@@ -4063,7 +4086,10 @@ Rectangle {
                 readonly property bool botCard: !msg.mine && !root.postsLayout && cards.length > 0 && !showBody
                     && (msg.modelData.files || []).length === 0 && (msg.modelData.images || []).length === 0 && String(msg.modelData.sender_mri || "").startsWith("28:")
                 readonly property bool bare: (imageOnly || bigEmoticons || botCard) && !root.postsLayout
-                readonly property real pad: bare || root.compact ? 0 : 15.7
+                // Teams 26334 (TASK-0701): the text 16 in from each side, 7
+                // under the top and 9 over the bottom (a one-line bubble is
+                // 36 tall, 38 apart in a run).
+                readonly property real pad: bare || root.compact ? 0 : 16
                 readonly property var files: msg.modelData.files || []
                 // The sender's link preview (Teams' url-preview, measured on
                 // winpc 2026-11-15): 6 under the text, the bubble ending
@@ -4108,12 +4134,12 @@ Rectangle {
                 // Bigger text, headings, rules and tables set their own heights.
                 readonly property bool richBody: /line-height:|<h[123]>|<hr|<table|<ol|<ul/.test(msg.modelData.html || "")
                 readonly property real bodyH: !showBody ? 0 : bigEmoticons ? Math.max(1, body.lineCount) * 50 : richBody ? body.contentHeight : Math.max(1, body.lineCount) * 20
-                // A quoted reply's card sits at the top (Teams: 10.7 down, the
-                // text 4 under it).
+                // A quoted reply's card sits at the top (Teams desktop 26334:
+                // 11 down, 53 tall, the text 4 under it; TASK-0701).
                 // A Threads-layout message's subject (Teams: an h2, 18/600 on
                 // a 25.7 line, 8 under it; measured "OST TEST 88").
                 readonly property real subjectH: !root.postsLayout && (msg.modelData.subject || "").length > 0 ? 33.7 : 0
-                readonly property real quoteShift: subjectH + (msg.modelData.quote ? 60.3
+                readonly property real quoteShift: subjectH + (msg.modelData.quote ? 61
                     // A forward card sits 14.7 down; a note 4 under it, else
                     // the bubble ends 9 under it (Teams).
                     : msg.modelData.forward ? fwdCard.height + (showBody ? 12 : 8.4)
@@ -4179,10 +4205,10 @@ Rectangle {
                     : cards.length > 0 ? cardsTop + cardCol.height + (linkCardFirst ? 8.67 : 10.7) + actionsH + odslH
                     : bare && files.length === 0 ? (bigEmoticons ? bodyH : picsH)
                     : files.length > 0 ? filesTop + (fileCol.item ? fileCol.item.implicitHeight : 0) + 8 + actionsH + odslH
-                    : hasPics ? textEnd + (endsInText || (showBody && !inFlow) ? 8.6 : 8) + actionsH + odslH
+                    : hasPics ? textEnd + (endsInText || (showBody && !inFlow) ? 9 : 8) + actionsH + odslH
                     : urlPreview ? textEnd + 6 + 96 + (root.compact ? 2 : 14.6) + actionsH + odslH
                     : root.compact ? textEnd + 2 + actionsH + odslH
-                    : textEnd + 8.6 + actionsH + odslH
+                    : textEnd + 9 + actionsH + odslH
                 // Teams: 6 px corners, squared on the inner side where a
                 // group's bubbles meet (bottom of the first, top of the rest).
                 readonly property real r: root.postsLayout ? theme.radius : 6
@@ -4659,8 +4685,9 @@ Rectangle {
                 Loader {
                     id: quoteCard
                     active: !!msg.modelData.quote
-                    x: bubble.pad; y: 10.7 + bubble.subjectH
+                    x: bubble.pad; y: 11 + bubble.subjectH
                     sourceComponent: QuoteCard {
+                    inMessage: true
                     quote: msg.modelData.quote || null
                     maxWidth: msg.maxBubble - 2 * bubble.pad
                     onActivated: root.showMessage(msg.modelData.quote.message_id)
@@ -4720,7 +4747,7 @@ Rectangle {
                 TextEdit {
                     id: body
                     visible: bubble.showBody
-                    x: bubble.pad; y: bubble.bare ? 0 : root.compact ? bubble.quoteShift : 6.7 + bubble.quoteShift
+                    x: bubble.pad; y: bubble.bare ? 0 : root.compact ? bubble.quoteShift : 7 + bubble.quoteShift
                     width: Math.min(msg.maxBubble - 2 * bubble.pad, implicitWidth)
                     readOnly: true
                     selectByMouse: true
@@ -5229,7 +5256,9 @@ Rectangle {
                     : seen ? (root.isGroup ? qsTr("Seen by everyone") : qsTr("Seen")) : qsTr("Sent")
                 readonly property int px: root.width >= 480 ? 16 : 12
                 name: (msg.scheduledMsg ? "clock-" : msg.sendPending ? "circle-" : msg.sendFailed ? "warning-" : seen ? "seen-" : "sent-") + px + (msg.sendFailed ? "-filled" : "")
-                size: px; color: msg.sendFailed ? theme.redForeground1 : theme.brand
+                // White in High contrast (Teams desktop 26304/26334's
+                // receipts there, TASK-0705), else brand.
+                size: px; color: msg.sendFailed ? theme.redForeground1 : root.th.hc(root.th.brand, "#FFFFFF")
                 HoverHandler { id: statusHover }
                 Loader {
                     active: statusHover.hovered

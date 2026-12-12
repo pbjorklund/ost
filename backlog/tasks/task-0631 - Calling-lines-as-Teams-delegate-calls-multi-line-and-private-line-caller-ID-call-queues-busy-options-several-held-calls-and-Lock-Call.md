@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-10T08:32:00Z'
+updated_date: '2026-12-12T05:30:00Z'
 labels:
   - parity
   - desktop
@@ -70,4 +70,12 @@ Priority from the gap list: P1 (raised in the 2026-12-08 recheck: it now covers 
 
 - AC #6 live (testpc2, 2026-12-10, OST ost-test3; Teams on the web as ost-test1 and ost-test2, two profiles each; account locks held): four calls in, each later one accepted as a waiting call, so three were held at once. The held-call bar under the call bar listed all three, newest first, each "‹name› · On hold mm:ss" with Resume. Resume on the oldest put the call shown on hold (its Teams showed it held) and brought that one back, resumed (resumeCompletion); the bar again listed three. The call shown hung up: the newest held call came back on hold, the other two still held. Retest (08:30, two people): a call brought back keeps its own clock (03:34, not the other call's), and merging the held call (ost-test2) into the shown one (ost-test1) left the window's title until the add succeeded (addParticipantSuccess 4.5 s later), then "OST Test 1, OST Test 2" with both Teams clients at "Currently in this call (3)".
 - Merge with two calls from the same person (ost-test1 on two Teams web profiles) failed: 404/10202 "Replacement call was not found." The held call kept its other side's merge leg mixed with the other call's, as answered calls' events are untagged and told apart by that person. TASK-0661 gives answered calls their own callback tag, as Teams' calling stack has per-call callbacks.
+
+- Phone lines (2026-12-12, call bar agent; the line picker under AC #2 by agreement with the calls agent). Teams 26304 (linuxlt ~/teams-26304, read this session):
+  - Tabs (precompiled shared worker, calls-app-multiline-tabs: dYe/hue/pue): Personal (id 2e5426a1-157b-4113-80e8-e81cfb4ead99) holds the Primary number (alternateId) and the Private one (privateLineId); every other number is a PHONELINE tab `multilineTabId:<number>` named with it; every delegator in delegationSettingsPolicy (= voiceAdminSettings.delegationSettings).userDelegators.delegators is an SLA tab (showAvatar). Data: the aggregated setting teamsUserPhoneNumbers {phoneNumbers: [{telephoneNumber, assignmentCategory Primary | Private | Alternate}]} (useraggregatesettings; getAggregatedSettingValue in module 527114).
+  - Numbers to call from (calls-app-phone-numbers, mue): Primary first, then Alternate.
+  - Call (module 287061, split-call-button): with alternate numbers or delegators, Call is a Fluent SplitButton; its menu (Xe) is the tab's line, Call as myself (": <primary>" with other numbers), the other numbers ("Call as myself: <number>"), a divider, the delegators ("Call as <name>"); the button's label (ft): Call as <name> on a delegator's tab, Call as myself: <number> with other numbers, Call as myself for a delegate, else Call. A pick calls onStartCall({callFromMri, alternateId}) into Teams' native calling stack.
+  - The tabs' history is the call history service's, filtered by alternateId / delegatorId (CallHistoryFilterInput) on the server.
+- Built so far (branch task-0631-lines): src/calling/phone_lines.rs (tabs and lines exactly as above, unit tests from Teams' data shapes); api::preferences::user_phone_numbers (the aggregated teamsUserPhoneNumbers, net test); the settings load puts phoneLines {tabs, lines} in mt (line tabs and the choice of number with ECS calling.enableMultilineCalling, delegator tabs with enableBossLineTabs); CallsView's header shows the line and delegator tabs after Personal and CallsDialPane's Call becomes the split button with Teams' choices. Nothing shows without the data, so no test account sees a change.
+- Not producible: calling from another number or on a delegator's behalf (Teams hands alternateId / callFromMri to its native stack; the wire can't be learned without such an account), so OST lists those choices unavailable and Call from such a tab is off; a tab's own history (server-side filter) isn't read, the history stays yours. The test tenant has no phone numbers (KYC paused, TASK-0354) and no delegators with Teams Phone, so ACs #1-#5 and #7 can't be checked live.
 <!-- SECTION:NOTES:END -->

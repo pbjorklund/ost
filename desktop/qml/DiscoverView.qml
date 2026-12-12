@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import "hover_bar.js" as HoverPlace
+import "discover_ids.js" as DiscoverIds
 
 // Quick views ▸ Discover: Teams' feed of suggested channel posts (its
 // discover surface; measured on Teams web as OST Test 2, 2026-11-27, at
@@ -62,6 +63,8 @@ Rectangle {
     property bool failed: false
     property bool loaded: false
     /// The latest feed request (its answer echoes it).
+    // (Every Discover view's requests take their ids from one counter:
+    // discover_ids.js.)
     property int feedReq: 0
     /// Feedback given, by feedbackId: "yes", "no" or "tell".
     property var feedback: ({})
@@ -76,7 +79,7 @@ Rectangle {
         loading = true; failed = false
         refreshing = !more && !!keep && items.length > 0
         if (!more && !refreshing) clearFeed()
-        feedReq++
+        feedReq = DiscoverIds.next()
         chatBackend.channelAction("discover-feed", "", "", JSON.stringify({ continuation: more ? continuation : "", req: feedReq }))
     }
     function clearFeed() { closeThreads(); items = []; cardModel.clear(); continuation = ""; feedback = ({}); hidden = ({}) }
@@ -103,7 +106,7 @@ Rectangle {
     }
     function poll() {
         if (hasNewUpdates || loading) return
-        pollReq++
+        pollReq = DiscoverIds.next()
         console.info("DISCOVER poll", pollReq)
         // (Channel "poll" marks the answer, a failed one too.)
         chatBackend.channelAction("discover-feed", "", "poll", JSON.stringify({ continuation: "", req: pollReq }))
@@ -128,6 +131,8 @@ Rectangle {
         opened = []
     }
     onVisibleChanged: if (visible) { hasNewUpdates = false; load(false) } else { closeThreads(); loading = false }
+    // (A Discover window with changes still waiting stays, hidden, until
+    // they're done: see DiscoverWindow.)
     Component.onDestruction: closeThreads()
     readonly property var threads: chatBackend.threadWindowsJson ? JSON.parse(chatBackend.threadWindowsJson) : ({})
     readonly property var teams: chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
@@ -145,7 +150,7 @@ Rectangle {
                 // A poll: only a non-empty first page counts, its newest
                 // post against the last one's (Teams' hasFirstItemUpdated).
                 const page = r.data || {}
-                if (!r.ok || !root.visible || page.req !== root.pollReq || root.hasNewUpdates) return
+                if (!r.ok || !root.visible || (r.req !== undefined ? r.req : page.req) !== root.pollReq || root.hasNewUpdates) return
                 const first = (page.items || [])[0]
                 if (!first) return
                 // (Teams draws its prompt only over cards: an empty feed
@@ -158,7 +163,8 @@ Rectangle {
                 // Only the latest load's answer counts (an older visit's, or
                 // one after Discover closed, changes nothing).
                 const page = r.data || {}
-                if (r.ok && page.req !== root.feedReq) return
+                // (Failed or not, by the request it names.)
+                if ((r.req !== undefined ? r.req : page.req) !== root.feedReq) return
                 if (!root.visible || !root.loading) return
                 root.loading = false
                 const wasRefresh = root.refreshing
@@ -192,19 +198,18 @@ Rectangle {
                 root.traceId = page.trace_id || root.traceId
                 root.logicalId = page.logical_id || root.logicalId
                 root.loaded = true
-                // (A post already open elsewhere, a thread window or the post
-                // view, stays that view's: Discover neither opens nor closes it.)
+                // (Each view holds its own count on every post it shows, one
+                // already open elsewhere too: a thread window, the post view
+                // or the other Discover, whose closing then leaves it live.)
                 const o = root.opened.slice()
-                const live = root.threads
                 for (const i of fresh) {
-                    if ((i.channel_id + ";messageid=" + i.post_id) in live) continue
                     chatBackend.openThreadWindow(i.channel_id, i.post_id); o.push({ channel: i.channel_id, post: i.post_id })
                 }
                 root.opened = o
             } else if (r.op === "discover-exclude" || r.op === "discover-include") {
                 // Changes answer in order: a failed one is put back.
                 const p = root.pendingPrefs.length ? root.pendingPrefs[0] : null
-                if (!p || p.op !== r.op || (r.ok && (r.data || {}).req !== p.args.req)) return
+                if (!p || p.op !== r.op || (r.req !== undefined ? r.req : (r.ok ? (r.data || {}).req : p.args.req)) !== p.args.req) return
                 root.pendingPrefs = root.pendingPrefs.slice(1)
                 if (!r.ok) {
                     p.undo()
@@ -231,7 +236,7 @@ Rectangle {
     // One at a time (the backend answers each call on its own, and a
     // result names no request), so each answer is the head's.
     function sendPref(op, args, undo) {
-        prefReq++
+        prefReq = DiscoverIds.next()
         pendingPrefs = pendingPrefs.concat([{ op: op, args: Object.assign({ req: prefReq }, args), undo: undo }])
         if (pendingPrefs.length === 1) sendHead()
     }
@@ -303,10 +308,15 @@ Rectangle {
     function newUpdatesForTest() { return { has: hasNewUpdates, shown: newUpdates.shown, x: newUpdates.x, y: newUpdates.y, w: newUpdates.width, h: newUpdates.height, top: topPostId } }
     function hoverNewUpdatesForTest() { return newUpdates }
 
+    /// In a window of its own (Discover ▸ Open in new window; Teams
+    /// desktop 26304 on testpc2, 2026-12-11): no header, the cards from
+    /// the window's title row down.
+    property bool inWindow: false
     // ---- Header ----
     Item {
         id: header
-        width: parent.width; height: 61
+        visible: !root.inWindow
+        width: parent.width; height: root.inWindow ? 0 : 61
         Text {
             x: 32; y: 16
             text: qsTr("Discover")
@@ -342,7 +352,7 @@ Rectangle {
         readonly property real cardW: Math.max(320, Math.min(910, width - 28 - 148))
         Column {
             id: feedCol
-            x: (flick.width - flick.cardW) / 2; y: 12
+            x: (flick.width - flick.cardW) / 2; y: root.inWindow ? 0 : 12
             width: flick.cardW
             spacing: 24
             // (A ListModel the pages are appended to: the cards already

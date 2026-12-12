@@ -57,8 +57,64 @@ Flickable {
     /// How much taller the box is than one line (the keypad moves down).
     readonly property real grow: nameBox.height - 33.3
 
-    function startCall() {
-        if (!canCall) return
+    // ---- Teams Phone lines (TASK-0631) ----
+    // With another number to call from, or someone you take calls for,
+    // Teams' Call is a split button (split-call-button, Calls app 26304):
+    // the button calls from the shown tab's line, its menu lists the tab's
+    // line, Call as myself, your other numbers, then the people you call
+    // for. Calling from another number or for someone goes through Teams'
+    // own calling stack, which no test account can show (none has a
+    // second number or a delegator): OST lists those choices, unavailable.
+    /// Your numbers to call from ([{telephoneNumber, isPrimary}],
+    /// CallsView's).
+    property var callFromLines: []
+    // (The theme and the backend, looked up once.)
+    readonly property var skin: theme
+    readonly property var api: backend
+    /// The people you take calls for ([{id, name}]).
+    property var delegators: []
+    /// The shown tab's number (a line's tab) or person (a delegator's).
+    property string tabLine: ""
+    property string tabDelegator: ""
+    readonly property var primaryLine: callFromLines.find(l => l.isPrimary) || null
+    readonly property var alternateLines: callFromLines.filter(l => !l.isPrimary)
+    readonly property bool callAsShown: alternateLines.length > 0 || delegators.length > 0
+    readonly property var currentLine: alternateLines.find(l => l.telephoneNumber === tabLine) || primaryLine
+    readonly property var currentDelegator: delegators.find(d => d.id === tabDelegator) || null
+    /// Teams' label: "Call as <person>" on their tab, "Call as myself:
+    /// <number>" with other numbers, "Call as myself" for a delegate, else
+    /// "Call".
+    readonly property string callLabel: currentDelegator ? qsTr("Call as %1", "calling:kbq6hq65x").arg(currentDelegator.name)
+        : alternateLines.length > 0 && currentLine ? qsTr("Call as myself: %1", "calling:kc5gg6duq").arg(currentLine.telephoneNumber)
+        : delegators.length > 0 ? qsTr("Call as myself", "calling:kzp3sg5o") : qsTr("Call", "calling:ka2l734dq")
+    /// The call goes from your own (primary) number.
+    readonly property bool callFromSelf: !currentDelegator && (!currentLine || currentLine.isPrimary === true)
+    /// The menu, in Teams' order: the tab's line, Call as myself (with
+    /// your main number when you have others), your other numbers, a
+    /// divider, the people you call for.
+    readonly property var callAsItems: {
+        var me = { name: root.api.userName, photo: root.api.userMri }
+        var out = []
+        var current = null
+        for (var l of alternateLines) {
+            var it = { label: qsTr("Call as myself: %1", "calling:kc5gg6duq").arg(l.telephoneNumber), avatar: me, enabled: false }
+            if (currentLine && l.telephoneNumber === currentLine.telephoneNumber) current = it
+            else out.push(it)
+        }
+        if (delegators.length > 0) out.push({ separator: true })
+        for (var d of delegators) out.push({ label: qsTr("Call as %1", "calling:kbq6hq65x").arg(d.name), avatar: { name: d.name, photo: d.id }, enabled: false })
+        out.unshift({ label: alternateLines.length > 0 && primaryLine ? qsTr("Call as myself: %1", "calling:kc5gg6duq").arg(primaryLine.telephoneNumber) : qsTr("Call as myself", "calling:kzp3sg5o"),
+                      avatar: me, self: true })
+        if (current) out.unshift(current)
+        return out
+    }
+    function openCallAsForTest() { callAsMenu.open() }
+    function closeCallAsForTest() { callAsMenu.close() }
+
+    /// Call (Enter in the box too): from your own number only, unless
+    /// `asSelf` (Call as myself picked from the menu).
+    function startCall(asSelf) {
+        if (!canCall || (!callFromSelf && asSelf !== true)) return
         if (chosen.length > 1) callBackend.callPeople(JSON.stringify(chosen.map(p => p.id)), chosen.map(p => p.name).join(", "))
         else if (chosen.length === 1) root.callPerson(chosen[0].id, chosen[0].name)
         else callBackend.callPhoneNumber(nameField.text)
@@ -257,17 +313,48 @@ Flickable {
     Rectangle {
         id: callButton
         x: 16; y: (root.pstn ? 351.3 : 82) + root.grow; width: 347.3; height: 32; radius: 4
-        color: root.canCall ? (cbh.hovered ? theme.brandHover : theme.brandFill) : (theme.dark ? theme.hc("#2E2E2E", "#000000") : theme.hc("#F0F0F0", "#000000"))
-        Row {
-            anchors.centerIn: parent
-            spacing: 6
-            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "call-20"; size: 20; color: theme.onFill(callButton, root.canCall ? "white" : theme.disabled) }
-            Text { text: qsTr("Call", "calling:ka2l734dq"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(callButton, root.canCall ? "white" : theme.disabled) }
+        // (Split, each part hovers on its own.)
+        readonly property bool usable: root.canCall && root.callFromSelf
+        color: "transparent"
+        Rectangle {
+            id: callMain
+            width: root.callAsShown ? parent.width - 33 : parent.width; height: parent.height
+            radius: 4; topRightRadius: root.callAsShown ? 0 : 4; bottomRightRadius: root.callAsShown ? 0 : 4
+            color: callButton.usable ? (cbh.hovered ? root.skin.brandHover : root.skin.brandFill) : (root.skin.dark ? root.skin.hc("#2E2E2E", "#000000") : root.skin.hc("#F0F0F0", "#000000"))
+            Row {
+                anchors.centerIn: parent
+                spacing: 6
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "call-20"; size: 20; color: root.skin.onFill(callMain, callButton.usable ? "white" : root.skin.disabled) }
+                Text { text: root.callLabel; textFormat: Text.PlainText; font.family: root.skin.font; font.pixelSize: root.skin.base; font.weight: Font.DemiBold; color: root.skin.onFill(callMain, callButton.usable ? "white" : root.skin.disabled) }
+            }
+            HoverHandler { id: cbh; cursorShape: callButton.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
+            TapHandler { enabled: callButton.usable; onTapped: root.startCall() }
+            Accessible.role: Accessible.Button
+            Accessible.name: root.callLabel
         }
-        HoverHandler { id: cbh; cursorShape: root.canCall ? Qt.PointingHandCursor : Qt.ArrowCursor }
-        TapHandler { enabled: root.canCall; onTapped: root.startCall() }
-        Accessible.role: Accessible.Button
-        Accessible.name: qsTr("Call", "calling:ka2l734dq")
+        // Teams' split Call (split-call-button): the menu part, its
+        // choices under it at the end ("below-end").
+        Rectangle {
+            id: callMenuPart
+            visible: root.callAsShown
+            x: parent.width - 32; width: 32; height: parent.height
+            topRightRadius: 4; bottomRightRadius: 4
+            color: root.canCall ? (cmh.hovered || callAsMenu.visible ? root.skin.brandHover : root.skin.brandFill) : (root.skin.dark ? root.skin.hc("#2E2E2E", "#000000") : root.skin.hc("#F0F0F0", "#000000"))
+            FluentIcon { anchors.centerIn: parent; name: "chevron-down-20"; size: 20; color: root.skin.onFill(callMenuPart, root.canCall ? "white" : root.skin.disabled) }
+            HoverHandler { id: cmh; cursorShape: root.canCall ? Qt.PointingHandCursor : Qt.ArrowCursor }
+            TapHandler { enabled: root.canCall; onTapped: callAsMenu.visible ? callAsMenu.close() : callAsMenu.open() }
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("More call options")
+            MenuPopup {
+                id: callAsMenu
+                y: parent.height + 4
+                x: parent.width - width
+                items: root.callAsItems
+                // (The avatars in the icons' column.)
+                labelInset: 30
+                onPicked: i => { if (root.callAsItems[i] && root.callAsItems[i].self) root.startCall(true) }
+            }
+        }
     }
 
     // Parked calls (Teams' UnparkCallButtonRenderer: an Enterprise Voice
