@@ -27,6 +27,9 @@ All three use ost-test1 and the same chats, channel, meeting and OneDrive data (
 - **Warm start:** the app is relaunched within 10 s of quitting, so the OS caches are hot. It isn't a restore from the tray.
 - **Network:** all clients share the same LAN and internet link. Each run says when it was taken; Microsoft's service latency varies over the day, so compare rows taken in the same session.
 - **Clock:** each metric is timed on one machine's clock. Cross-machine metrics (receive latency) correct for the measured clock offset.
+- **Launch time:** take the launch's wall-clock milliseconds (`--perf-t0=`) as `ns=$(date +%s%N); echo "${ns%??????}"` (`tools/perf/ci_guard.sh`'s `epoch_ms`) or Python's `time.time_ns() // 1_000_000`, never `date +%s%3N`. Known issue: uutils' `date` (Ubuntu 25.10 and later, linuxlt and CI's image) drops `%N`'s leading zeros before it takes three digits, so `%3N` at 0.042 s reads 420. A launch in the first tenth of a second is then timed from up to 0.9 s too late, and every mark of that start comes out early, sometimes negative. On linuxlt, `date +%N:%3N` printed `009566206:956`. It hit the CI guard on 2026-12-08 and 6 of 52 starts in TASK-0767's runner on 2026-12-13.
+- **Idle runs are quiet runs** (2026-12-13, TASK-0492.01): the test account must do nothing during an idle run. Hold its account lock for the whole run, and check that no other endpoint is signed in as it. The lock keeps other runs from signing in as the account, but it can't stop other accounts from messaging or calling it. So every idle run also records what the account did from `idle_start` on: a banner, the call state moving (a ring included), a call on another of its devices, and each chat push (one with no new message still reads the chat list back). `ost_bench.py` writes this as `activity` on the `idle_ram_mb` and `idle_cpu_pct` results, with `"valid": false` when there was any. Only valid runs count (`summarize.py` and `release_table.py` skip the others), and an invalid run is run again. One message during a run cost OST about +66 MB PSS 2.5 minutes later (2026-12-13: 276.2 MB against 207.5 for a quiet run in the same window). On Teams' side, use only runs with no notification or call during the 10 minutes.
+- **Displays:** record the output OST's window was on, and that output's scale. Teams' idle figures are at 100% on Windows, so the idle rows compare OST at scale 1. On a machine with a second, scaled output, a KWin script that places OST's main window on the scale-1 output for the run is fine. Changing the display settings isn't.
 
 ### Metrics
 
@@ -59,6 +62,31 @@ Each metric starts at a **start** event and ends at a **stop** event. "Shown" me
 | `install_mb`, `download_mb` | Install and download size | | the installed size on disk, and the installer download | |
 
 Lower is better for every metric.
+
+## The .mjs modules compiled ahead of time (TASK-0767): 2026-12-13
+
+OST's JavaScript modules (`qml/*.mjs`) were plain resources, so Qt compiled them from source at run time. Packages build their resources without time stamps (rcc format 1), so Qt never saved the result, and every packaged start compiled all of them again. #507 compiles them into the binary with the QML module.
+
+**Setup:**
+- **Where:** linuxlt, 17:52–18:03 UTC, on main's dry-run AppImage library stack (Qt 6.10.2, FFmpeg 8.1.4).
+- **Builds:** release test-harness builds swapped into that stack: main `9845822a5` and #507. Main ran as a package does, with its QML cache emptied before every start.
+- **Data:** each build had its own XDG_CACHE_HOME, with ost-test1's 447 chats.
+- **Order:** builds alternated in every round.
+- **Cold:** every file of the stack, the binaries and the caches was evicted from the page cache (`dd if=<file> iflag=nocache count=0`, no root), in place of `drop_caches`.
+
+Medians of 7 starts, ms from launch:
+
+| | qml_ready | first frame | chat list |
+|---|---|---|---|
+| cold, main | 823 | 1116 | 1538 |
+| cold, #507 | **782** | **1082** | **1501** |
+| warm, main | 536 | 792 | 1229 |
+| warm, #507 | **483** | **749** | **1175** |
+| warm, main with its dev-build disk cache | 485 | 751 | 1183 |
+
+- Main compiled 28 modules from source at every start; #507 compiled none.
+- #507 starts as fast as main does with a warm disk cache, which packages never had.
+- 6 of the 52 starts had every mark early by 0.2–0.8 s. Their launch times came from `date +%s%3N` (see **Launch time** under Rules), so they are wrong. The medians include them; leaving them out only widens #507's lead.
 
 ## Idle memory against Teams desktop: 2026-12-10 (TASK-0492, part 5)
 

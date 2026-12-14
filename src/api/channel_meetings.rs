@@ -374,6 +374,7 @@ pub async fn channel_meetings(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

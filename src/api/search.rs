@@ -1392,6 +1392,50 @@ pub async fn zero_state_people(
     ))
 }
 
+/// Teams' "Suggested" people in the Transfer the call dialog once its
+/// picker loses focus (26304 527114 `r4`, suggestedTransferTargets): up to
+/// 4 Teams users (8: MRIs) from your pinned items, in their order. A pinned
+/// person is taken as is; a pinned chat gives its members in order. You and
+/// the call's people (`excluded`) are never listed, nor anyone twice.
+/// `members_of` reads a pinned chat's members. (Teams 26304 reads `pinned`
+/// from its calling store's user preferences, whose query never selects it:
+/// its list is always empty, as OST's is; the rule is kept for when it
+/// does.)
+pub fn suggested_transfer_targets(
+    pinned: &[String],
+    members_of: impl Fn(&str) -> Vec<String>,
+    excluded: &[String],
+    me: &str,
+) -> Vec<String> {
+    const MAX: usize = 4;
+    let mut out: Vec<String> = Vec::new();
+    let add = |mri: &str, out: &mut Vec<String>| {
+        if mri.starts_with("8:")
+            && mri != me
+            && !excluded.iter().any(|x| x == mri)
+            && !out.iter().any(|x| x == mri)
+        {
+            out.push(mri.to_string());
+        }
+    };
+    for key in pinned {
+        if out.len() >= MAX {
+            break;
+        }
+        if key.starts_with("8:") {
+            add(key, &mut out);
+        } else {
+            for m in members_of(key) {
+                if out.len() >= MAX {
+                    break;
+                }
+                add(&m, &mut out);
+            }
+        }
+    }
+    out
+}
+
 /// The status message's people for an "@" alone (Teams 26304's status-note
 /// editor asks its worker's `zeroStateSuggestions` with
 /// zeroStateSuggestionsTopNCacheStartRank/EndRank, 1 and 20, TASK-0439):
@@ -1827,8 +1871,45 @@ async fn fill_by_thread(client: &super::client::TeamsClient, found: &mut Found) 
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    /// Teams' rule (527114 `r4`): up to 4 Teams users from your pinned
+    /// items in order, a chat's members in order, never you, the call's
+    /// people or anyone twice; nothing pinned, nothing suggested.
+    #[test]
+    fn transfer_suggestions_are_your_pinned_people() {
+        let me = "8:orgid:me";
+        let chats = |id: &str| -> Vec<String> {
+            match id {
+                "19:chat1@thread.v2" => vec![
+                    "8:orgid:me".into(),
+                    "8:orgid:b".into(),
+                    "28:bot".into(),
+                    "8:orgid:c".into(),
+                ],
+                "19:chat2@thread.v2" => {
+                    vec!["8:orgid:d".into(), "8:orgid:e".into(), "8:orgid:f".into()]
+                }
+                _ => Vec::new(),
+            }
+        };
+        let pinned: Vec<String> = [
+            "8:orgid:a",
+            "19:chat1@thread.v2",
+            "8:orgid:b",
+            "4:+15551234",
+            "8:orgid:peer",
+            "19:chat2@thread.v2",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let got = suggested_transfer_targets(&pinned, chats, &["8:orgid:peer".to_string()], me);
+        assert_eq!(got, ["8:orgid:a", "8:orgid:b", "8:orgid:c", "8:orgid:d"]);
+        assert!(suggested_transfer_targets(&[], chats, &[], me).is_empty());
+    }
 
     #[test]
     fn hide_apps_and_bots_adds_teams_flight() {
@@ -2595,6 +2676,7 @@ pub fn personal_candidates(v: &serde_json::Value, me: &str) -> Vec<serde_json::V
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod personal_people_tests {
     use super::*;
 

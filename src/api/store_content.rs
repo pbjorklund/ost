@@ -2660,6 +2660,7 @@ pub fn entitlements_from(v: &serde_json::Value) -> Vec<(String, String)> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     #[test]
     fn mention_bots_are_the_teams_team_bots_in_entitlement_order_whatever_their_state() {

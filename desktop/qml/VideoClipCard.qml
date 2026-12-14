@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Window
@@ -33,12 +34,14 @@ import QtMultimedia
 // Options.
 Item {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     objectName: "videoClip-" + (videoClip.id || "")
     /// The clip as the backend lists it (api::messages::VideoClip).
     property var videoClip: ({})
     property real maxWidth: 400
     /// The colour around the card, for its rounded corners.
-    property color background: theme.surface
+    property color background: root.th.surface
     /// "Reply with a video clip" was picked; the button shows only where
     /// OST can record a clip (`canReply`).
     signal replyWithClip()
@@ -242,7 +245,7 @@ Item {
         visible: (root.state_ === "preview" || root.state_ === "loading") && !root.processing
         x: root.oneDrive ? (parent.width - width) / 2 : 12; y: root.oneDrive ? (parent.height - height) / 2 : parent.height - 12 - 48
         width: 48; height: 48; radius: 24
-        color: theme.hc("#66000000", "#000000")
+        color: root.th.hc("#66000000", "#000000")
         FluentIcon { visible: root.state_ === "preview"; anchors.centerIn: parent; anchors.horizontalCenterOffset: 1; name: "play-20-filled"; size: 22; color: "white" }
         BusyIndicator { visible: root.state_ === "loading"; anchors.centerIn: parent; width: 28; height: 28; running: visible; palette.dark: "white" }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -255,8 +258,8 @@ Item {
         visible: (root.state_ === "preview" || root.state_ === "loading") && !root.processing && !root.oneDrive
         anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 12
         width: lengthText.implicitWidth + 16; height: 32; radius: 4
-        color: theme.hc("#66000000", "#000000")
-        Text { id: lengthText; anchors.centerIn: parent; textFormat: Text.PlainText; text: root.clock(root.videoClip.duration || 0); font.family: theme.font; font.pixelSize: 14; color: "white" }
+        color: root.th.hc("#66000000", "#000000")
+        Text { id: lengthText; anchors.centerIn: parent; textFormat: Text.PlainText; text: root.clock(root.videoClip.duration || 0); font.family: root.th.font; font.pixelSize: 14; color: "white" }
     }
     // OneDrive's Open in browser (preview).
     Rectangle {
@@ -264,7 +267,7 @@ Item {
         visible: root.oneDrive && root.state_ === "preview"
         anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 12
         width: 32; height: 32; radius: 4
-        color: theme.hc(odOpenHover.hovered ? "#99000000" : "#66000000", "#000000")
+        color: root.th.hc(odOpenHover.hovered ? "#99000000" : "#66000000", "#000000")
         FluentIcon { anchors.centerIn: parent; name: "open-20"; size: 20; color: "white" }
         HoverHandler { id: odOpenHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.openInBrowser() }
@@ -276,29 +279,29 @@ Item {
         visible: root.error.length > 0 && root.state_ === "preview"
         x: 72; y: parent.height - 12 - 40; width: parent.width - 72 - 80
         text: root.oneDrive ? qsTr("Couldn't load the video.") : qsTr("Couldn't load video clip.")
-        font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill1, "white"); wrapMode: Text.Wrap
+        font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(hcFill1, "white"); wrapMode: Text.Wrap
         style: Text.Raised; styleColor: "#80000000"
     }
     // Being stored (compose box): Teams' video-loader-wrapper.
     Rectangle {
         visible: root.processing
         anchors.fill: parent
-        color: theme.hc("#66000000", "#000000")
+        color: root.th.hc("#66000000", "#000000")
         BusyIndicator { x: 0; y: parent.height - 62; width: 62; height: 62; running: root.processing; padding: 15; palette.dark: "white" }
-        Text { x: 62; y: parent.height - 62; height: 34; verticalAlignment: Text.AlignVCenter; text: qsTr("Processing..."); font.family: theme.font; font.pixelSize: 14; color: "white" }
+        Text { x: 62; y: parent.height - 62; height: 34; verticalAlignment: Text.AlignVCenter; text: qsTr("Processing..."); font.family: root.th.font; font.pixelSize: 14; color: "white" }
         Accessible.role: Accessible.Indicator
         Accessible.name: qsTr("Video processing")
     }
     Rectangle {
         visible: root.uploadFailed && !root.processing
         anchors.fill: parent
-        color: theme.hc("#66000000", "#000000")
+        color: root.th.hc("#66000000", "#000000")
         Rectangle {
             id: hcFill2
             anchors.centerIn: parent
             width: retryText.implicitWidth + 24; height: 31.3; radius: 4
-            color: retryHover.hovered ? theme.brandHover : theme.brand
-            Text { id: retryText; anchors.centerIn: parent; text: qsTr("Re-upload video clip"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, "white") }
+            color: retryHover.hovered ? root.th.brandHover : root.th.brand
+            Text { id: retryText; anchors.centerIn: parent; text: qsTr("Re-upload video clip"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill2, "white") }
             HoverHandler { id: retryHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.retryUpload() }
             Accessible.role: Accessible.Button
@@ -310,7 +313,7 @@ Item {
         visible: root.removable && (cardHover.hovered || removeHover.hovered)
         anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 12
         width: 32; height: 30; radius: 4
-        color: theme.hc("#66000000", "#000000")
+        color: root.th.hc("#66000000", "#000000")
         z: 7
         FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: "white" }
         HoverHandler { id: removeHover; cursorShape: Qt.PointingHandCursor }
@@ -325,7 +328,7 @@ Item {
         visible: !root.removable && !root.oneDrive && root.state_ !== "ended" && (cardHover.hovered || clipMenu.opened)
         anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 12
         width: 32; height: 30; radius: 4
-        color: theme.hc("#66000000", "#000000")
+        color: root.th.hc("#66000000", "#000000")
         FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: "white" }
         HoverHandler { id: optHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: clipMenu.popup(optionsBtn, optionsBtn.width - clipMenu.width, optionsBtn.height + 4) }
@@ -344,7 +347,7 @@ Item {
     }
 
     // ---- End screen ----
-    Rectangle { anchors.fill: parent; visible: root.state_ === "ended"; color: theme.hc("#80000000", "#000000") }
+    Rectangle { anchors.fill: parent; visible: root.state_ === "ended"; color: root.th.hc("#80000000", "#000000") }
     Column {
         visible: root.state_ === "ended"
         anchors.centerIn: parent
@@ -354,8 +357,8 @@ Item {
             visible: root.canReply
             anchors.horizontalCenter: parent.horizontalCenter
             width: replyText.implicitWidth + 24; height: 31.3; radius: 4
-            color: replyHover.hovered ? theme.brandHover : theme.brand
-            Text { id: replyText; anchors.centerIn: parent; text: qsTr("Reply with a video clip"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, theme.textOnBrand) }
+            color: replyHover.hovered ? root.th.brandHover : root.th.brand
+            Text { id: replyText; anchors.centerIn: parent; text: qsTr("Reply with a video clip"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill3, root.th.textOnBrand) }
             HoverHandler { id: replyHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.replyWithClip() }
             Accessible.role: Accessible.Button
@@ -367,8 +370,8 @@ Item {
             Row {
                 id: againRow
                 anchors.centerIn: parent; spacing: 6
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "replay-20"; size: 20; color: theme.onFill(hcFill1, "white") }
-                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Play again"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill1, "white") }
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "replay-20"; size: 20; color: root.th.onFill(hcFill1, "white") }
+                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Play again"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill1, "white") }
             }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.play() }
@@ -386,7 +389,7 @@ Item {
             anchors.bottom: parent.bottom; width: parent.width; height: 64
             gradient: Gradient {
                 GradientStop { position: 0; color: "#00000000" }
-                GradientStop { position: 1; color: theme.hc("#99000000", "#000000") }
+                GradientStop { position: 1; color: root.th.hc("#99000000", "#000000") }
             }
         }
         // The progress bar.
@@ -395,9 +398,9 @@ Item {
             x: 8; y: parent.height - 8 - 32 - 4 - 12
             width: parent.width - 16; height: 12
             readonly property real frac: root.player.duration > 0 ? root.player.position / root.player.duration : 0
-            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 4; radius: 2; color: theme.hc("#66FFFFFF", "#000000") }
-            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width * bar.frac; height: 4; radius: 2; color: theme.hc("white", "#000000") }
-            Rectangle { x: parent.width * bar.frac - 6; width: 12; height: 12; radius: 6; color: theme.hc("white", "#000000") }
+            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 4; radius: 2; color: root.th.hc("#66FFFFFF", "#000000") }
+            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width * bar.frac; height: 4; radius: 2; color: root.th.hc("white", "#000000") }
+            Rectangle { x: parent.width * bar.frac - 6; width: 12; height: 12; radius: 6; color: root.th.hc("white", "#000000") }
             MouseArea {
                 anchors.fill: parent; anchors.topMargin: -4; anchors.bottomMargin: -4
                 cursorShape: Qt.PointingHandCursor
@@ -418,8 +421,8 @@ Item {
             width: 32; height: 32
             // (FluentIcon writes its colour into the SVG, which takes no
             // alpha: a disabled control is dimmed instead.)
-            FluentIcon { visible: !cb.text; anchors.centerIn: parent; name: cb.icon; size: 20; color: theme.onFill(hcFill1, "white"); opacity: cb.enabledCtl ? 1 : 0.6 }
-            Text { visible: !!cb.text; anchors.centerIn: parent; textFormat: Text.PlainText; text: cb.text; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill1, "white") }
+            FluentIcon { visible: !cb.text; anchors.centerIn: parent; name: cb.icon; size: 20; color: root.th.onFill(hcFill1, "white"); opacity: cb.enabledCtl ? 1 : 0.6 }
+            Text { visible: !!cb.text; anchors.centerIn: parent; textFormat: Text.PlainText; text: cb.text; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill1, "white") }
             HoverHandler { id: cbHover; cursorShape: cb.enabledCtl ? Qt.PointingHandCursor : Qt.ArrowCursor }
             TapHandler { onTapped: { surface.forceActiveFocus(); if (cb.enabledCtl) cb.clicked() } }
             ToolTip.visible: cbHover.hovered
@@ -475,7 +478,7 @@ Item {
         padding: 3
         width: implicitWidth
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-        background: Rectangle { color: theme.hc("#CC292827", "#000000"); radius: 2 }
+        background: Rectangle { color: root.th.hc("#CC292827", "#000000"); radius: 2 }
         // Placed above the buttons, as tall as the room there allows (the
         // rest scrolls, as in Teams' player).
         property real anchorX: 0
@@ -508,12 +511,12 @@ Item {
                     width: Math.max(dm.minRow, rowLabel.implicitWidth + (rowValue.visible ? rowValue.implicitWidth + 32 : 0) + 16)
                     height: 32
                     color: rowHover.hovered ? "#33FFFFFF" : "transparent"
-                    Text { id: rowLabel; x: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData.label; font.family: theme.font; font.pixelSize: 14; font.weight: parent.modelData.checked ? Font.DemiBold : Font.Normal; color: theme.onFill(hcFill4, "white") }
+                    Text { id: rowLabel; x: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData.label; font.family: root.th.font; font.pixelSize: 14; font.weight: parent.modelData.checked ? Font.DemiBold : Font.Normal; color: root.th.onFill(hcFill4, "white") }
                     Row {
                         anchors.right: parent.right; anchors.rightMargin: 6; anchors.verticalCenter: parent.verticalCenter; spacing: 2
-                        Text { id: rowValue; visible: !!parent.parent.modelData.value; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parent.modelData.value || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill4, "white") }
-                        FluentIcon { visible: !!parent.parent.modelData.chevron; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-20"; size: 20; color: theme.onFill(hcFill4, "white") }
-                        FluentIcon { visible: !!parent.parent.modelData.checked; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-20"; size: 20; color: theme.onFill(hcFill4, "white") }
+                        Text { id: rowValue; visible: !!hcFill4.modelData.value; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: hcFill4.modelData.value || ""; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(hcFill4, "white") }
+                        FluentIcon { visible: !!hcFill4.modelData.chevron; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-20"; size: 20; color: root.th.onFill(hcFill4, "white") }
+                        FluentIcon { visible: !!hcFill4.modelData.checked; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-20"; size: 20; color: root.th.onFill(hcFill4, "white") }
                     }
                     HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: dm.pickedRow(parent.index) }
@@ -558,7 +561,7 @@ Item {
         id: shortcuts
         visible: false
         anchors.fill: parent
-        color: theme.surface
+        color: root.th.surface
         z: 5
         readonly property var rows: [
             [qsTr("Play or pause media"), "Alt + K"], [qsTr("Close open popups"), "Esc"], [qsTr("Enter or exit full screen mode"), "Alt + Enter"],
@@ -569,12 +572,12 @@ Item {
             [qsTr("Skip 10 seconds backward"), "Alt + J"], [qsTr("Skip 15 seconds forward"), qsTr("Alt + right arrow key")], [qsTr("Skip 15 seconds backward"), qsTr("Alt + left arrow key")],
             [qsTr("Go to 0% to 90% of the media"), qsTr("Alt + 0 to 9 number keys")], [qsTr("Access keyboard shortcuts"), "Alt + G"]
         ]
-        Text { x: 24; y: 22; text: qsTr("Keyboard shortcuts"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+        Text { x: 24; y: 22; text: qsTr("Keyboard shortcuts"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
         Rectangle {
             id: hcFill5
             x: parent.width - 24 - 32; y: 16; width: 32; height: 31.3; radius: 4
-            color: closeHover.hovered ? theme.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(hcFill5, theme.textStrong) }
+            color: closeHover.hovered ? root.th.menuHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill5, root.th.textStrong) }
             HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: { shortcuts.visible = false; surface.forceActiveFocus() } }
             Accessible.role: Accessible.Button
@@ -589,16 +592,16 @@ Item {
                 id: table
                 width: parent.width
                 Row {
-                    Text { width: table.width * 0.54; padding: 12; text: qsTr("Shortcut name"); font.family: theme.font; font.pixelSize: 14; font.bold: true; color: theme.text; wrapMode: Text.Wrap }
+                    Text { width: table.width * 0.54; padding: 12; text: qsTr("Shortcut name"); font.family: root.th.font; font.pixelSize: 14; font.bold: true; color: root.th.text; wrapMode: Text.Wrap }
                     Text { width: table.width * 0.46; padding: 12; text: qsTr("Keyboard command");
- font.family: theme.font; font.pixelSize: 14; font.bold: true; color: theme.text; wrapMode: Text.Wrap }
+ font.family: root.th.font; font.pixelSize: 14; font.bold: true; color: root.th.text; wrapMode: Text.Wrap }
                 }
                 Repeater {
                     model: shortcuts.rows
                     Row {
                         required property var modelData
-                        Text { width: table.width * 0.54; padding: 12; textFormat: Text.PlainText; text: parent.modelData[0]; font.family: theme.font; font.pixelSize: 14; color: theme.text; wrapMode: Text.Wrap }
-                        Text { width: table.width * 0.46; padding: 12; textFormat: Text.PlainText; text: parent.modelData[1]; font.family: theme.font; font.pixelSize: 14; color: theme.text; wrapMode: Text.Wrap }
+                        Text { width: table.width * 0.54; padding: 12; textFormat: Text.PlainText; text: parent.modelData[0]; font.family: root.th.font; font.pixelSize: 14; color: root.th.text; wrapMode: Text.Wrap }
+                        Text { width: table.width * 0.46; padding: 12; textFormat: Text.PlainText; text: parent.modelData[1]; font.family: root.th.font; font.pixelSize: 14; color: root.th.text; wrapMode: Text.Wrap }
                     }
                 }
             }

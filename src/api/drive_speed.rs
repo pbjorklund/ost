@@ -343,6 +343,7 @@ pub fn signature(v: &Value) -> u64 {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use std::sync::Arc;

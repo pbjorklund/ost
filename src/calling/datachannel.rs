@@ -100,6 +100,7 @@ pub struct DataSender(std::sync::mpsc::Sender<Vec<u8>>);
 
 impl DataSender {
     #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
     pub(crate) fn for_test(tx: std::sync::mpsc::Sender<Vec<u8>>) -> Self {
         Self(tx)
     }
@@ -355,6 +356,7 @@ fn flush<T: Datagrams>(
 pub const RECV_WAIT: Duration = Duration::from_millis(20);
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

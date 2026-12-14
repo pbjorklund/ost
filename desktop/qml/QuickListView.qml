@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -58,6 +59,8 @@ import QtQuick.Controls.Basic
 // "You have no new reminders." with none.
 Rectangle {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// "followed", "saved" or "reminders".
     property string kind: "followed"
     property var items: []
@@ -80,7 +83,7 @@ Rectangle {
     function dueLabel(r) {
         if (r.completed > 0) return qsTr("Completed")
         const d = new Date(r.due)
-        const t = d.toDateString() === new Date().toDateString() ? theme.time(d) : (d.getMonth() + 1) + "/" + d.getDate()
+        const t = d.toDateString() === new Date().toDateString() ? root.th.time(d) : (d.getMonth() + 1) + "/" + d.getDate()
         return r.is_due ? qsTr("Due %1").arg(t) : t
     }
     readonly property var teams: chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
@@ -90,7 +93,7 @@ Rectangle {
     readonly property var shown: reminders ? reminderItems.filter(r => !pills.length || pills.indexOf(reminderState(r)) >= 0) : items.filter(i => (!chip
         || (chip === "unread" ? i.unread : chip === "channels" ? i.channel : !i.channel))
         && (!followed || !i.channel || !teams.length || !!channelOf(i.thread_id)))
-    color: theme.surface
+    color: root.th.surface
     // Up / Down / Home / End through the rows, as Teams' (ListKeys).
     property alias enterToOpen: keys.enterToOpen
     ListKeys {
@@ -142,32 +145,32 @@ Rectangle {
         return chat && chat.name ? chat.name : i.topic || (direct(i) ? i.sender : "")
     }
     // Teams' slice time: today's time, else month/day (Theme.sliceStamp).
-    function stamp(t) { return theme.sliceStamp(t) }
+    function stamp(t) { return root.th.sliceStamp(t) }
 
     Rectangle {
         id: pane
         width: root.paneWidth; height: parent.height
-        color: theme.surface
-        Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: theme.dividerSoft }
+        color: root.th.surface
+        Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: root.th.dividerSoft }
         Rectangle {
             id: backButton
             visible: root.compact
             x: 20; y: 14.3; width: 32; height: 31.3; radius: 4
-            color: backHover.hovered ? theme.hover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "arrow-left-20"; size: 20; color: theme.onFill(backButton, backHover.hovered ? theme.brand : theme.textStrong) }
+            color: backHover.hovered ? root.th.hover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "arrow-left-20"; size: 20; color: root.th.onFill(backButton, backHover.hovered ? root.th.brand : root.th.textStrong) }
             HoverHandler { id: backHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.backRequested() }
             ToolTip.visible: backHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Return to list")
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Return to list")
         }
-        Rectangle { visible: root.compact; x: 4; y: 60; width: parent.width - 4; height: 0.67; color: theme.divider }
+        Rectangle { visible: root.compact; x: 4; y: 60; width: parent.width - 4; height: 0.67; color: root.th.divider }
         Text {
             x: root.compact ? 64 : 32; y: 19
             text: root.followed ? qsTr("Followed threads") : root.reminders ? qsTr("Reminders") : qsTr("Saved")
-            font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
+            font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold
             lineHeight: 22; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: root.th.text
         }
         Row {
             x: 32; y: 69.5
@@ -182,8 +185,8 @@ Rectangle {
                     readonly property bool on: root.reminders ? root.pills.indexOf(modelData.key) >= 0 : root.chip === modelData.key
                     height: 23.3; radius: height / 2
                     width: chipText.implicitWidth + 16
-                    color: on ? theme.hc(theme.brandTint, theme.hcHighlight) : (qch.hovered ? theme.rowHover : "transparent")
-                    border.color: on ? theme.brand : theme.stroke; border.width: 0.67
+                    color: on ? root.th.hc(root.th.brandTint, root.th.hcHighlight) : (qch.hovered ? root.th.rowHover : "transparent")
+                    border.color: on ? root.th.brand : root.th.stroke; border.width: 0.67
                     HoverHandler { id: qch; cursorShape: Qt.PointingHandCursor }
                     TapHandler {
                         onTapped: {
@@ -192,7 +195,7 @@ Rectangle {
                             root.pills = qchip.on ? p : p.concat([qchip.modelData.key])
                         }
                     }
-                    Text { id: chipText; anchors.centerIn: parent; textFormat: Text.PlainText; text: qchip.modelData.label; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(qchip, qchip.on ? theme.brand : theme.textStrong) }
+                    Text { id: chipText; anchors.centerIn: parent; textFormat: Text.PlainText; text: qchip.modelData.label; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(qchip, qchip.on ? root.th.brand : root.th.textStrong) }
                     Accessible.role: Accessible.CheckBox
                     Accessible.name: modelData.label
                     Accessible.checked: on
@@ -247,14 +250,14 @@ Rectangle {
                 width: list.width; height: rem ? chipY + 20 + 15 + 4 : bodyY + body.height + 15.3
                 Rectangle {
                     id: hcFill1
-                    x: 16; width: parent.width - 32; height: parent.height; radius: theme.radius
-                    color: row.sel ? theme.selected : rh.hovered ? theme.pane : "transparent"
+                    x: 16; width: parent.width - 32; height: parent.height; radius: root.th.radius
+                    color: row.sel ? root.th.selected : rh.hovered ? root.th.pane : "transparent"
                 }
                 Rectangle {
                     visible: keys.ringOn(row.modelData)
                     z: 2
-                    x: 16; width: parent.width - 32; height: parent.height; radius: theme.radius
-                    color: "transparent"; border.width: 2; border.color: theme.text
+                    x: 16; width: parent.width - 32; height: parent.height; radius: root.th.radius
+                    color: "transparent"; border.width: 2; border.color: root.th.text
                 }
                 // Followed threads: an unread thread's 4 px dot left of the
                 // picture (Teams' unread indicator).
@@ -262,7 +265,7 @@ Rectangle {
                     objectName: "followedUnreadDot"
                     visible: root.followed && row.modelData.unread === true
                     x: 22; y: 30; width: 4; height: 4; radius: 2
-                    color: theme.onFill(hcFill1, theme.text)
+                    color: root.th.onFill(hcFill1, root.th.text)
                 }
                 // The place's picture: a channel's team (square), a 1:1 chat's
                 // person, a group chat's merged picture as the chat list
@@ -283,14 +286,14 @@ Rectangle {
                 Row {
                     visible: !row.rem || row.remCh
                     x: 80; y: 12; spacing: 6
-                    Text { objectName: "quickPlace"; textFormat: Text.PlainText; text: root.titleOf(row.modelData); font.weight: root.followed && row.modelData.unread ? Font.Bold : Font.Normal; width: Math.min(implicitWidth, root.paneWidth - 190, root.paneWidth - 80 - 32 - 64 - (repliesLabel.visible ? repliesLabel.implicitWidth + 6 : 0)); elide: Text.ElideRight; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(hcFill1, theme.text) }
+                    Text { objectName: "quickPlace"; textFormat: Text.PlainText; text: root.titleOf(row.modelData); font.weight: root.followed && row.modelData.unread ? Font.Bold : Font.Normal; width: Math.min(implicitWidth, root.paneWidth - 190, root.paneWidth - 80 - 32 - 64 - (repliesLabel.visible ? repliesLabel.implicitWidth + 6 : 0)); elide: Text.ElideRight; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.onFill(hcFill1, root.th.text) }
                     Text {
                         id: repliesLabel
                         visible: root.followed
                         anchors.verticalCenter: parent.verticalCenter
                         textFormat: Text.PlainText
                         text: "· " + row.modelData.replies + (row.modelData.replies === 1 ? " reply" : " replies")
-                        font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill1, theme.textStrong)
+                        font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(hcFill1, root.th.textStrong)
                     }
                 }
                 // The time (Theme.sliceStamp), where the actions go.
@@ -300,7 +303,7 @@ Rectangle {
                     anchors.right: parent.right; anchors.rightMargin: 32; y: 13
                     textFormat: Text.PlainText
                     text: root.stamp(row.modelData.time)
-                    font.family: theme.font; font.pixelSize: 12; lineHeight: 19; lineHeightMode: Text.FixedHeight; color: theme.onFill(hcFill1, theme.textStrong)
+                    font.family: root.th.font; font.pixelSize: 12; lineHeight: 19; lineHeightMode: Text.FixedHeight; color: root.th.onFill(hcFill1, root.th.textStrong)
                 }
                 // The root post's line: its subject, else its preview, after
                 // Teams' glyph for a deleted post or a channel meeting's.
@@ -317,7 +320,7 @@ Rectangle {
                         id: parentIcon
                         visible: parentLine.iconName !== ""
                         size: 16; name: parentLine.iconName
-                        color: theme.onFill(hcFill1, theme.textStrong)
+                        color: root.th.onFill(hcFill1, root.th.textStrong)
                     }
                     Text {
                         id: parentText
@@ -326,7 +329,7 @@ Rectangle {
                         text: parentLine.lineText
                         elide: Text.ElideRight; maximumLineCount: 1
                         font.weight: root.followed && row.modelData.unread ? Font.Bold : Font.Normal
-                        font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(hcFill1, theme.textStrong)
+                        font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.onFill(hcFill1, root.th.textStrong)
                     }
                 }
                 Avatar { visible: (!row.rem || row.remCh) && !(row.dm && !row.rem && row.modelData.sender_mri !== backend.userMri); x: 80; y: row.rem ? row.remTextY - 0.7 : row.bodyY + 1.3; size: 20; name: row.modelData.sender || "?"; photoId: row.modelData.sender_mri || "" }
@@ -339,7 +342,7 @@ Rectangle {
                     textFormat: Text.PlainText
                     text: row.modelData.sender || ""
                     elide: Text.ElideRight
-                    font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(hcFill1, theme.text)
+                    font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.onFill(hcFill1, root.th.text)
                 }
                 Text {
                     id: remText
@@ -348,7 +351,7 @@ Rectangle {
                     textFormat: Text.PlainText
                     text: row.modelData.preview || ""
                     wrapMode: Text.Wrap; elide: Text.ElideRight; maximumLineCount: 2
-                    font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(hcFill1, theme.text)
+                    font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.onFill(hcFill1, root.th.text)
                 }
                 // The due chip (Teams' Fluent badge): a due reminder's brand tint,
                 // an upcoming one's neutral outline, a completed one's green
@@ -360,19 +363,19 @@ Rectangle {
                     visible: row.rem
                     x: 80; y: row.chipY; height: 20; radius: 4
                     width: 24 + dueText.implicitWidth + 6
-                    color: remState === "due" ? theme.pick("#E8EBFA", "#3D3E78", "#000000")
-                        : remState === "completed" ? theme.pick("#F1FAF1", "#052505", "#000000")
-                        : theme.pick("#FFFFFF", "#292929", "#000000")
+                    color: remState === "due" ? root.th.pick("#E8EBFA", "#3D3E78", "#000000")
+                        : remState === "completed" ? root.th.pick("#F1FAF1", "#052505", "#000000")
+                        : root.th.pick("#FFFFFF", "#292929", "#000000")
                     border.width: 1
-                    border.color: theme.highContrast ? theme.text
-                        : remState === "due" ? theme.pick("#C5CBFA", "#444791", "#FFFFFF")
-                        : remState === "completed" ? theme.pick("#9FD89F", "#107C10", "#FFFFFF")
-                        : theme.divider
-                    readonly property color ink: remState === "due" ? theme.brandLink
-                        : remState === "completed" ? theme.pick("#0E700E", "#54B054", "#FFFFFF")
-                        : theme.textSecondary
-                    FluentIcon { x: 4; anchors.verticalCenter: parent.verticalCenter; name: dueChip.remState === "completed" ? "checkmark-16" : "clock-alarm-16"; size: 16; color: theme.onFill(dueChip, dueChip.ink) }
-                    Text { id: dueText; x: 24; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: row.rem ? root.dueLabel(row.modelData) : ""; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.onFill(dueChip, dueChip.ink) }
+                    border.color: root.th.highContrast ? root.th.text
+                        : remState === "due" ? root.th.pick("#C5CBFA", "#444791", "#FFFFFF")
+                        : remState === "completed" ? root.th.pick("#9FD89F", "#107C10", "#FFFFFF")
+                        : root.th.divider
+                    readonly property color ink: remState === "due" ? root.th.brandLink
+                        : remState === "completed" ? root.th.pick("#0E700E", "#54B054", "#FFFFFF")
+                        : root.th.textSecondary
+                    FluentIcon { x: 4; anchors.verticalCenter: parent.verticalCenter; name: dueChip.remState === "completed" ? "checkmark-16" : "clock-alarm-16"; size: 16; color: root.th.onFill(dueChip, dueChip.ink) }
+                    Text { id: dueText; x: 24; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: row.rem ? root.dueLabel(row.modelData) : ""; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.onFill(dueChip, dueChip.ink) }
                 }
                 Row {
                     visible: row.rem && rh.hovered
@@ -381,8 +384,8 @@ Rectangle {
                         id: hcFillDone
                         visible: row.rem && !(row.modelData.completed > 0)
                         width: 24; height: 24; radius: 4
-                        color: doneHover.hovered ? theme.menuHover : "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: doneHover.hovered ? "checkmark-circle-20-filled" : "checkmark-circle-20"; size: 20; color: theme.onFill(hcFillDone, theme.text) }
+                        color: doneHover.hovered ? root.th.menuHover : "transparent"
+                        FluentIcon { anchors.centerIn: parent; name: doneHover.hovered ? "checkmark-circle-20-filled" : "checkmark-circle-20"; size: 20; color: root.th.onFill(hcFillDone, root.th.text) }
                         HoverHandler { id: doneHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: chatBackend.completeReminder(row.modelData.thread_id, row.modelData.message_id, row.modelData.reply_chain || "") }
                         ToolTip.visible: doneHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Mark as completed")
@@ -392,8 +395,8 @@ Rectangle {
                     Rectangle {
                         id: hcFillRemMore
                         width: 24; height: 24; radius: 4
-                        color: remMoreHover.hovered ? theme.menuHover : "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: theme.onFill(hcFillRemMore, theme.text) }
+                        color: remMoreHover.hovered ? root.th.menuHover : "transparent"
+                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(hcFillRemMore, root.th.text) }
                         HoverHandler { id: remMoreHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler {
                             onTapped: {
@@ -444,12 +447,12 @@ Rectangle {
                     x: 80; y: row.rem ? row.remTextY : row.bodyY + 2; width: parent.width - 80 - (row.rem ? 36 : 52)
                     // The writer's picture sits at the start of the first line
                     // (the name 28 in, as in Teams web 2026-11-27).
-                    text: row.dm && !row.rem && row.modelData.sender_mri !== backend.userMri ? theme.esc(row.modelData.preview)
-                        : "<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>" + theme.esc(row.modelData.sender) + ": " + theme.esc(row.modelData.preview)
+                    text: row.dm && !row.rem && row.modelData.sender_mri !== backend.userMri ? root.th.esc(row.modelData.preview)
+                        : "<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>" + root.th.esc(row.modelData.sender) + ": " + root.th.esc(row.modelData.preview)
                     textFormat: Text.StyledText
                     wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
-                    font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                    color: theme.onFill(hcFill1, theme.text)
+                    font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                    color: root.th.onFill(hcFill1, root.th.text)
                 }
                 // On hover (and the focused row): Unsave this message or
                 // Unfollow thread, and More options.
@@ -459,8 +462,8 @@ Rectangle {
                     Rectangle {
                         id: hcFill2
                         width: 24; height: 23.3; radius: 4
-                        color: actHover.hovered ? theme.menuHover : "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: root.followed ? "followed-threads-20" : "bookmark-20-filled"; size: 20; color: theme.onFill(hcFill2, theme.text) }
+                        color: actHover.hovered ? root.th.menuHover : "transparent"
+                        FluentIcon { anchors.centerIn: parent; name: root.followed ? "followed-threads-20" : "bookmark-20-filled"; size: 20; color: root.th.onFill(hcFill2, root.th.text) }
                         HoverHandler { id: actHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: row.toggle() }
                         Accessible.role: Accessible.Button
@@ -469,8 +472,8 @@ Rectangle {
                     Rectangle {
                         id: hcFill3
                         width: 24; height: 23.3; radius: 4
-                        color: moreHover.hovered ? theme.menuHover : "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: theme.onFill(hcFill3, theme.text) }
+                        color: moreHover.hovered ? root.th.menuHover : "transparent"
+                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(hcFill3, root.th.text) }
                         HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: rowMenu.openFor(hcFill3) }
                         Accessible.role: Accessible.Button
@@ -496,7 +499,7 @@ Rectangle {
             x: 32; y: 120; width: parent.width - 64
             wrapMode: Text.Wrap
             text: qsTr("You have no new reminders.")
-            font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
+            font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary
         }
     }
     CustomReminderDialog {
@@ -519,8 +522,8 @@ Rectangle {
         Text {
             width: parent.width; y: 432; horizontalAlignment: Text.AlignHCenter
             text: root.followed ? qsTr("When you select a thread, it'll show up here") : root.reminders ? qsTr("When you select a reminder, it'll show up here.") : qsTr("When you select a saved item, it'll show up here.")
-            font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 24; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 24; lineHeightMode: Text.FixedHeight
+            color: root.th.text
         }
     }
 

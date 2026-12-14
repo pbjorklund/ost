@@ -128,8 +128,15 @@ export APPIMAGE_EXTRACT_AND_RUN=1
 keep_debug=${NO_STRIP:-}
 export NO_STRIP=1
 export QML_SOURCES_PATHS="$SRC/desktop/qml"
-export EXTRA_PLATFORM_PLUGINS="libqwayland.so;libqxcb.so"
-export EXTRA_QT_MODULES="waylandclient;svg;multimedia;webenginequick;webchannel;pdf;pdfquick;network;dbus;positioning"
+# Offscreen too: OST without a display (ost-desktop --check-web below, a
+# test machine's headless runs); Qt picks it only when QT_QPA_PLATFORM asks.
+export EXTRA_PLATFORM_PLUGINS="libqwayland.so;libqxcb.so;libqoffscreen.so"
+# webenginecore by name: the Qt plugin deploys Qt WebEngine's helper process
+# (QtWebEngineProcess), its resources and its locales only for it, and
+# ost-desktop doesn't link Qt WebEngine, which it loads when a web page is
+# first shown (TASK-0492). Without it the AppImage started and aborted at its
+# first web page (TASK-0794). The checks below fail the build without them.
+export EXTRA_QT_MODULES="waylandclient;svg;multimedia;webenginecore;webenginequick;webchannel;pdf;pdfquick;network;dbus;positioning"
 export EXTRA_QT_PLUGINS="wayland-shell-integration;wayland-decoration-client;xcbglintegrations;multimedia;tls;imageformats;iconengines;platforminputcontexts;networkinformation"
 
 # Left to the system: the C++ runtime (a newer distribution's Mesa needs its
@@ -197,6 +204,26 @@ UNUSED_LIBS="libQt6Test libQt6QuickTest libQt6QuickParticles libQt6QmlLocalStora
 for m in $UNUSED_QML; do rm -rf "AppDir/usr/qml/$m"; done
 for l in $UNUSED_LIBS; do rm -f AppDir/usr/lib/"$l".so*; done
 rm -f AppDir/usr/plugins/position/libqtposition_nmea.so AppDir/usr/resources/qtwebengine_devtools_resources.pak
+
+# Qt WebEngine's helper process, every resource this Qt's WebEngine installs
+# (the .pak files, V8's snapshot, ICU's data where it bundles its own; not
+# the DevTools front end, removed above) and its locales (TASK-0794).
+[ -x AppDir/usr/libexec/QtWebEngineProcess ] || { echo "error: the AppImage lacks Qt WebEngine's helper process (usr/libexec/QtWebEngineProcess)" >&2; exit 1; }
+QT_DATA=$("$QMAKE" -query QT_INSTALL_DATA)
+QT_TRANSLATIONS=$("$QMAKE" -query QT_INSTALL_TRANSLATIONS)
+[ -f "$QT_DATA/resources/qtwebengine_resources.pak" ] || { echo "error: no Qt WebEngine resources in $QT_DATA/resources to compare with" >&2; exit 1; }
+for f in "$QT_DATA"/resources/*; do
+  n=${f##*/}
+  # (Debian's resources/qtwebengine_locales is a link to the locales,
+  # checked below.)
+  [ -d "$f" ] && continue
+  [ "$n" = qtwebengine_devtools_resources.pak ] && continue
+  [ -f "AppDir/usr/resources/$n" ] || { echo "error: the AppImage lacks Qt WebEngine's $n (usr/resources)" >&2; exit 1; }
+done
+[ -f "$QT_TRANSLATIONS/qtwebengine_locales/en-US.pak" ] || { echo "error: no Qt WebEngine locales in $QT_TRANSLATIONS/qtwebengine_locales to compare with" >&2; exit 1; }
+for f in "$QT_TRANSLATIONS"/qtwebengine_locales/*.pak; do
+  [ -f "AppDir/usr/translations/qtwebengine_locales/${f##*/}" ] || { echo "error: the AppImage lacks Qt WebEngine's locale ${f##*/} (usr/translations/qtwebengine_locales)" >&2; exit 1; }
+done
 missing=$(find AppDir -type f \( -name '*.so*' -o -path '*/usr/bin/*' \) -exec sh -c '
   for f; do
     readelf -d "$f" 2>/dev/null | sed -n "s/.*(NEEDED).*\[\(.*\)\]/\1/p" | while read -r n; do
@@ -350,3 +377,24 @@ ARCH=x86_64 VERSION="$V" appimagetool-x86_64.AppImage --no-appstream --runtime-f
   --mksquashfs-opt -Xcompression-level --mksquashfs-opt 22 \
   AppDir "$OUT"
 ls -la "$OUT"
+
+# The AppImage itself shows a page in Qt WebEngine and runs script in it
+# (ost-desktop --check-web, TASK-0794), offscreen, in a home of its own. This
+# checks the bundle, not the machine's sandbox: Chromium's needs user
+# namespaces, which a container's root or a host that restricts them doesn't
+# give, so it runs without it here.
+ck=$(mktemp -d)
+mkdir -m 700 "$ck/run"
+if env HOME="$ck" XDG_RUNTIME_DIR="$ck/run" XDG_CONFIG_HOME="$ck/config" XDG_STATE_HOME="$ck/state" \
+  XDG_CACHE_HOME="$ck/cache" XDG_DATA_HOME="$ck/data" BROWSER=/bin/true \
+  QT_QPA_PLATFORM=offscreen QTWEBENGINE_DISABLE_SANDBOX=1 \
+  timeout -k 5 120 "$OUT" --check-web >"$ck/log" 2>&1; then
+  grep 'check-web:' "$ck/log"
+  rm -rf "$ck"
+else
+  status=$?
+  cat "$ck/log" >&2
+  rm -rf "$ck"
+  echo "error: the AppImage can't show a page in Qt WebEngine (ost-desktop --check-web: exit $status)" >&2
+  exit 1
+fi

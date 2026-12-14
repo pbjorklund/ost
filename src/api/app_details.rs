@@ -63,6 +63,7 @@ impl<T: Clone + 'static> SessionCache<T> {
     }
 
     #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
     fn with<R>(&'static self, f: impl FnOnce(&mut Option<T>) -> R) -> R {
         thread_local! {
             static KEPT: std::cell::RefCell<HashMap<usize, Box<dyn std::any::Any>>> =
@@ -1761,6 +1762,7 @@ pub fn evergreen_asset_url(url: &str) -> String {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod evergreen_tests {
     #[test]
     fn client_assets_come_from_the_cdn() {
@@ -2092,6 +2094,7 @@ pub async fn report_review(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -2576,6 +2579,7 @@ pub fn device_permissions_preapproved(app_id: &str) -> bool {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod device_permission_tests {
     use super::*;
 
@@ -2601,3 +2605,7 @@ mod device_permission_tests {
 #[cfg(test)]
 #[path = "app_details_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "app_details_lob_tests.rs"]
+mod lob_tests;

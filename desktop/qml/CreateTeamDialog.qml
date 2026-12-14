@@ -196,7 +196,7 @@ Popup {
         readonly property bool clone: dlg.kind === "clone"
         Title {
             y: 0.7
-            // One line, as Teams fits it (Selawik runs a little wider).
+            // One line, as Teams fits it (OST Sans runs a little wider).
             wrapMode: Text.NoWrap
             fontSizeMode: Text.HorizontalFit; minimumPixelSize: 15
             elide: Text.ElideRight

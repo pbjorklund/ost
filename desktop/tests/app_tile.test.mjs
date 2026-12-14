@@ -70,13 +70,13 @@ test("the rail draws its tiles with app_tile.mjs", () => {
     assert.ok(entry, "AppRail.qml has entryFor");
     assert.match(entry[1], /AppTile\.barIcon\(a\)/);
     // The glyph and the outline icon's fill both take the tile's colour.
-    const glyph = RAIL.match(/FluentIcon \{\n {20}visible: !modelData\.iconUrl && !modelData\.image([\s\S]*?)\n {16}\}/);
+    const glyph = RAIL.match(/FluentIcon \{\n {20}visible: !railItem\.modelData\.iconUrl && !railItem\.modelData\.image([\s\S]*?)\n {16}\}/);
     assert.ok(glyph, "the rail has its glyph");
-    assert.match(glyph[1], /AppTile\.tint\(parent\.selected, theme\)/);
+    assert.match(glyph[1], /AppTile\.tint\(parent\.selected, root\.th\)/);
     const fill = RAIL.match(/id: appOutlineFill([\s\S]*?)\n {16}\}/);
     assert.ok(fill, "the rail has the outline icon's fill");
-    assert.match(fill[1], /AppTile\.tint\(parent\.selected, theme\)/);
-    assert.doesNotMatch(glyph[1] + fill[1], /theme\.icon/);
+    assert.match(fill[1], /AppTile\.tint\(parent\.selected, root\.th\)/);
+    assert.doesNotMatch(glyph[1] + fill[1], /(theme|\bth)\.icon/);
     // The outline icon's alpha is kept (soft edges), not cut at 0.
     const mask = RAIL.match(/maskSource: appOutline([\s\S]*?)\n {16}\}/);
     assert.ok(mask, "the rail masks the outline icon");

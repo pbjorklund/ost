@@ -18,7 +18,11 @@ Popup {
     signal addParticipants()
     readonly property bool showAdd: !rosterOpen
     parent: Overlay.overlay
-    anchors.centerIn: Overlay.overlay
+    // Teams' dialog (a Fluent v0 ui-dialog) has margin-top 50 in its overlay,
+    // a full-window flex column centred both ways, so it sits 25 below the
+    // centre: y 234 in a 692 tall window (26334 on testpc2, 2026-12-12).
+    x: ((parent ? parent.width : 0) - width) / 2
+    y: ((parent ? parent.height : 0) - height) / 2 + 25
     width: 400; height: showAdd ? 274 : 218
     padding: 0
     property bool dimmed: false

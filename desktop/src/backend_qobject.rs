@@ -224,6 +224,12 @@ impl qobject::Backend {
 
     pub fn sign_in_navigated(mut self: Pin<&mut Self>, url: &QString, silent: bool) -> bool {
         let url = url.to_string();
+        // Where the sign-in page goes, by address alone (no query or
+        // fragment, which can carry hints and codes): which of Microsoft's
+        // steps a sign-in is waiting at, e.g. a passkey prompt (issue #402).
+        if !silent {
+            tracing::info!(page = %sign_in_page_address(&url), "sign-in page");
+        }
         // A personal address on Microsoft's work sign-in page, handed on to
         // login.live.com: Teams' sign-in goes on with the personal account
         // (Teams on the web for personal use's sign-in) for that address,
@@ -3911,7 +3917,9 @@ impl qobject::Backend {
                                     &variants("sydneyChannelVariants"),
                                 ))
                             }
-                            "meeting" => {
+                            // (A call's Copilot from the Calls app's History
+                            // details, "call", reads its meeting the same way.)
+                            kind @ ("meeting" | "call") => {
                                 let mut r: api::recaps::RecapRef = serde_json::from_value(p.get("recap").cloned().unwrap_or_default()).unwrap_or_default();
                                 let transcript = p.get("transcript").and_then(|v| v.as_bool()).unwrap_or(false);
                                 let live = p.get("live").and_then(|v| v.as_bool()).unwrap_or(false);
@@ -3934,12 +3942,17 @@ impl qobject::Backend {
                                 m.ical_uid = r.ical_uid.clone();
                                 m.subject = r.subject.clone();
                                 let vroom = r.recap_id();
-                                let cmmid = if transcript {
-                                    cmm("meetingChatPanel", api::meeting_copilot::MEETING_CHAT_PANEL_CMMID)
+                                if kind == "call" {
+                                    let cmmid = cmm("meetingCallsApp", api::meeting_copilot::CALLS_APP_CMMID);
+                                    Ok(api::meeting_copilot::launch_calls_app(&m, &vroom, &cmmid))
                                 } else {
-                                    cmm("chatMeetingChatNoTranscript", api::meeting_copilot::MEETING_CHAT_NO_TRANSCRIPT_CMMID)
-                                };
-                                Ok(api::meeting_copilot::launch_meeting_chat(&m, &vroom, live, transcript, &cmmid, &[]))
+                                    let cmmid = if transcript {
+                                        cmm("meetingChatPanel", api::meeting_copilot::MEETING_CHAT_PANEL_CMMID)
+                                    } else {
+                                        cmm("chatMeetingChatNoTranscript", api::meeting_copilot::MEETING_CHAT_NO_TRANSCRIPT_CMMID)
+                                    };
+                                    Ok(api::meeting_copilot::launch_meeting_chat(&m, &vroom, live, transcript, &cmmid, &[]))
+                                }
                             }
                             _ => {
                                 let unread = p.get("unread").and_then(|v| v.as_i64());
@@ -5398,5 +5411,29 @@ impl qobject::Backend {
             };
             let _ = qt.queue(move |_| core_status(QString::from(msg.as_str())));
         });
+    }
+}
+
+/// A sign-in page's address without its query or fragment (for the log).
+fn sign_in_page_address(url: &str) -> &str {
+    url.split(['?', '#']).next().unwrap_or_default()
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod sign_in_page_address_tests {
+    #[test]
+    fn keeps_the_host_and_path_only() {
+        assert_eq!(
+            super::sign_in_page_address(
+                "https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=x&login_hint=a%40b.c#frag"
+            ),
+            "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"
+        );
+        assert_eq!(
+            super::sign_in_page_address("https://login.microsoft.com/x/fido/get"),
+            "https://login.microsoft.com/x/fido/get"
+        );
+        assert_eq!(super::sign_in_page_address("about:blank"), "about:blank");
     }
 }

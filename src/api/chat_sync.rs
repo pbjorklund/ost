@@ -633,6 +633,7 @@ pub fn known_communities() -> Vec<Community> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

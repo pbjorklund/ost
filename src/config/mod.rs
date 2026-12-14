@@ -386,6 +386,7 @@ static CACHE: ConfigCache = ConfigCache::new();
 /// test that signs in, refreshes or signs out never reads or writes the
 /// real profile.
 #[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(ost_coverage, coverage(off))]
 pub(crate) mod test_config {
     use super::Config;
     use std::cell::RefCell;
@@ -620,6 +621,7 @@ impl Config {
 
     /// `load_locked` with a given store (tests).
     #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
     fn load_from(
         path: &std::path::Path,
         store: Option<&dyn SecretStore>,
@@ -762,6 +764,7 @@ impl Config {
 
     /// `save_with` with a given store (tests).
     #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
     fn save_to(
         &self,
         path: &std::path::Path,
@@ -1299,6 +1302,7 @@ pub fn request_web_storage_wipe() -> Result<PathBuf> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod web_wipe_marker_tests {
     use super::*;
 
@@ -1330,6 +1334,7 @@ mod web_wipe_marker_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod account_tests {
     use super::*;
 
@@ -1399,6 +1404,7 @@ mod account_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tenant_id_tests {
     use super::*;
     use base64::Engine;
@@ -1524,6 +1530,7 @@ mod tenant_id_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod sign_out_tests {
     use super::*;
 
@@ -1575,6 +1582,7 @@ mod sign_out_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod storage_tests {
     use super::*;
     use std::cell::RefCell;
@@ -1673,6 +1681,30 @@ mod storage_tests {
             .save_to(&path, Some(&store), false, &account)
             .unwrap();
         (path, account, store, ConfigCache::new())
+    }
+
+    /// The config says the tokens are in the keyring, but they're gone
+    /// (removed by hand, another keyring): signed out, read once more under
+    /// the profile's lock in case another run was moving them.
+    #[test]
+    fn tokens_gone_from_the_keyring_read_as_signed_out() {
+        let (path, account, store, _) = kept_profile("gone");
+        store.delete().unwrap();
+        let c = Config::load_from(&path, Some(&store), false, &account).unwrap();
+        assert!(c.refresh_token.is_none() && c.access_token.is_none());
+        assert_eq!(store.gets.get(), 2);
+    }
+
+    /// A keyring that can't be read is an error, unless this run keeps
+    /// out of keyrings (then it's signed out).
+    #[test]
+    fn a_keyring_that_cant_be_read_fails_the_load() {
+        let (path, account, _, _) = kept_profile("broken");
+        let broken = FakeStore::new(false);
+        let e = Config::load_from(&path, Some(&broken), false, &account).unwrap_err();
+        assert!(e.to_string().contains("Could not read the keyring"));
+        let c = Config::load_from(&path, Some(&broken), true, &account).unwrap();
+        assert!(c.refresh_token.is_none());
     }
 
     /// TASK-0458: the config is read from the file and the keyring once,

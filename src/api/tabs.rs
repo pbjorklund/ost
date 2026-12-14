@@ -1414,6 +1414,7 @@ pub async fn start_conversation(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -1908,3 +1909,7 @@ mod tests {
 #[cfg(test)]
 #[path = "tabs_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "tabs_description_tests.rs"]
+mod description_tests;

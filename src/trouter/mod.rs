@@ -49,6 +49,25 @@ impl ListenOptions {
 /// build callback URLs that reach this socket.
 static CURRENT_ENDPOINT: std::sync::Mutex<Option<(String, String)>> = std::sync::Mutex::new(None);
 
+/// Woken each time an endpoint is published (in tests, also when a
+/// thread's [`test_endpoint`] is set), for [`wait_for_endpoint`].
+static ENDPOINT_PUBLISHED: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+/// How long call signalling waits for the push channel when it isn't
+/// connected yet (OST has just started, or the socket is reconnecting)
+/// before the call fails (TASK-0803). Teams never fails a call for this:
+/// each of its call requests first waits for the Trouter URL
+/// (calling-pluginless's `[waitForTrouter]` step,
+/// `ensureMessageChannelReady` → `getTrouterUrlAsync`, a promise settled
+/// only when Trouter connects or stops), with no limit of its own; its
+/// connection attempts give up after 20 s (`trouterConnectTimeoutInMs`),
+/// as ours do ([`websocket::CONNECT_TIMEOUT`]). OST bounds the wait so a
+/// push channel that can't connect ends the call with a reason: long
+/// enough for one attempt that hangs to its timeout and the retry after
+/// it.
+pub const ENDPOINT_WAIT: Duration = Duration::from_secs(30);
+const _: () = assert!(ENDPOINT_WAIT.as_secs() > websocket::CONNECT_TIMEOUT.as_secs());
+
 /// The connected Trouter endpoint, if any: (`surl`, `epid`).
 pub fn current_endpoint() -> Option<(String, String)> {
     #[cfg(any(test, feature = "test-support"))]
@@ -61,24 +80,85 @@ pub fn current_endpoint() -> Option<(String, String)> {
         .clone()
 }
 
+/// The connected Trouter endpoint, as soon as there is one: waits up to
+/// `timeout` for the push channel to connect when it hasn't yet, then
+/// fails with "Push channel didn't connect in time".
+pub async fn wait_for_endpoint(timeout: Duration) -> Result<(String, String)> {
+    let deadline = time::Instant::now() + timeout;
+    let mut waiting_since: Option<Instant> = None;
+    loop {
+        // Listening before looking, so an endpoint published in between
+        // still wakes the wait (`notify_waiters` wakes every `Notified`
+        // made before it, polled yet or not).
+        let published = ENDPOINT_PUBLISHED.notified();
+        if let Some(endpoint) = current_endpoint() {
+            if let Some(since) = waiting_since {
+                tracing::info!(
+                    waited = ?since.elapsed(),
+                    "push channel connected; the call goes on"
+                );
+            }
+            return Ok(endpoint);
+        }
+        if waiting_since.is_none() {
+            tracing::info!("waiting for the push channel to connect");
+            waiting_since = Some(Instant::now());
+        }
+        if time::timeout_at(deadline, published).await.is_err() {
+            tracing::warn!(
+                timeout_s = timeout.as_secs(),
+                "the push channel didn't connect in time"
+            );
+            return current_endpoint().context("Push channel didn't connect in time");
+        }
+    }
+}
+
+/// [`wait_for_endpoint`] for call signalling (placing, joining, answering,
+/// watching a call): up to [`ENDPOINT_WAIT`].
+pub async fn endpoint_for_call() -> Result<(String, String)> {
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some(wait) = test_endpoint::wait() {
+        return wait_for_endpoint(wait).await;
+    }
+    wait_for_endpoint(ENDPOINT_WAIT).await
+}
+
 /// Tests: a Trouter endpoint for this thread only, in place of a connected
 /// socket's (call signalling builds its callback URLs from it).
 #[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(ost_coverage, coverage(off))]
 #[doc(hidden)]
 pub mod test_endpoint {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
+    use std::time::Duration;
 
     thread_local! {
         static ENDPOINT: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
+        static WAIT: Cell<Option<Duration>> = const { Cell::new(None) };
     }
 
-    /// Sets (or with `None` clears) this thread's endpoint.
+    /// Sets (or with `None` clears) this thread's endpoint. A call waiting
+    /// for one on this thread (a task of the test's runtime) goes on.
     pub fn set(endpoint: Option<(String, String)>) {
         ENDPOINT.with(|e| *e.borrow_mut() = endpoint);
+        super::ENDPOINT_PUBLISHED.notify_waiters();
     }
 
     pub(super) fn get() -> Option<(String, String)> {
         ENDPOINT.with(|e| e.borrow().clone())
+    }
+
+    /// How long call signalling on this thread waits for an endpoint
+    /// ([`super::endpoint_for_call`]) in place of [`super::ENDPOINT_WAIT`]
+    /// (`None`: that), so a test of a call with no push channel needn't
+    /// wait it out.
+    pub fn set_wait(wait: Option<Duration>) {
+        WAIT.with(|w| w.set(wait));
+    }
+
+    pub(super) fn wait() -> Option<Duration> {
+        WAIT.with(Cell::get)
     }
 }
 
@@ -107,6 +187,8 @@ impl PublishedEndpoints {
     fn publish(call: Option<(String, String)>, better_together: Option<(String, String)>) -> Self {
         if let Some(c) = &call {
             *CURRENT_ENDPOINT.lock().unwrap_or_else(|e| e.into_inner()) = Some(c.clone());
+            // A call waiting for the push channel goes on now.
+            ENDPOINT_PUBLISHED.notify_waiters();
         }
         if let Some(b) = &better_together {
             *BETTER_TOGETHER.lock().unwrap_or_else(|e| e.into_inner()) = Some(b.clone());
@@ -473,13 +555,25 @@ where
     // first if the Skype token has lapsed (long-running hosts outlive it).
     let config = config_with_live_token().await?;
 
-    let skype_token = config
-        .get_skype_token()
-        .context("No skype token found. Run `teams-cli login` first.")?;
-    anyhow::ensure!(
-        !skype_token.is_expired(),
-        "Skype token expired. Run `teams-cli login` to refresh."
-    );
+    let skype_token = config.get_skype_token().with_context(|| {
+        if crate::api::client::desktop_wording() {
+            format!(
+                "No skype token found. {}",
+                crate::api::client::sign_in_first()
+            )
+        } else {
+            "No skype token found. Run `teams-cli login` first.".to_string()
+        }
+    })?;
+    if skype_token.is_expired() {
+        if crate::api::client::desktop_wording() {
+            anyhow::bail!(
+                "Skype token expired. {}",
+                crate::api::client::sign_in_again()
+            );
+        }
+        anyhow::bail!("Skype token expired. Run `teams-cli login` to refresh.");
+    }
 
     let skype_token_str = &skype_token.token;
     // The shared https-only client (see `calling_session`).
@@ -1081,6 +1175,7 @@ fn parse_json(text: &str) -> Option<serde_json::Value> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod test_counts {
     use std::cell::Cell;
     thread_local! {
@@ -1543,6 +1638,7 @@ pub mod fuzzing {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod data_frame_tests {
     use super::acceptance_ack_body;
     use super::websocket::Frame;
@@ -1988,6 +2084,7 @@ mod data_frame_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod rotation_tests {
     use super::rotation_waits_for;
     use crate::api::presence::CallState;
@@ -2030,6 +2127,93 @@ mod rotation_tests {
         })
         .await;
         assert_eq!(r.unwrap_err().to_string(), "refused");
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod endpoint_wait_tests {
+    //! A call placed before the push channel has connected waits for it
+    //! (TASK-0803). Paused time: the waits pass at once.
+    use super::{
+        ENDPOINT_WAIT, PublishedEndpoints, current_endpoint, endpoint_for_call, test_endpoint,
+        wait_for_endpoint,
+    };
+    use std::time::Duration;
+    use tokio::time::{Instant, sleep};
+
+    fn endpoint(n: &str) -> (String, String) {
+        (format!("https://t.example/v4/f/{n}/"), format!("epid-{n}"))
+    }
+
+    /// Whether `d` has passed since `started`, and not much more (the
+    /// timers' millisecond ticks).
+    fn took(started: Instant, d: Duration) -> bool {
+        let e = started.elapsed();
+        e >= d && e < d + Duration::from_millis(5)
+    }
+
+    /// The wait ends as the socket publishes its endpoint (2 s after the
+    /// call), with that endpoint; one already there comes at once.
+    #[tokio::test(start_paused = true)]
+    async fn the_wait_ends_when_the_socket_publishes_its_endpoint() {
+        let _endpoints = super::net_tests::ENDPOINTS.lock().await;
+        assert_eq!(current_endpoint(), None);
+        let started = Instant::now();
+        let socket = tokio::spawn(async {
+            sleep(Duration::from_secs(2)).await;
+            PublishedEndpoints::publish(Some(endpoint("a")), None)
+        });
+        assert_eq!(endpoint_for_call().await.unwrap(), endpoint("a"));
+        assert!(took(started, Duration::from_secs(2)));
+        assert_eq!(
+            wait_for_endpoint(Duration::ZERO).await.unwrap(),
+            endpoint("a")
+        );
+        drop(socket.await.unwrap());
+        assert_eq!(current_endpoint(), None);
+    }
+
+    /// No push channel: the call fails once the wait is over, not before,
+    /// and says why.
+    #[tokio::test(start_paused = true)]
+    async fn without_a_push_channel_the_wait_ends_in_an_error_after_its_time() {
+        let _endpoints = super::net_tests::ENDPOINTS.lock().await;
+        let started = Instant::now();
+        let e = endpoint_for_call().await.unwrap_err();
+        assert_eq!(e.to_string(), "Push channel didn't connect in time");
+        assert!(took(started, ENDPOINT_WAIT));
+        // A reconnect that published and withdrew its endpoint meanwhile
+        // doesn't end the wait early.
+        let started = Instant::now();
+        let blip = tokio::spawn(async {
+            sleep(Duration::from_secs(1)).await;
+            drop(PublishedEndpoints::publish(Some(endpoint("b")), None));
+        });
+        assert!(wait_for_endpoint(Duration::from_secs(5)).await.is_err());
+        assert!(took(started, Duration::from_secs(5)));
+        blip.await.unwrap();
+    }
+
+    /// A test's endpoint for its thread ends the wait too, and a test may
+    /// wait less than [`ENDPOINT_WAIT`].
+    #[tokio::test(start_paused = true)]
+    async fn a_threads_test_endpoint_ends_the_wait_and_tests_may_wait_less() {
+        let _endpoints = super::net_tests::ENDPOINTS.lock().await;
+        let started = Instant::now();
+        let set = tokio::spawn(async {
+            sleep(Duration::from_millis(300)).await;
+            test_endpoint::set(Some(endpoint("t")));
+        });
+        assert_eq!(endpoint_for_call().await.unwrap(), endpoint("t"));
+        assert!(took(started, Duration::from_millis(300)));
+        set.await.unwrap();
+        test_endpoint::set(None);
+        test_endpoint::set_wait(Some(Duration::from_millis(50)));
+        let started = Instant::now();
+        assert!(endpoint_for_call().await.is_err());
+        assert!(took(started, Duration::from_millis(50)));
+        test_endpoint::set_wait(None);
     }
 }
 

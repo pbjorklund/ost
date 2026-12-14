@@ -177,6 +177,7 @@ fn blank_lines_never_lead_trail_or_double_but_code_keeps_them() {
         code: Some(crate::api::messages::CodeBlock {
             lang: "plaintext".into(),
             name: "Plain Text".into(),
+            header: true,
             text: "x\n\n\ny\n".into(),
         }),
         ..FlowPart::default()

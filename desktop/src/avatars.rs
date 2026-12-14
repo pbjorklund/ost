@@ -203,6 +203,7 @@ async fn serve(stream: tokio::net::TcpStream, path: &str) -> anyhow::Result<()> 
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

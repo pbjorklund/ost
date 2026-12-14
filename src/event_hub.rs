@@ -574,6 +574,7 @@ fn typing_events_in(events: &[Value]) -> Vec<Typing> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
 
     #[test]

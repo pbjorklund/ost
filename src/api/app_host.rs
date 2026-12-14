@@ -1375,6 +1375,7 @@ pub fn board_frame_url(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -2170,3 +2171,7 @@ mod tests {
 #[cfg(test)]
 #[path = "app_host_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "app_host_origin_tests.rs"]
+mod origin_tests;

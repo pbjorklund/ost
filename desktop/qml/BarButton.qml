@@ -1,8 +1,8 @@
 import QtQuick
 import QtQuick.Controls.Basic
 
-// A hover-bar action: Fluent's transparent button, 32 wide; #424242 at
-// rest, brand with the filled glyph on hover.
+// A hover-bar action: Fluent's transparent button, 32 x 32 (Teams desktop
+// 26334); #424242 at rest, brand with the filled glyph on hover.
 Item {
     id: bb
     property string icon
@@ -13,7 +13,7 @@ Item {
     /// focus from the keyboard (a menu it opened gives it back on Esc, as
     /// Teams' ··· More options), so by default whenever it has it.
     property bool focusRingShown: activeFocus
-    width: 32; height: 31
+    width: 32; height: 32
     FluentIcon { x: 6; y: 6; size: 20; name: bbHover.hovered ? bb.icon + "-filled" : bb.icon; color: bbHover.hovered ? theme.brand : theme.textStrong }
     PressedLine { visible: bb.pressed }
     Rectangle {

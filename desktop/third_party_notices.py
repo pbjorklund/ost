@@ -343,7 +343,8 @@ def assets_section():
     for title, path in [
         ("Fluent UI System Icons (icons/LICENSE)", ASSETS / "icons" / "LICENSE"),
         ("Fluent UI, whose Northstar icons are above (icons/LICENSE-fluentui)", ASSETS / "icons" / "LICENSE-fluentui"),
-        ("Selawik (fonts/LICENSE.txt)", ASSETS / "fonts" / "LICENSE.txt"),
+        ("OST Sans, a modified Selawik (fonts/OFL.txt)", ASSETS / "fonts" / "OFL.txt"),
+        ("OST Sans's changes from Selawik (fonts/FONTLOG.txt)", ASSETS / "fonts" / "FONTLOG.txt"),
         ("Cascadia Code (fonts/CASCADIA-LICENSE.txt)", ASSETS / "fonts" / "CASCADIA-LICENSE.txt"),
     ]:
         out += ["", f"### {title}", ""] + fence(path.read_text())

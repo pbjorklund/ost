@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls
@@ -29,10 +30,12 @@ import QtQuick.Controls
 // Each section's content sits 20.67 in, 305.33 wide.
 Rectangle {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property bool muted: false
     signal toggleMute()
     signal closed()
-    color: theme.pane
+    color: root.th.pane
 
     property var devices: ({ inputs: [], outputs: [] })
     property string mic: ""
@@ -111,16 +114,16 @@ Rectangle {
             x: 20.67; y: 16.67; height: 22
             verticalAlignment: Text.AlignVCenter
             text: qsTr("Audio settings")
-            font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold
+            color: root.th.text
             Accessible.role: Accessible.Heading
             Accessible.name: text
         }
         Rectangle {
             id: hcFill1
             x: parent.width - 52; y: 13.67; width: 32; height: 30; radius: 4
-            color: closeHover.hovered ? theme.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: theme.onFill(hcFill1, theme.textStrong) }
+            color: closeHover.hovered ? root.th.menuHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.onFill(hcFill1, root.th.textStrong) }
             HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.closed() }
             ToolTip.visible: closeHover.hovered
@@ -129,7 +132,7 @@ Rectangle {
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Close audio pane")
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
     }
 
     Flickable {
@@ -173,8 +176,8 @@ Rectangle {
                     Rectangle {
                         id: hcFill2
                         x: -6; width: 32; height: 31.33; radius: 4
-                        color: spkHover.hovered ? theme.menuHover : "transparent"
-                        FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: "flyout-speaker-20"; size: 20; color: theme.onFill(hcFill2, theme.textStrong) }
+                        color: spkHover.hovered ? root.th.menuHover : "transparent"
+                        FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: "flyout-speaker-20"; size: 20; color: root.th.onFill(hcFill2, root.th.textStrong) }
                         HoverHandler { id: spkHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.speakerMuteToggled() }
                         Accessible.role: Accessible.Button
@@ -185,12 +188,12 @@ Rectangle {
                         x: 19; width: 286.33; height: 24; y: 3.67
                         readonly property real trackX: 8
                         readonly property real trackW: width - 16
-                        Rectangle { x: slider.trackX; y: 11; width: slider.trackW; height: 2; radius: 8; color: theme.textSecondary }
-                        Rectangle { x: slider.trackX; y: 11; width: slider.trackW * root.volume / 100; height: 2; radius: 8; color: theme.brand }
+                        Rectangle { x: slider.trackX; y: 11; width: slider.trackW; height: 2; radius: 8; color: root.th.textSecondary }
+                        Rectangle { x: slider.trackX; y: 11; width: slider.trackW * root.volume / 100; height: 2; radius: 8; color: root.th.brand }
                         Rectangle {
                             x: slider.trackX + slider.trackW * root.volume / 100 - 8; y: 4
                             width: 16; height: 16; radius: 8
-                            color: theme.brand
+                            color: root.th.brand
                         }
                         MouseArea {
                             anchors.fill: parent
@@ -231,8 +234,8 @@ Rectangle {
                     Rectangle {
                         id: hcFill3
                         width: 32; height: 31.33; radius: 4
-                        color: micHover.hovered ? theme.menuHover : "transparent"
-                        FluentIcon { x: 8; anchors.verticalCenter: parent.verticalCenter; name: root.muted ? "flyout-mic-off-16" : "flyout-mic-16"; size: 16; color: theme.onFill(hcFill3, theme.textStrong) }
+                        color: micHover.hovered ? root.th.menuHover : "transparent"
+                        FluentIcon { x: 8; anchors.verticalCenter: parent.verticalCenter; name: root.muted ? "flyout-mic-off-16" : "flyout-mic-16"; size: 16; color: root.th.onFill(hcFill3, root.th.textStrong) }
                         HoverHandler { id: micHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.toggleMute() }
                         Accessible.role: Accessible.Button
@@ -244,7 +247,7 @@ Rectangle {
                             required property int index
                             x: 35 + index * (305.33 - 41) / 16; anchors.verticalCenter: parent.verticalCenter
                             width: 6; height: 16; radius: 3
-                            color: (index + 1) / 17 <= root.level / 100 ? theme.brand : theme.stroke
+                            color: (index + 1) / 17 <= root.level / 100 ? root.th.brand : root.th.stroke
                         }
                     }
                 }
@@ -265,7 +268,7 @@ Rectangle {
                     label: qsTr("Spatial audio")
                     info: qsTr("Enable this to experience audio to come from where the person speaking is positioned on your screen. Works well with Together mode, gallery and speaker view. Not available on wireless headphones yet. <0>Learn more</0>").replace("<0>", "<a href=\"https://support.microsoft.com/en-us/office/spatial-audio-in-teams-meetings-547b5f81-1825-4ee1-a1cf-f02e12db4fdb\">").replace("</0>", "</a>")
                     // Teams' avfTooltipInfoText: 12/16 NeutralForeground2.
-                    infoColor: theme.textStrong
+                    infoColor: root.th.textStrong
                     checked: root.spatialUsable && root.spatialOn
                     usable: root.spatialUsable
                     onToggled: root.setSpatial(!root.spatialOn)
@@ -293,9 +296,9 @@ Rectangle {
                 Text {
                     width: 305.33; height: 16
                     text: qsTr("Recommended for studio environment.")
-                    font.family: theme.font; font.pixelSize: 12
+                    font.family: root.th.font; font.pixelSize: 12
                     lineHeight: 16; lineHeightMode: Text.FixedHeight
-                    color: theme.textStrong
+                    color: root.th.textStrong
                 }
                 CheckRow {
                     label: qsTr("Display in the microphone dropdown menu")
@@ -322,15 +325,15 @@ Rectangle {
         readonly property bool open: !!root.expanded[key]
         width: 326; height: 32
         FluentIcon {
-            x: 4.67; y: 8; name: "accordion-caret"; size: 16; color: theme.text
+            x: 4.67; y: 8; name: "accordion-caret"; size: 16; color: root.th.text
             rotation: sh.open ? 0 : -90
         }
         Text {
             x: 20.67; anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             text: sh.title
-            font.family: theme.font; font.pixelSize: 12
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 12
+            color: root.th.text
         }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler {
@@ -354,15 +357,15 @@ Rectangle {
         property bool chosen: false
         signal picked()
         width: 305.33; height: Math.max(24.33, label.contentHeight) + 10
-        FluentIcon { x: -2; y: 6; name: dr.chosen ? "radio-on-20" : "radio-off-20"; size: 20; color: dr.chosen ? theme.brand : theme.textSecondary }
+        FluentIcon { x: -2; y: 6; name: dr.chosen ? "radio-on-20" : "radio-off-20"; size: 20; color: dr.chosen ? root.th.brand : root.th.textSecondary }
         Text {
             id: label
             x: 26; y: 5; width: 271.33
             wrapMode: Text.Wrap
             textFormat: Text.PlainText
             text: dr.name
-            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: dr.chosen ? theme.text : theme.textSecondary
+            font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+            color: dr.chosen ? root.th.text : root.th.textSecondary
         }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: dr.picked() }
@@ -381,7 +384,7 @@ Rectangle {
         property string info: ""
         property bool checked: false
         property bool usable: true
-        property color infoColor: theme.text
+        property color infoColor: root.th.text
         signal toggled()
         width: 305.33; height: 36
         Row {
@@ -392,21 +395,21 @@ Rectangle {
                 verticalAlignment: Text.AlignVCenter
                 textFormat: Text.PlainText
                 text: sr.label
-                font.family: theme.font; font.pixelSize: 14
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: 14
+                color: root.th.text
             }
             InfoButton { y: -2.67; visible: sr.info.length > 0; info: sr.info; textColor: sr.infoColor }
         }
         Rectangle {
             x: 265.33; y: 8; width: 40; height: 20; radius: 10
-            color: sr.checked ? (swHover.hovered ? theme.brandHover : theme.checkedFill) : "transparent"
-            border.color: sr.checked ? "transparent" : sr.usable ? theme.textSecondary : theme.divider
+            color: sr.checked ? (swHover.hovered ? root.th.brandHover : root.th.checkedFill) : "transparent"
+            border.color: sr.checked ? "transparent" : sr.usable ? root.th.textSecondary : root.th.divider
             border.width: 0.67
             Rectangle {
                 width: 14.4; height: 14.4; radius: 7.2
                 anchors.verticalCenter: parent.verticalCenter
                 x: (sr.checked ? 20.67 : 0.67) + 9 - 7.2
-                color: sr.checked ? theme.hc("white", "#1AEBFF") : sr.usable ? theme.textSecondary : theme.disabled
+                color: sr.checked ? root.th.hc("white", "#1AEBFF") : sr.usable ? root.th.textSecondary : root.th.disabled
             }
             HoverHandler { id: swHover; enabled: sr.usable; cursorShape: Qt.PointingHandCursor }
             TapHandler { enabled: sr.usable; onTapped: sr.toggled() }
@@ -429,21 +432,21 @@ Rectangle {
         Rectangle {
             id: hcFill4
             x: 1; y: 8; width: 16; height: 16; radius: 2
-            color: cr.checked && cr.enabled ? theme.checkedFill : "transparent"
+            color: cr.checked && cr.enabled ? root.th.checkedFill : "transparent"
             border.width: cr.checked && cr.enabled ? 0 : 0.67
-            border.color: cr.enabled ? theme.textSecondary : theme.divider
+            border.color: cr.enabled ? root.th.textSecondary : root.th.divider
             FluentIcon {
                 visible: cr.checked
                 anchors.centerIn: parent; name: "checkmark-12"; size: 12
-                color: theme.onFill(hcFill4, cr.enabled ? "white" : theme.disabled)
+                color: root.th.onFill(hcFill4, cr.enabled ? "white" : root.th.disabled)
             }
         }
         Text {
             x: 29; anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             text: cr.label
-            font.family: theme.font; font.pixelSize: 12
-            color: !cr.enabled ? theme.disabled : cr.checked ? theme.text : theme.textStrong
+            font.family: root.th.font; font.pixelSize: 12
+            color: !cr.enabled ? root.th.disabled : cr.checked ? root.th.text : root.th.textStrong
         }
         HoverHandler { cursorShape: cr.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: cr.enabled; onTapped: cr.toggled() }
@@ -457,11 +460,11 @@ Rectangle {
     component InfoButton: Rectangle {
         id: ib
         property string info
-        property color textColor: theme.text
+        property color textColor: root.th.text
         width: 24; height: 24; radius: 4
         color: "transparent"
         // Regular at rest; filled and brand on hover and while open.
-        FluentIcon { anchors.centerIn: parent; name: ibHover.hovered || pop.visible ? "info-16" : "info-16-regular"; size: 16; color: ibHover.hovered || pop.visible ? theme.brand : theme.textStrong }
+        FluentIcon { anchors.centerIn: parent; name: ibHover.hovered || pop.visible ? "info-16" : "info-16-regular"; size: 16; color: ibHover.hovered || pop.visible ? root.th.brand : root.th.textStrong }
         HoverHandler { id: ibHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: pop.visible ? pop.close() : pop.open() }
         Accessible.role: Accessible.Button
@@ -471,7 +474,7 @@ Rectangle {
             parent: Overlay.overlay
             width: 264; padding: 12
             closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-            background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+            background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
             onAboutToShow: {
                 const p = ib.mapToItem(Overlay.overlay, 0, 0)
                 const paneLeft = root.mapToItem(Overlay.overlay, 0, 0).x
@@ -481,10 +484,10 @@ Rectangle {
                 y = p.y - implicitHeight - 6.24
             }
             contentItem: Text {
-                text: "<style>a { color: " + theme.brandLink + "; text-decoration: none; }</style>" + ib.info
+                text: "<style>a { color: " + root.th.brandLink + "; text-decoration: none; }</style>" + ib.info
                 textFormat: Text.RichText
                 wrapMode: Text.Wrap
-                font.family: theme.font; font.pixelSize: 12
+                font.family: root.th.font; font.pixelSize: 12
                 lineHeight: 16; lineHeightMode: Text.FixedHeight
                 color: ib.textColor
                 onLinkActivated: link => backend.openExternal(link)
@@ -499,16 +502,16 @@ Rectangle {
         property alias text: bannerText.text
         x: 20.67; width: 305.33; height: bannerText.implicitHeight + 16
         radius: 4
-        color: theme.pane
-        border.color: theme.stroke; border.width: 0.67
+        color: root.th.pane
+        border.color: root.th.stroke; border.width: 0.67
         Text {
             id: bannerText
             textFormat: Text.PlainText
             x: 12; y: 8; width: parent.width - 24
             wrapMode: Text.Wrap
-            font.family: theme.font; font.pixelSize: 12
+            font.family: root.th.font; font.pixelSize: 12
             lineHeight: 16; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: root.th.text
         }
     }
 }

@@ -320,6 +320,7 @@ pub fn intro(now_ms: i64) -> Entry {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

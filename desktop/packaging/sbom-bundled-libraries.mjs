@@ -18,6 +18,65 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 const REPO = "https://github.com/RandyNorthrup/ost";
+
+// OST Sans, OST's UI font (TASK-0727): Selawik 1.01, renamed and with its
+// Semibold's advance widths scaled (desktop/assets/fonts/FONTLOG.txt), compiled
+// into ost-desktop as Qt resources. Its files' SHA-256 come from
+// tools/fonts/ost-sans.sha256; Selawik's are the pinned build inputs.
+const OST_SANS_VERSION = "1.0";
+const SELAWIK = {
+  version: "1.01",
+  url: "https://github.com/microsoft/Selawik",
+  sha256: {
+    "selawk.ttf": "e9d98518d8ac2817782a9a382430463a2e0793ea68350b695bb727d9a830ee1c",
+    "selawksb.ttf": "0a9e9d0549a10f24bef9b3a29e06fe6e0b5c21e7a784c503b048a307841a7783",
+    "selawkb.ttf": "f0db5e174a90e0956ad7d2844bdca1d5e6da92ec65b2c04e57ba9b180668c904",
+    "selawksl.ttf": "8620960344f12093482cded984a1aafa5a57d24cbf7e9299da125ccf0e9d4102",
+    "selawkl.ttf": "8e19d073091a1e869b5b0d48b925e605c0a4c6ece7df7b22a364fb065314c4c5",
+  },
+};
+export function ostSansComponent(manifest) {
+  const files = manifest
+    .split("\n")
+    .filter((l) => l.trim())
+    .map((l) => {
+      const [sha256, name] = l.split(/\s+/);
+      if (!/^[0-9a-f]{64}$/.test(sha256) || !/^OSTSans-[A-Za-z]+\.ttf$/.test(name)) throw new Error(`malformed ost-sans.sha256 line: ${l}`);
+      return { name, sha256 };
+    });
+  if (files.length !== 5) throw new Error(`ost-sans.sha256 lists ${files.length} files, not 5`);
+  return {
+    type: "file",
+    "bom-ref": `font:ost-sans@${OST_SANS_VERSION}`,
+    name: "ost-sans",
+    version: OST_SANS_VERSION,
+    description: "OST's UI font: Selawik 1.01 renamed, its Semibold's advance widths scaled by 1/1.0165 (outlines unchanged)",
+    licenses: [{ license: { id: "OFL-1.1" } }],
+    copyright: "Copyright 2015 Microsoft Corporation (Reserved Font Name Selawik); modifications copyright 2026 Randy Northrup",
+    hashes: files.map((f) => ({ alg: "SHA-256", content: f.sha256 })),
+    pedigree: {
+      ancestors: [
+        {
+          type: "file",
+          "bom-ref": `font:selawik@${SELAWIK.version}`,
+          name: "selawik",
+          version: SELAWIK.version,
+          supplier: { name: "Microsoft Corporation" },
+          licenses: [{ license: { id: "OFL-1.1" } }],
+          hashes: Object.values(SELAWIK.sha256).map((h) => ({ alg: "SHA-256", content: h })),
+          externalReferences: [{ type: "vcs", url: SELAWIK.url }],
+        },
+      ],
+      notes: "Renamed (Reserved Font Name), DSIG dropped, Semibold advance widths scaled; built by tools/fonts/build_ost_sans.py",
+    },
+    externalReferences: [{ type: "vcs", url: `${REPO}/tree/main/tools/fonts` }],
+    properties: [
+      { name: "ost:bundled-files", value: files.map((f) => f.name).join(", ") },
+      { name: "ost:compiled-into", value: "ost-desktop (Qt resources)" },
+      { name: "ost:licence-file", value: "desktop/assets/fonts/OFL.txt" },
+    ],
+  };
+}
 const DISTRO = "ubuntu-26.04";
 
 // The rows of every Markdown table under the heading that starts with
@@ -145,6 +204,7 @@ export function buildSbom(md, version, { epochSeconds } = {}) {
     };
     components.push(JSON.parse(JSON.stringify(component)));
   }
+  components.push(ostSansComponent(readFileSync(new URL("../../tools/fonts/ost-sans.sha256", import.meta.url), "utf8")));
   const bom = {
     bomFormat: "CycloneDX",
     specVersion: "1.6",

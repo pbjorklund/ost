@@ -321,6 +321,7 @@ fn compose_display_text(input: &str, cursor_pos: usize, width: usize) -> Display
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

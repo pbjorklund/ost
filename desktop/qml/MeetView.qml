@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -23,6 +24,8 @@ import QtQuick.Controls.Basic
 //   uiItemLimit 100). Measured on teams.live.com 2026-11-29.
 Item {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// Your meeting chats (ids) from the chat list: where the links are.
     property var meetingChats: []
     property string myName: ""
@@ -86,7 +89,7 @@ Item {
         return qsTr("Created %1").arg(t.toLocaleDateString(Qt.locale(), Locale.ShortFormat))
     }
 
-    Rectangle { anchors.fill: parent; color: theme.chrome }
+    Rectangle { anchors.fill: parent; color: root.th.chrome }
 
     // Left pane.
     Item {
@@ -94,7 +97,7 @@ Item {
         width: 400; height: parent.height
         Text {
             x: 20; y: 18; text: qsTr("Meet")
-            font.family: theme.font; font.pixelSize: 20; font.weight: Font.Bold; color: theme.text
+            font.family: root.th.font; font.pixelSize: 20; font.weight: Font.Bold; color: root.th.text
             Accessible.role: Accessible.Heading
         }
         Column {
@@ -110,13 +113,13 @@ Item {
                     required property var modelData
                     readonly property bool current: root.page === modelData.key
                     width: parent.width; height: 48; radius: 4
-                    color: current ? theme.surface : navHover.hovered ? theme.rowHover : "transparent"
+                    color: current ? root.th.surface : navHover.hovered ? root.th.rowHover : "transparent"
                     Row {
                         x: 18; anchors.verticalCenter: parent.verticalCenter; spacing: 12
-                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: navItem.modelData.icon; size: 20; color: navItem.current ? theme.brand : theme.text }
+                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: navItem.modelData.icon; size: 20; color: navItem.current ? root.th.brand : root.th.text }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: navItem.modelData.label
-                            font.family: theme.font; font.pixelSize: 16; font.weight: navItem.current ? Font.Bold : Font.DemiBold; color: theme.text
+                            font.family: root.th.font; font.pixelSize: 16; font.weight: navItem.current ? Font.Bold : Font.DemiBold; color: root.th.text
                         }
                     }
                     HoverHandler { id: navHover; cursorShape: Qt.PointingHandCursor }
@@ -142,7 +145,7 @@ Item {
     Rectangle {
         visible: root.page === "links"
         anchors { left: side.right; top: parent.top; right: parent.right; bottom: parent.bottom; margins: 8; leftMargin: 20 }
-        radius: 8; color: theme.surface
+        radius: 8; color: root.th.surface
         Flickable {
             anchors.fill: parent; anchors.margins: 32
             contentHeight: body.height; clip: true
@@ -154,11 +157,11 @@ Item {
                 Rectangle {
                     id: createButton
                     width: body.colW; height: 60; radius: 6
-                    color: createHover.hovered ? theme.brandHover : theme.brandFill
+                    color: createHover.hovered ? root.th.brandHover : root.th.brandFill
                     Row {
                         anchors.centerIn: parent; spacing: 10
-                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "link-20"; size: 20; color: theme.onFill(createButton, "white") }
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Create a meeting link"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.onFill(createButton, "white") }
+                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "link-20"; size: 20; color: root.th.onFill(createButton, "white") }
+                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Create a meeting link"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.onFill(createButton, "white") }
                     }
                     HoverHandler { id: createHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { titleInput.text = qsTr("Meeting with %1").arg(root.myName); createPopup.open(); titleInput.forceActiveFocus(); titleInput.selectAll() } }
@@ -168,25 +171,25 @@ Item {
                         id: createPopup
                         y: parent.height + 4; x: (parent.width - width) / 2
                         width: 316; padding: 16
-                        background: Rectangle { radius: 4; color: theme.menu; border.color: theme.stroke }
+                        background: Rectangle { radius: 4; color: root.th.menu; border.color: root.th.stroke }
                         contentItem: Column {
                             spacing: 12
                             Item {
                                 width: 284; height: 20
-                                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Give your meeting a title"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Give your meeting a title"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
                                 FluentIcon {
-                                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; name: "dismiss-20"; size: 16; color: theme.text
+                                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; name: "dismiss-20"; size: 16; color: root.th.text
                                     TapHandler { onTapped: createPopup.close() }
                                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
                                 }
                             }
                             Rectangle {
                                 width: 284; height: 32; radius: 4
-                                color: theme.inputFilled; border.color: titleInput.activeFocus ? theme.brand : "transparent"
+                                color: root.th.inputFilled; border.color: titleInput.activeFocus ? root.th.brand : "transparent"
                                 TextInput {
                                     id: titleInput
                                     x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
-                                    font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true; selectByMouse: true
+                                    font.family: root.th.font; font.pixelSize: 14; color: root.th.text; clip: true; selectByMouse: true
                                     onAccepted: createGo.go()
                                     Accessible.role: Accessible.EditableText
                                     Accessible.name: qsTr("Give your meeting a title")
@@ -199,8 +202,8 @@ Item {
                                     createPopup.close()
                                 }
                                 width: 284; height: 32; radius: 4
-                                color: goHover.hovered ? theme.brandHover : theme.brandFill
-                                Text { anchors.centerIn: parent; text: qsTr("Create and copy link"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(createGo, "white") }
+                                color: goHover.hovered ? root.th.brandHover : root.th.brandFill
+                                Text { anchors.centerIn: parent; text: qsTr("Create and copy link"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(createGo, "white") }
                                 HoverHandler { id: goHover; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: createGo.go() }
                                 Accessible.role: Accessible.Button
@@ -212,11 +215,11 @@ Item {
                 Rectangle {
                     id: joinButton
                     x: body.colW + 32; width: body.colW; height: 60; radius: 6
-                    color: joinHover.hovered ? theme.rowHover : theme.surface; border.color: theme.stroke
+                    color: joinHover.hovered ? root.th.rowHover : root.th.surface; border.color: root.th.stroke
                     Row {
                         anchors.centerIn: parent; spacing: 10
-                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "number-symbol-square-20"; size: 20; color: theme.brand }
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Join with a meeting ID"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
+                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "number-symbol-square-20"; size: 20; color: root.th.brand }
+                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Join with a meeting ID"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text }
                     }
                     HoverHandler { id: joinHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { idInput.text = ""; passInput.text = ""; joinPopup.open(); idInput.forceActiveFocus() } }
@@ -233,19 +236,19 @@ Item {
                             id: card
                             required property var modelData
                             width: body.colW; height: 190; radius: 8
-                            color: theme.surface; border.color: theme.stroke
+                            color: root.th.surface; border.color: root.th.stroke
                             Rectangle {
-                                x: 20; y: 20; width: 40; height: 40; radius: 20; color: theme.pick("#FFF4CE", "#4A3D00", "#000000")
-                                FluentIcon { anchors.centerIn: parent; name: "lightbulb-20"; size: 20; color: theme.pick("#C19C00", "#FCE100", "#FFFFFF") }
+                                x: 20; y: 20; width: 40; height: 40; radius: 20; color: root.th.pick("#FFF4CE", "#4A3D00", "#000000")
+                                FluentIcon { anchors.centerIn: parent; name: "lightbulb-20"; size: 20; color: root.th.pick("#C19C00", "#FCE100", "#FFFFFF") }
                             }
                             Text {
                                 x: 20; y: 74; width: parent.width - 40; elide: Text.ElideRight
                                 textFormat: Text.PlainText
-                                text: card.modelData.title; font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; color: theme.text
+                                text: card.modelData.title; font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold; color: root.th.text
                             }
                             Text {
                                 x: 20; y: 100; textFormat: Text.PlainText; text: root.created(card.modelData.created)
-                                font.family: theme.font; font.pixelSize: 14; color: theme.text
+                                font.family: root.th.font; font.pixelSize: 14; color: root.th.text
                             }
                             Row {
                                 x: 20; y: 138; spacing: 16
@@ -256,8 +259,8 @@ Item {
                                         required property string modelData
                                         required property int index
                                         width: (card.width - 56) / 2; height: 32; radius: 4
-                                        color: cbHover.hovered ? theme.rowHover : theme.chrome
-                                        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: cardButton.modelData; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                                        color: cbHover.hovered ? root.th.rowHover : root.th.chrome
+                                        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: cardButton.modelData; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
                                         HoverHandler { id: cbHover; cursorShape: Qt.PointingHandCursor }
                                         TapHandler {
                                             onTapped: {
@@ -274,16 +277,16 @@ Item {
                     }
                     Rectangle {
                         width: body.colW; height: 190; radius: 8
-                        color: theme.surface; border.color: theme.stroke
-                        FluentIcon { x: 20; y: 24; name: "link-20"; size: 32; color: theme.brand }
+                        color: root.th.surface; border.color: root.th.stroke
+                        FluentIcon { x: 20; y: 24; name: "link-20"; size: 32; color: root.th.brand }
                         Text {
                             x: 20; y: 74; width: parent.width - 40; wrapMode: Text.Wrap
                             text: qsTr("Quickly create, save, and share links with anyone.")
-                            font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; color: theme.text
+                            font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold; color: root.th.text
                         }
                         Text {
                             x: 20; y: 138; text: qsTr("Learn more about meeting links")
-                            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.brand
+                            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.brand
                             TapHandler { onTapped: backend.openExternal("https://support.microsoft.com/teams/personal/meetings-calls/create-a-meeting-in-microsoft-teams-personal") }
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
                             Accessible.role: Accessible.Link
@@ -307,12 +310,12 @@ Item {
     function callWhen(c) {
         const d = new Date(c.start_time)
         if (isNaN(d.getTime())) return ""
-        return d.toDateString() === new Date().toDateString() ? theme.time(d) : theme.fmtDate(d, "M/d")
+        return d.toDateString() === new Date().toDateString() ? root.th.time(d) : root.th.fmtDate(d, "M/d")
     }
     Rectangle {
         visible: root.page === "calls"
         anchors { left: side.right; top: parent.top; right: parent.right; bottom: parent.bottom; margins: 8; leftMargin: 20 }
-        radius: 8; color: theme.surface
+        radius: 8; color: root.th.surface
         Flickable {
             anchors.fill: parent; anchors.leftMargin: 42; anchors.rightMargin: 42; anchors.topMargin: 25
             contentHeight: callsCol.height + 32; clip: true
@@ -322,7 +325,7 @@ Item {
                 Text {
                     height: 22 + 30; verticalAlignment: Text.AlignTop
                     text: qsTr("Recent calls")
-                    font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; color: theme.text
+                    font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold; color: root.th.text
                     Accessible.role: Accessible.Heading; Accessible.name: text
                 }
                 Repeater {
@@ -332,7 +335,7 @@ Item {
                         required property var modelData
                         readonly property bool missed: root.isMissed(modelData)
                         width: callsCol.width; height: 66; radius: 12
-                        color: theme.surface; border.color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF"); border.width: 1
+                        color: root.th.surface; border.color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF"); border.width: 1
                         Avatar { x: 20; anchors.verticalCenter: parent.verticalCenter; size: 40; name: callRow.modelData.peer_name || "?"; photoId: callRow.modelData.peer_mri }
                         Column {
                             x: 76; anchors.verticalCenter: parent.verticalCenter
@@ -341,22 +344,22 @@ Item {
                                 width: parent.width; elide: Text.ElideRight
                                 textFormat: Text.PlainText
                                 text: callRow.modelData.peer_name || qsTr("Unknown user")
-                                font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text
+                                font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text
                             }
                             Row {
                                 spacing: 8; height: 20
                                 FluentIcon {
                                     anchors.verticalCenter: parent.verticalCenter; size: 16
                                     name: callRow.missed ? "call-missed-16" : callRow.modelData.direction === "outgoing" ? "arrow-up-right-16" : "arrow-down-left-16"
-                                    color: callRow.missed ? theme.pick("#BC2F32", "#E37D80", "#FFFFFF") : theme.text
+                                    color: callRow.missed ? root.th.pick("#BC2F32", "#E37D80", "#FFFFFF") : root.th.text
                                     Accessible.name: callRow.missed ? qsTr("Missed call") : callRow.modelData.direction === "outgoing" ? qsTr("Outgoing call") : qsTr("Incoming call")
                                 }
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
                                     textFormat: Text.PlainText
                                     text: callRow.missed ? qsTr("Missed call") : root.callLength(callRow.modelData)
-                                    font.family: theme.font; font.pixelSize: 14
-                                    color: callRow.missed ? theme.pick("#BC2F32", "#E37D80", "#FFFFFF") : theme.textStrong
+                                    font.family: root.th.font; font.pixelSize: 14
+                                    color: callRow.missed ? root.th.pick("#BC2F32", "#E37D80", "#FFFFFF") : root.th.textStrong
                                 }
                             }
                         }
@@ -365,14 +368,14 @@ Item {
                             anchors.right: callButton.left; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
                             textFormat: Text.PlainText
                             text: root.callWhen(callRow.modelData)
-                            font.family: theme.font; font.pixelSize: 14; color: theme.textStrong
+                            font.family: root.th.font; font.pixelSize: 14; color: root.th.textStrong
                         }
                         Rectangle {
                             id: callButton
                             anchors.right: rowMore.left; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
                             width: Math.max(52, callLabel.implicitWidth + 24); height: 32; radius: 8
-                            color: callHover.hovered ? theme.rowHover : theme.pick("#F5F5F5", "#292929", "#000000")
-                            Text { id: callLabel; anchors.centerIn: parent; text: qsTr("Call"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                            color: callHover.hovered ? root.th.rowHover : root.th.pick("#F5F5F5", "#292929", "#000000")
+                            Text { id: callLabel; anchors.centerIn: parent; text: qsTr("Call"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
                             HoverHandler { id: callHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: root.callPerson(callRow.modelData.peer_mri, callRow.modelData.peer_name || "") }
                             Accessible.role: Accessible.Button
@@ -383,8 +386,8 @@ Item {
                             id: rowMore
                             anchors.right: parent.right; anchors.rightMargin: 20; anchors.verticalCenter: parent.verticalCenter
                             width: 32; height: 32; radius: 4
-                            color: moreHover.hovered ? theme.rowHover : "transparent"
-                            FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: theme.textStrong }
+                            color: moreHover.hovered ? root.th.rowHover : "transparent"
+                            FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.textStrong }
                             HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: rowMenu.open() }
                             Accessible.role: Accessible.Button
@@ -430,12 +433,12 @@ Item {
         id: joinPopup
         anchors.centerIn: Overlay.overlay
         modal: true; padding: 24; width: 480
-        background: Rectangle { radius: 8; color: theme.menu; border.color: theme.hc("transparent", "#FFFFFF") }
+        background: Rectangle { radius: 8; color: root.th.menu; border.color: root.th.hc("transparent", "#FFFFFF") }
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
         readonly property bool ready: idInput.text.replace(/\s/g, "").length > 0
         contentItem: Column {
             spacing: 12
-            Text { text: qsTr("Join a meeting with an ID"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text }
+            Text { text: qsTr("Join a meeting with an ID"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text }
             Repeater {
                 model: [{ label: qsTr("Meeting ID"), hint: qsTr("Type a meeting ID") }, { label: qsTr("Meeting passcode"), hint: qsTr("Type a meeting passcode") }]
                 delegate: Column {
@@ -443,10 +446,10 @@ Item {
                     required property var modelData
                     required property int index
                     spacing: 4
-                    Text { textFormat: Text.PlainText; text: fieldCol.modelData.label; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Text { textFormat: Text.PlainText; text: fieldCol.modelData.label; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                     Rectangle {
-                        width: 432; height: 32; radius: 4; color: theme.surface
-                        border.color: (fieldCol.index === 0 ? idInput : passInput).activeFocus ? theme.brand : theme.stroke
+                        width: 432; height: 32; radius: 4; color: root.th.surface
+                        border.color: (fieldCol.index === 0 ? idInput : passInput).activeFocus ? root.th.brand : root.th.stroke
                         data: [fieldCol.index === 0 ? idInput : passInput]
                     }
                 }
@@ -455,8 +458,8 @@ Item {
                 id: joinGo
                 anchors.right: parent.right
                 width: 120; height: 32; radius: 4
-                color: !joinPopup.ready ? theme.pick("#F0F0F0", "#2E2E2E", "#000000") : jgHover.hovered ? theme.brandHover : theme.brandFill
-                Text { anchors.centerIn: parent; text: qsTr("Join meeting"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: joinPopup.ready ? theme.onFill(joinGo, "white") : theme.disabled }
+                color: !joinPopup.ready ? root.th.pick("#F0F0F0", "#2E2E2E", "#000000") : jgHover.hovered ? root.th.brandHover : root.th.brandFill
+                Text { anchors.centerIn: parent; text: qsTr("Join meeting"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: joinPopup.ready ? root.th.onFill(joinGo, "white") : root.th.disabled }
                 HoverHandler { id: jgHover; cursorShape: joinPopup.ready ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 TapHandler { enabled: joinPopup.ready; onTapped: { root.joinWithId(idInput.text.replace(/\s/g, ""), passInput.text.trim()); joinPopup.close() } }
                 Accessible.role: Accessible.Button
@@ -467,13 +470,13 @@ Item {
     TextInput {
         id: idInput
         x: 12; width: 408; y: 7
-        font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true; selectByMouse: true
+        font.family: root.th.font; font.pixelSize: 14; color: root.th.text; clip: true; selectByMouse: true
         Accessible.role: Accessible.EditableText; Accessible.name: qsTr("Meeting ID")
     }
     TextInput {
         id: passInput
         x: 12; width: 408; y: 7
-        font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true; selectByMouse: true
+        font.family: root.th.font; font.pixelSize: 14; color: root.th.text; clip: true; selectByMouse: true
         Accessible.role: Accessible.EditableText; Accessible.name: qsTr("Meeting passcode")
     }
 }

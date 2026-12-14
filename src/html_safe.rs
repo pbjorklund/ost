@@ -700,6 +700,7 @@ fn sizes_ok(prop: &str, v: &str) -> bool {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

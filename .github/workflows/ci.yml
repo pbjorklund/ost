@@ -230,6 +230,8 @@ jobs:
   # ESLint over the JavaScript, ShellCheck over the shell scripts and Ruff
   # over the Python tools. Ubuntu 26.04's Qt, Clang and ShellCheck (the
   # qmllint baseline is made with this Qt); ESLint and Ruff pinned by hash.
+  # The QML unit tests run here too, as this job already has the app's Qt
+  # and QML modules and finishes long before the builds: a step, not a job.
   lint:
     name: Lint (QML, C++, JavaScript, shell, Python)
     needs: changes
@@ -248,13 +250,23 @@ jobs:
         run: |
           sh desktop/packaging/build-deb.sh --deps-only
           DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
-            clang-format clang-tidy shellcheck nodejs npm python3-venv
+            clang-format clang-tidy shellcheck nodejs npm python3-venv qml6-module-qttest
           npm ci --prefix tools/lint --ignore-scripts --no-audit --no-fund
           python3 -m venv "$RUNNER_TEMP/lint-venv"
-          "$RUNNER_TEMP/lint-venv/bin/pip" install --quiet --require-hashes -r tools/lint/requirements.txt
+          # No pip cache: it would live in the container's HOME, which isn't
+          # root's (pip warned and skipped it), and a fresh container has
+          # nothing cached anyway (one wheel, about a second to fetch).
+          "$RUNNER_TEMP/lint-venv/bin/pip" install --quiet --no-cache-dir --require-hashes -r tools/lint/requirements.txt
           echo "$RUNNER_TEMP/lint-venv/bin" >> "$GITHUB_PATH"
       - name: QML (qmllint)
         run: sh tools/lint/lint.sh qml
+      # Every tst_*.qml under Qt's qmltestrunner (QtTest's TestCase; the
+      # module is installed above), offscreen with the software renderer
+      # (tools/ci/qml-tests.sh, docs/testing/qml-tests.md). It fails when a
+      # test fails or skips, and when there is no test to run.
+      - name: QML unit tests (qmltestrunner, offscreen)
+        if: ${{ !cancelled() }}
+        run: sh tools/ci/qml-tests.sh
       - name: C++ (clang-format, clang-tidy)
         if: ${{ !cancelled() }}
         run: sh tools/lint/lint.sh cpp
@@ -267,6 +279,11 @@ jobs:
       - name: Python (Ruff)
         if: ${{ !cancelled() }}
         run: sh tools/lint/lint.sh py
+      # Rust test code carries coverage(off), or lives in a file the
+      # Coverage workflow leaves out by name (docs/testing/coverage.md).
+      - name: Rust test code is left out of coverage
+        if: ${{ !cancelled() }}
+        run: sh tools/lint/lint.sh cov
 
   clippy:
     name: Clippy
@@ -359,6 +376,11 @@ jobs:
         run: sh tools/ci/ccache.sh setup
       - name: Build ost-desktop and teams-cli
         run: cargo build --locked -p ost-desktop -p teams-cli --features "$TEST_FEATURES"
+      # The com.ost.desktop type description qmllint reads in Lint is made
+      # from the Rust bridges (tools/lint/backend_qmltypes.py, TASK-0664):
+      # it must name the same members as the one this build registered.
+      - name: qmllint's type description matches the build's
+        run: python3 tools/lint/backend_qmltypes.py --check target/cxxqt/qml_modules/com/ost/desktop/plugin.qmltypes
       # A startup several times slower than before fails here (generous
       # limits, not noise; docs/perf/benchmarks.md).
       - name: Startup performance guard

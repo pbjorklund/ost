@@ -249,6 +249,7 @@ pub async fn list(client: &TeamsClient, me: &str, own_name: &str) -> Result<Vec<
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

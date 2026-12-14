@@ -808,6 +808,7 @@ fn create_unique(dir: &Path, name: &str) -> Result<(std::fs::File, PathBuf)> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

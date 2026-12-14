@@ -173,6 +173,7 @@ pub async fn read(client: &TeamsClient, thread_id: &str) -> Result<NotesState> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

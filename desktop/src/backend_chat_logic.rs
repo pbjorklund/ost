@@ -79,6 +79,7 @@ pub(crate) fn clear_channel_unread(teams: &mut Value, ids: &[String]) -> bool {
 pub(super) mod details;
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

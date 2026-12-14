@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
@@ -16,6 +17,8 @@ import QtCore
 // "-" or "_" (up to 50), and not an emoji name already in use.
 Item {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     function start() { chooser.open() }
     // Test hooks: skip the chooser; press Add emoji.
     function startWith(path) { prepare(path) }
@@ -103,49 +106,49 @@ Item {
         width: 600; height: 633.3; padding: 0
         anchors.centerIn: parent
         closePolicy: Popup.CloseOnEscape
-        background: FluentSurface { depth: 64; radius: 4; color: theme.surface }
-        Overlay.modal: Rectangle { color: theme.hc("#66000000", "#000000") }
+        background: FluentSurface { depth: 64; radius: 4; color: root.th.surface }
+        Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#000000") }
 
         Text {
             x: 24.7; y: 24.7; height: 28; verticalAlignment: Text.AlignVCenter
             text: qsTr("Name your emoji")
-            font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text
+            font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text
             Accessible.role: Accessible.Heading
         }
         Rectangle {
             x: 24.7; y: 60.7; width: 536.7; height: 69.3; radius: 4
-            color: theme.pick("#F5F5F5", "#292929", "#000000")
-            FluentIcon { x: 12.6; y: 10.6; name: "info-20"; size: 20; color: theme.textStrong }
+            color: root.th.pick("#F5F5F5", "#292929", "#000000")
+            FluentIcon { x: 12.6; y: 10.6; name: "info-20"; size: 20; color: root.th.textStrong }
             Text {
                 x: 40.6; y: 10.6; width: 495.3
                 wrapMode: Text.Wrap; lineHeight: 20; lineHeightMode: Text.FixedHeight
                 text: qsTr("Emoji you add will be available to everyone in your org. Your identity is linked to your emoji and visible to everyone.")
-                font.family: theme.font; font.pixelSize: theme.base; color: theme.text
+                font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text
             }
         }
         Row {
             x: 24.7; y: 156.7
-            Text { y: 2.6; height: 16; text: qsTr("Name"); font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
-            Text { leftPadding: 2; text: "*"; font.family: theme.font; font.pixelSize: 14; color: theme.hc("#D13438", "#FFFFFF") }
+            Text { y: 2.6; height: 16; text: qsTr("Name"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textStrong }
+            Text { leftPadding: 2; text: "*"; font.family: root.th.font; font.pixelSize: 14; color: root.th.hc("#D13438", "#FFFFFF") }
         }
         Rectangle {
             x: 24.7; y: 180; width: 536.7; height: 40; radius: 4
-            color: theme.pick("#F5F5F5", "#292929", "#000000")
+            color: root.th.pick("#F5F5F5", "#292929", "#000000")
             TextInput {
                 id: nameField
                 x: 18; width: parent.width - 36; anchors.verticalCenter: parent.verticalCenter
-                font.family: theme.font; font.pixelSize: 16; color: theme.text
+                font.family: root.th.font; font.pixelSize: 16; color: root.th.text
                 maximumLength: 60; clip: true; selectByMouse: true
                 onTextChanged: if (chatBackend.customEmojiResult === "duplicate" || chatBackend.customEmojiResult === "error") chatBackend.customEmojiResult = ""
                 Keys.onReturnPressed: if (addButton.can) addButton.add()
-                Text { visible: !nameField.text; text: "(" + qsTr("Enter a name for your emoji") + ")"; font: nameField.font; color: theme.textSecondary }
+                Text { visible: !nameField.text; text: "(" + qsTr("Enter a name for your emoji") + ")"; font: nameField.font; color: root.th.textSecondary }
                 Accessible.role: Accessible.EditableText
                 Accessible.name: qsTr("Name")
             }
             Rectangle {
                 visible: nameField.activeFocus || root.error.length > 0
                 anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1
-                color: root.error.length > 0 ? theme.hc("#C50F1F", "#000000") : theme.brand
+                color: root.error.length > 0 ? root.th.hc("#C50F1F", "#000000") : root.th.brand
             }
         }
         Text {
@@ -153,10 +156,10 @@ Item {
             x: 24.7; y: 224; width: 536.7; wrapMode: Text.Wrap
             textFormat: Text.PlainText
             text: root.error
-            font.family: theme.font; font.pixelSize: 12; color: theme.hc("#C50F1F", "#FFFFFF")
+            font.family: root.th.font; font.pixelSize: 12; color: root.th.hc("#C50F1F", "#FFFFFF")
             Accessible.role: Accessible.AlertMessage
         }
-        Text { x: 24.7; y: 273.3; height: 16; text: qsTr("Preview"); font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
+        Text { x: 24.7; y: 273.3; height: 16; text: qsTr("Preview"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textStrong }
         // Teams' mock chat with the new emoji.
         Item {
             x: 24.7; y: 292; width: 536.7; height: 185
@@ -164,39 +167,39 @@ Item {
             Accessible.name: qsTr("Emoji preview")
             Rectangle {
                 x: 32; y: 42; width: 28; height: 28; radius: 14
-                color: theme.pick("#E6E6E6", "#3D3D3D", "#000000")
+                color: root.th.pick("#E6E6E6", "#3D3D3D", "#000000")
                 Image { anchors.fill: parent; source: { backend.emoticonsVersion; return backend.picture("https://teams.public.onecdn.static.microsoft/evergreen-assets/personal-expressions/v2/assets/emoticons/1f4ce_paperclip/default/50_f.png") }
                     fillMode: Image.PreserveAspectFit; asynchronous: true }
-                Rectangle { x: 18; y: 18; width: 10; height: 10; radius: 5; color: theme.hc("#6BB700", "#000000"); border.color: theme.surface; border.width: 1.5 }
+                Rectangle { x: 18; y: 18; width: 10; height: 10; radius: 5; color: root.th.hc("#6BB700", "#000000"); border.color: root.th.surface; border.width: 1.5 }
             }
-            Text { x: 72; y: 22; height: 16; text: qsTr("Clippy"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
-            Text { x: 113.1; y: 22; height: 16; text: "10:23 AM"; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+            Text { x: 72; y: 22; height: 16; text: qsTr("Clippy"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
+            Text { x: 113.1; y: 22; height: 16; text: "10:23 AM"; font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
             Rectangle {
                 x: 72; y: 40; width: msg1.implicitWidth + 24 + 4 + 20; height: 36; radius: 6
-                color: theme.pick("#F5F5F5", "#292929", "#000000")
-                Text { id: msg1; x: 12; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Great choice on the new emoji."); font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
+                color: root.th.pick("#F5F5F5", "#292929", "#000000")
+                Text { id: msg1; x: 12; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Great choice on the new emoji."); font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text }
                 Image { x: msg1.x + msg1.implicitWidth + 4; anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20; source: root.picture; fillMode: Image.PreserveAspectFit }
             }
             Rectangle {
                 x: 87.6; y: 71.3; width: 41; height: 26; radius: 13
-                color: theme.surface; border.color: theme.stroke
+                color: root.th.surface; border.color: root.th.stroke
                 Image { x: 7.3; y: 4; width: 18; height: 18; source: root.picture; fillMode: Image.PreserveAspectFit }
-                Text { x: 28.3; anchors.verticalCenter: parent.verticalCenter; text: "3"; font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
+                Text { x: 28.3; anchors.verticalCenter: parent.verticalCenter; text: "3"; font.family: root.th.font; font.pixelSize: 12; color: root.th.textStrong }
             }
-            Text { x: 428.4; y: 109; height: 16; text: "10:25 AM"; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+            Text { x: 428.4; y: 109; height: 16; text: "10:25 AM"; font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
             Rectangle {
                 anchors.right: parent.right; anchors.rightMargin: 58.6
                 y: 127; width: msg2.implicitWidth + 24 + 4 + 20; height: 36; radius: 6
-                color: theme.pick("#E8EBFA", "#2F2F4A", "#000000")
-                Text { id: msg2; x: 12; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Thanks! I thought you’d like it."); font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
+                color: root.th.pick("#E8EBFA", "#2F2F4A", "#000000")
+                Text { id: msg2; x: 12; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Thanks! I thought you’d like it."); font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text }
                 Image { x: msg2.x + msg2.implicitWidth + 4; anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20; source: root.picture; fillMode: Image.PreserveAspectFit }
             }
         }
         Rectangle {
             id: hcFill1
             x: 375.3; y: 577.3; width: 96; height: 31.3; radius: 4
-            color: cancelHover.hovered ? theme.menuHover : theme.surface; border.color: theme.stroke
-            Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill1, theme.text) }
+            color: cancelHover.hovered ? root.th.menuHover : root.th.surface; border.color: root.th.stroke
+            Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(hcFill1, root.th.text) }
             HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: dialog.close() }
             Accessible.role: Accessible.Button
@@ -207,8 +210,8 @@ Item {
             readonly property bool can: root.name.length > 0 && !root.badName && !root.taken && !root.adding && root.picture.length > 0
             function add() { chatBackend.addCustomEmoji(root.name, root.picture) }
             x: 479.3; y: 577.3; width: 96; height: 31.3; radius: 4
-            color: !can && !root.adding ? theme.bgDisabled : addHover.hovered ? theme.brandHover : theme.brandFill
-            Text { visible: !root.adding; anchors.centerIn: parent; text: qsTr("Add emoji"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(addButton, addButton.can ? "white" : theme.disabledStrong) }
+            color: !can && !root.adding ? root.th.bgDisabled : addHover.hovered ? root.th.brandHover : root.th.brandFill
+            Text { visible: !root.adding; anchors.centerIn: parent; text: qsTr("Add emoji"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(addButton, addButton.can ? "white" : root.th.disabledStrong) }
             BusyIndicator { visible: root.adding; running: root.adding; anchors.centerIn: parent; width: 16; height: 16 }
             HoverHandler { id: addHover; cursorShape: addButton.can ? Qt.PointingHandCursor : Qt.ArrowCursor }
             TapHandler { enabled: addButton.can; onTapped: addButton.add() }
@@ -225,15 +228,15 @@ Item {
         modal: true; focus: true
         width: 440; padding: 24
         anchors.centerIn: parent
-        background: FluentSurface { depth: 64; radius: 4; color: theme.surface }
+        background: FluentSurface { depth: 64; radius: 4; color: root.th.surface }
         contentItem: Column {
             spacing: 24
-            Text { width: 392; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: qsTr("Your org has hit the %1 emoji limit.").arg(limitDialog.limit); font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
+            Text { width: 392; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: qsTr("Your org has hit the %1 emoji limit.").arg(limitDialog.limit); font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text }
             Rectangle {
                 id: hcFill2
                 anchors.right: parent.right; width: 96; height: 31.3; radius: 4
-                color: okHover.hovered ? theme.brandHover : theme.brandFill
-                Text { anchors.centerIn: parent; text: qsTr("OK"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, "white") }
+                color: okHover.hovered ? root.th.brandHover : root.th.brandFill
+                Text { anchors.centerIn: parent; text: qsTr("OK"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(hcFill2, "white") }
                 HoverHandler { id: okHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { limitDialog.close(); dialog.close() } }
                 Accessible.role: Accessible.Button

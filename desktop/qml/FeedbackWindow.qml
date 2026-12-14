@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic
@@ -32,6 +33,8 @@ import QtQuick.Dialogs
 //   finish on GitHub.
 Window {
     id: win
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// "problem" or "compliment".
     property string kind: "problem"
     /// Where it was sent from, and what OST knows about it.
@@ -47,7 +50,7 @@ Window {
     title: compliment ? qsTr("Give a compliment") : qsTr("Report a problem")
     width: 786; height: 673
     minimumWidth: 480; minimumHeight: 480
-    color: theme.surface
+    color: win.th.surface
 
     property string dir: ""
     property var files: []
@@ -103,11 +106,11 @@ Window {
         property bool primary: false
         signal clicked()
         width: Math.max(96, dbText.implicitWidth + 24); height: 31.3; radius: 4
-        color: db.primary ? (dbHover.hovered ? theme.brandHover : theme.brandFill)
-                          : dbTap.pressed ? theme.pick("#E0E0E0", "#2E2E2E", "#1AEBFF") : dbHover.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : theme.surface
-        border.color: db.primary ? "transparent" : theme.stroke; border.width: db.primary ? 0 : 0.67
-        Rectangle { anchors.fill: parent; anchors.margins: -3; radius: 6; color: "transparent"; border.width: 2; border.color: theme.text; visible: db.activeFocus }
-        Text { id: dbText; anchors.centerIn: parent; textFormat: Text.PlainText; text: db.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(db, db.primary ? theme.textOnBrand : theme.text) }
+        color: db.primary ? (dbHover.hovered ? win.th.brandHover : win.th.brandFill)
+                          : dbTap.pressed ? win.th.pick("#E0E0E0", "#2E2E2E", "#1AEBFF") : dbHover.hovered ? win.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : win.th.surface
+        border.color: db.primary ? "transparent" : win.th.stroke; border.width: db.primary ? 0 : 0.67
+        Rectangle { anchors.fill: parent; anchors.margins: -3; radius: 6; color: "transparent"; border.width: 2; border.color: win.th.text; visible: db.activeFocus }
+        Text { id: dbText; anchors.centerIn: parent; textFormat: Text.PlainText; text: db.label; font.family: win.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: win.th.onFill(db, db.primary ? win.th.textOnBrand : win.th.text) }
         HoverHandler { id: dbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { id: dbTap; onTapped: db.clicked() }
         activeFocusOnTab: true
@@ -119,7 +122,7 @@ Window {
         Accessible.onPressAction: db.clicked()
     }
 
-    Rectangle { anchors.fill: parent; color: theme.surface }
+    Rectangle { anchors.fill: parent; color: win.th.surface }
     ChildWindowTitleBar { id: titleRow; title: win.title; width: parent.width }
 
     // The form.
@@ -130,7 +133,7 @@ Window {
         Text {
             x: 24; y: 24; height: 28
             text: qsTr("Submit feedback to OST")
-            font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text
+            font.family: win.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: win.th.text
             Accessible.role: Accessible.Heading
         }
         // The questions (they scroll; the footer and buttons stay).
@@ -149,23 +152,23 @@ Window {
                     x: 26; y: 4; height: 24; verticalAlignment: Text.AlignVCenter
                     textFormat: Text.StyledText
                     text: (win.compliment ? qsTr("What did you like?") : qsTr("What did you dislike?")) + " <font color=\"#D13438\">*</font>"
-                    font.family: theme.font; font.pixelSize: 14; color: theme.text
+                    font.family: win.th.font; font.pixelSize: 14; color: win.th.text
                 }
                 Rectangle {
                     id: box
                     x: 26.7; y: 30.7; width: Math.min(669.3, col.width - 40); height: 112; radius: 4
-                    color: theme.surface
-                    border.color: theme.stroke; border.width: 0.67
-                    Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: text.activeFocus ? 2 : 0.67; color: text.activeFocus ? theme.brand : theme.textSecondary }
+                    color: win.th.surface
+                    border.color: win.th.stroke; border.width: 0.67
+                    Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: text.activeFocus ? 2 : 0.67; color: text.activeFocus ? win.th.brand : win.th.textSecondary }
                     ScrollView {
                         anchors.fill: parent; anchors.margins: 1
                         TextArea {
                             id: text
                             wrapMode: TextArea.Wrap
                             leftPadding: 12; rightPadding: 12; topPadding: 8; bottomPadding: 8
-                            font.family: theme.font; font.pixelSize: 14; color: theme.text
+                            font.family: win.th.font; font.pixelSize: 14; color: win.th.text
                             placeholderText: qsTr("Do not include any private or sensitive information.")
-                            placeholderTextColor: theme.textSecondary
+                            placeholderTextColor: win.th.textSecondary
                             background: null
                             selectByMouse: true
                             // Pasting a picture adds it to the report.
@@ -184,10 +187,10 @@ Window {
                     id: drop
                     x: 26; y: 157.3; width: col.width - 40; height: details.y + details.height - y
                     onDropped: d => { for (const u of d.urls) win.addFile(decodeURIComponent(String(u).replace(/^file:\/\//, ""))) }
-                    Rectangle { anchors.fill: parent; anchors.margins: -4; radius: 4; visible: drop.containsDrag; color: "transparent"; border.color: theme.brand; border.width: 1 }
+                    Rectangle { anchors.fill: parent; anchors.margins: -4; radius: 4; visible: drop.containsDrag; color: "transparent"; border.color: win.th.brand; border.width: 1 }
                 }
-                Text { x: 26; y: 157.3; text: qsTr("Add more details"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                Text { x: 26; y: 181.3; text: qsTr("Drag and drop files here or paste an image from your clipboard"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                Text { x: 26; y: 157.3; text: qsTr("Add more details"); font.family: win.th.font; font.pixelSize: 14; color: win.th.text }
+                Text { x: 26; y: 181.3; text: qsTr("Drag and drop files here or paste an image from your clipboard"); font.family: win.th.font; font.pixelSize: 12; color: win.th.textSecondary }
                 component OutlineButton: Rectangle {
                     id: ob
                     property string icon: ""
@@ -195,10 +198,10 @@ Window {
                     signal clicked()
                     height: 31.3; radius: 4
                     width: (icon ? 12.7 + 20 + 8 : 12) + obText.implicitWidth + 12
-                    color: obTap.pressed ? theme.pick("#E0E0E0", "#2E2E2E", "#1AEBFF") : obHover.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : theme.surface
-                    border.color: obHover.hovered ? theme.pick("#C7C7C7", "#757575", "#1AEBFF") : theme.stroke; border.width: 0.67
-                    FluentIcon { visible: !!ob.icon; x: 12.7; anchors.verticalCenter: parent.verticalCenter; name: ob.icon; size: 20; color: theme.onFill(ob, theme.text) }
-                    Text { id: obText; x: ob.icon ? 12.7 + 20 + 8 : 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ob.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(ob, theme.text) }
+                    color: obTap.pressed ? win.th.pick("#E0E0E0", "#2E2E2E", "#1AEBFF") : obHover.hovered ? win.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : win.th.surface
+                    border.color: obHover.hovered ? win.th.pick("#C7C7C7", "#757575", "#1AEBFF") : win.th.stroke; border.width: 0.67
+                    FluentIcon { visible: !!ob.icon; x: 12.7; anchors.verticalCenter: parent.verticalCenter; name: ob.icon; size: 20; color: win.th.onFill(ob, win.th.text) }
+                    Text { id: obText; x: ob.icon ? 12.7 + 20 + 8 : 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ob.label; font.family: win.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: win.th.onFill(ob, win.th.text) }
                     TapHandler { id: obTap; onTapped: ob.clicked() }
                     HoverHandler { id: obHover; cursorShape: Qt.PointingHandCursor }
                     Accessible.role: Accessible.Button
@@ -217,20 +220,21 @@ Window {
                     Repeater {
                         model: win.files
                         Rectangle {
+                            id: fileChip
                             required property string modelData
                             readonly property bool picture: /\.(png|jpe?g|gif|bmp|webp)$/i.test(modelData)
                             width: picture ? 96 : 200; height: 64; radius: 4
-                            color: theme.pick("#F5F5F5", "#2E2E2E", "#000000"); border.color: theme.stroke; border.width: 0.67
+                            color: win.th.pick("#F5F5F5", "#2E2E2E", "#000000"); border.color: win.th.stroke; border.width: 0.67
                             Image { visible: parent.picture; anchors.fill: parent; anchors.margins: 2; source: parent.picture ? "file://" + parent.modelData : ""; fillMode: Image.PreserveAspectFit; asynchronous: true }
-                            FluentIcon { visible: !parent.picture; x: 8; anchors.verticalCenter: parent.verticalCenter; name: "document-20"; size: 20; color: theme.textSecondary }
-                            Text { visible: !parent.picture; x: 34; width: parent.width - 60; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData.split("/").pop(); elide: Text.ElideMiddle; font.family: theme.font; font.pixelSize: 12; color: theme.text }
+                            FluentIcon { visible: !parent.picture; x: 8; anchors.verticalCenter: parent.verticalCenter; name: "document-20"; size: 20; color: win.th.textSecondary }
+                            Text { visible: !parent.picture; x: 34; width: parent.width - 60; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData.split("/").pop(); elide: Text.ElideMiddle; font.family: win.th.font; font.pixelSize: 12; color: win.th.text }
                             Rectangle {
                                 id: hcFill1
                                 anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 2
-                                width: 20; height: 20; radius: 10; color: xh.hovered ? theme.hover : theme.pick("#FFFFFFCC", "#000000AA", "#000000")
-                                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 12; color: theme.onFill(hcFill1, theme.text) }
+                                width: 20; height: 20; radius: 10; color: xh.hovered ? win.th.hover : win.th.pick("#FFFFFFCC", "#000000AA", "#000000")
+                                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 12; color: win.th.onFill(hcFill1, win.th.text) }
                                 HoverHandler { id: xh; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: win.files = win.files.filter(f => f !== parent.parent.modelData) }
+                                TapHandler { onTapped: win.files = win.files.filter(f => f !== fileChip.modelData) }
                                 Accessible.role: Accessible.Button
                                 Accessible.name: qsTr("Remove %1").arg(parent.modelData.split("/").pop())
                             }
@@ -243,8 +247,8 @@ Window {
                     x: 26; y: details.y + details.height + (win.files.length ? 10 : 10.7); height: 22.7; verticalAlignment: Text.AlignVCenter
                     textFormat: Text.StyledText
                     text: qsTr("Share relevant content samples and additional log files?") + " <a href=\"learn\">" + qsTr("Learn more") + "</a> <font color=\"#D13438\">*</font>"
-                    linkColor: theme.brandLink
-                    font.family: theme.font; font.pixelSize: 14; color: theme.text
+                    linkColor: win.th.brandLink
+                    font.family: win.th.font; font.pixelSize: 14; color: win.th.text
                     onLinkActivated: backend.openExternal(backend.feedbackLink("privacy-feedback"))
                     HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 }
@@ -259,10 +263,10 @@ Window {
                         width: 16; height: 16; radius: 8
                         color: "transparent"
                         border.width: 1
-                        border.color: rb.checked ? theme.brand : rbHover.hovered ? theme.text : theme.textSecondary
-                        Rectangle { anchors.centerIn: parent; width: 10; height: 10; radius: 5; visible: rb.checked; color: theme.brand }
+                        border.color: rb.checked ? win.th.brand : rbHover.hovered ? win.th.text : win.th.textSecondary
+                        Rectangle { anchors.centerIn: parent; width: 10; height: 10; radius: 5; visible: rb.checked; color: win.th.brand }
                     }
-                    Text { id: rbText; x: 32; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: rb.label; font.family: theme.font; font.pixelSize: 14; color: rb.checked ? theme.text : theme.textSecondary }
+                    Text { id: rbText; x: 32; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: rb.label; font.family: win.th.font; font.pixelSize: 14; color: rb.checked ? win.th.text : win.th.textSecondary }
                     HoverHandler { id: rbHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: rb.picked() }
                     activeFocusOnTab: true
@@ -278,7 +282,7 @@ Window {
                     x: 26; y: shareNo.y + 40; height: 24; verticalAlignment: Text.AlignVCenter
                     textFormat: Text.StyledText
                     text: qsTr("May we contact you about your feedback?") + " <font color=\"#D13438\">*</font>"
-                    font.family: theme.font; font.pixelSize: 14; color: theme.text
+                    font.family: win.th.font; font.pixelSize: 14; color: win.th.text
                 }
                 Radio { id: contactYes; x: 26; y: contactQ.y + 26; label: qsTr("Yes, you may contact me"); checked: win.contact === 0; onPicked: win.contact = 0 }
                 Radio { id: contactNo; x: 26; y: contactYes.y + 32; label: qsTr("No, don't contact me"); checked: win.contact === 1; onPicked: win.contact = 1 }
@@ -289,20 +293,20 @@ Window {
             wrapMode: Text.Wrap
             textFormat: Text.StyledText
             lineHeight: 13.3; lineHeightMode: Text.FixedHeight
-            linkColor: theme.brandLink
-            text: (backend.userMail ? qsTr("Signed in as %1.").arg(theme.esc(backend.userMail)) + " " : "")
+            linkColor: win.th.brandLink
+            text: (backend.userMail ? qsTr("Signed in as %1.").arg(win.th.esc(backend.userMail)) + " " : "")
                 + "<a href=\"learn\">" + qsTr("Learn more") + "</a>"
                 + qsTr(" about how this data is used and your rights. By pressing Submit, you see what goes to GitHub (%1) before your browser opens it as a public issue. Your feedback will be used to improve OST.").arg(backend.feedbackLink("repo").replace("https://github.com/", ""))
                 + " <a href=\"privacy\">" + qsTr("Privacy statement") + ".</a>"
-            font.family: theme.font; font.pixelSize: 10; color: theme.textSecondary
+            font.family: win.th.font; font.pixelSize: 10; color: win.th.textSecondary
             onLinkActivated: l => backend.openExternal(backend.feedbackLink(l === "privacy" ? "privacy" : "privacy-feedback"))
             HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
         }
         Rectangle {
             id: hcFill2
             x: parent.width - 228; y: 536; width: 96; height: 31.3; radius: 4
-            color: win.ready ? (submitHover.hovered ? theme.brandHover : theme.brandFill) : theme.pick("#F0F0F0", "#2E2E2E", "#000000")
-            Text { anchors.centerIn: parent; text: qsTr("Submit"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, win.ready ? "#FFFFFF" : theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
+            color: win.ready ? (submitHover.hovered ? win.th.brandHover : win.th.brandFill) : win.th.pick("#F0F0F0", "#2E2E2E", "#000000")
+            Text { anchors.centerIn: parent; text: qsTr("Submit"); font.family: win.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: win.th.onFill(hcFill2, win.ready ? "#FFFFFF" : win.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
             HoverHandler { id: submitHover; cursorShape: win.ready ? Qt.PointingHandCursor : Qt.ArrowCursor }
             TapHandler { enabled: win.ready; onTapped: win.submit() }
             Accessible.role: Accessible.Button
@@ -311,9 +315,9 @@ Window {
         Rectangle {
             id: hcFill3
             x: parent.width - 120; y: 536; width: 96; height: 31.3; radius: 4
-            color: cancelHover.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : theme.surface
-            border.color: theme.stroke; border.width: 0.67
-            Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, theme.text) }
+            color: cancelHover.hovered ? win.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : win.th.surface
+            border.color: win.th.stroke; border.width: 0.67
+            Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: win.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: win.th.onFill(hcFill3, win.th.text) }
             HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: win.close() }
             Accessible.role: Accessible.Button
@@ -329,7 +333,7 @@ Window {
         Text {
             x: 24; y: 24; height: 28
             text: qsTr("Before your browser opens")
-            font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text
+            font.family: win.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: win.th.text
             Accessible.role: Accessible.Heading
         }
         Flickable {
@@ -348,17 +352,17 @@ Window {
                     wrapMode: Text.Wrap
                     textFormat: Text.PlainText
                     text: qsTr("Your browser opens a new public issue on GitHub (%1), filled in with your feedback and your answer to “May we contact you about your feedback?” GitHub receives them as soon as the page opens, even if you never select Create.").arg(backend.feedbackRepo())
-                    font.family: theme.font; font.pixelSize: 14; color: theme.text
+                    font.family: win.th.font; font.pixelSize: 14; color: win.th.text
                 }
                 Text {
                     text: qsTr("What GitHub receives")
-                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
+                    font.family: win.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: win.th.text
                 }
                 Rectangle {
                     id: sentBox
                     width: parent.width; height: sentCol.height + 16; radius: 4
-                    color: theme.pick("#FAFAFA", "#1F1F1F", "#000000")
-                    border.color: theme.stroke; border.width: 0.67
+                    color: win.th.pick("#FAFAFA", "#1F1F1F", "#000000")
+                    border.color: win.th.stroke; border.width: 0.67
                     Column {
                         id: sentCol
                         x: 12; y: 8; width: parent.width - 24
@@ -366,18 +370,18 @@ Window {
                         Text {
                             width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText
                             text: win.issueTitle
-                            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(sentBox, theme.text)
+                            font.family: win.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: win.th.onFill(sentBox, win.th.text)
                         }
                         Text {
                             width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText
                             maximumLineCount: 8; elide: Text.ElideRight
                             text: win.typed.trim()
-                            font.family: theme.font; font.pixelSize: 14; color: theme.onFill(sentBox, theme.text)
+                            font.family: win.th.font; font.pixelSize: 14; color: win.th.onFill(sentBox, win.th.text)
                         }
                         Text {
                             width: parent.width; wrapMode: Text.Wrap
                             text: win.contact === 0 ? qsTr("Yes, you may contact me") : qsTr("No, don't contact me")
-                            font.family: theme.font; font.pixelSize: 12; color: theme.onFill(sentBox, theme.textSecondary)
+                            font.family: win.th.font; font.pixelSize: 12; color: win.th.onFill(sentBox, win.th.textSecondary)
                         }
                     }
                 }
@@ -385,13 +389,13 @@ Window {
                     width: parent.width
                     wrapMode: Text.Wrap
                     text: qsTr("Your screenshots, files and the report details stay on this device, with OST's log lines if you chose to share them. OST opens their folder so you can review them and attach only what you want.")
-                    font.family: theme.font; font.pixelSize: 14; color: theme.text
+                    font.family: win.th.font; font.pixelSize: 14; color: win.th.text
                 }
                 Text {
                     width: parent.width
                     wrapMode: Text.Wrap
                     text: qsTr("To send GitHub nothing until you select Create, copy your text and open a blank form instead. Then paste your text into it.")
-                    font.family: theme.font; font.pixelSize: 14; color: theme.text
+                    font.family: win.th.font; font.pixelSize: 14; color: win.th.text
                 }
             }
         }
@@ -411,7 +415,7 @@ Window {
         Text {
             id: thanks
             text: win.managedOff ? qsTr("Feedback is turned off by your organization") : qsTr("Thank you for your feedback")
-            font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text
+            font.family: win.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: win.th.text
             Accessible.role: Accessible.Heading
         }
         Text {
@@ -423,14 +427,14 @@ Window {
                 : win.files.length
                 ? qsTr("Finish on GitHub: paste your screenshot (Ctrl+V), review the report details and any other files in the folder that opened, drop in what you want to share, and select Create.")
                 : qsTr("Finish on GitHub: review the report details in the folder that opened, drop the file in if you want to share it, and select Create.")
-            font.family: theme.font; font.pixelSize: 14; color: theme.text
+            font.family: win.th.font; font.pixelSize: 14; color: win.th.text
         }
         Rectangle {
             id: hcFill4
             x: parent.width - 96 + 24; y: 536 + 58 - 82; width: 96; height: 31.3; radius: 4
-            color: closeHover.hovered ? theme.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : theme.surface
-            border.color: theme.stroke; border.width: 0.67
-            Text { anchors.centerIn: parent; text: qsTr("Close"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill4, theme.text) }
+            color: closeHover.hovered ? win.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : win.th.surface
+            border.color: win.th.stroke; border.width: 0.67
+            Text { anchors.centerIn: parent; text: qsTr("Close"); font.family: win.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: win.th.onFill(hcFill4, win.th.text) }
             HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: win.close() }
             Accessible.role: Accessible.Button

@@ -21,8 +21,8 @@ export const ICONS_ROOM = 29;
 export const PILL_SPACING = 8;
 
 /// OneDrive fits the pills with Segoe UI's widths (14 px semibold, read
-/// from Teams' frame). OST draws with Selawik where Segoe UI isn't
-/// installed, about 1% wider, which would move the fold by a few pixels
+/// from Teams' frame). OST draws with OST Sans (Selawik) where Segoe UI isn't
+/// installed, whose widths can differ a little, which would move the fold by a few pixels
 /// (Teams' 946 wide window has 0.26 to spare): the fit takes Segoe UI's
 /// widths for the names it knows and the drawn width for any other (a
 /// translation).

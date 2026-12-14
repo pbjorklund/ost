@@ -27,6 +27,7 @@ QtObject {
     /// renew step, --perf-renew-split).
     function webProfileForTest() { return webAppsProfile.shared() }
     readonly property var kChatList: chatList
+    readonly property var kAgentStore: agentStore
     readonly property var kMentions: mentionsView
     readonly property var kQuickView: quickView
     readonly property var kConversation: conversation
@@ -90,8 +91,15 @@ QtObject {
         // --chat-keys-test (TASK-0599): the chat list's and messages' keys.
         Loader {
             parent: window.contentItem
-            active: Qt.application.arguments.indexOf("--chat-keys-test") >= 0 || Qt.application.arguments.indexOf("--chat-filters-check") >= 0 || Qt.application.arguments.indexOf("--chat-sections-check") >= 0 || Qt.application.arguments.some(a => a.startsWith("--chat-channel-check=") || a.startsWith("--chat-meeting-check=") || a.startsWith("--chat-icon-check=")) || Qt.application.arguments.indexOf("--chat-community-check") >= 0 || Qt.application.arguments.indexOf("--chat-badge-check") >= 0
+            active: Qt.application.arguments.indexOf("--chat-keys-test") >= 0 || Qt.application.arguments.indexOf("--chat-filters-check") >= 0 || Qt.application.arguments.indexOf("--chat-sections-check") >= 0 || Qt.application.arguments.some(a => a.startsWith("--chat-channel-check=") || a.startsWith("--chat-meeting-check=") || a.startsWith("--chat-icon-check=")) || Qt.application.arguments.indexOf("--chat-community-check") >= 0 || Qt.application.arguments.indexOf("--chat-badge-check") >= 0 || Qt.application.arguments.indexOf("--chat-overlap-check") >= 0
             source: "ChatKeysTest.qml"
+            onLoaded: { item.refs = refs; item.win = window }
+        },
+        // --chat-overlap-test (TASK-0785): what the chat view draws over itself.
+        Loader {
+            parent: window.contentItem
+            active: Qt.application.arguments.indexOf("--chat-overlap-test") >= 0
+            source: "ChatOverlapTest.qml"
             onLoaded: { item.refs = refs; item.win = window }
         },
         Loader {

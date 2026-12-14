@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -22,6 +23,8 @@ import QtQuick.Controls.Basic
 // Only owners change tags when the team says so (onlyOwnersCanUpdate).
 Item {
     id: view
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property string teamId: ""
     property string teamThread: ""
     property bool owner: false
@@ -92,8 +95,8 @@ Item {
             TextInput {
                 id: search
                 x: 12; width: parent.width - 40; anchors.verticalCenter: parent.verticalCenter
-                font.family: theme.font; font.pixelSize: 14
-                color: theme.text
+                font.family: view.th.font; font.pixelSize: 14
+                color: view.th.text
                 clip: true
                 selectByMouse: true
                 Text {
@@ -101,26 +104,26 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     text: qsTr("Search for tags")
                     font: search.font
-                    color: theme.textSecondary
+                    color: view.th.textSecondary
                 }
                 Accessible.role: Accessible.EditableText
                 Accessible.name: qsTr("Search for tags")
             }
-            FluentIcon { x: 176; anchors.verticalCenter: parent.verticalCenter; name: "search-20"; size: 20; color: theme.textSecondary }
-            Rectangle { visible: search.activeFocus; anchors.bottom: parent.bottom; width: parent.width + 30; height: 2; radius: 1; color: theme.brand }
+            FluentIcon { x: 176; anchors.verticalCenter: parent.verticalCenter; name: "search-20"; size: 20; color: view.th.textSecondary }
+            Rectangle { visible: search.activeFocus; anchors.bottom: parent.bottom; width: parent.width + 30; height: 2; radius: 1; color: view.th.brand }
         }
         Rectangle {
             id: hcFill1
             visible: view.canChange
             x: parent.width - 52 - width; y: 32.6
             width: createRow.implicitWidth + 24; height: 31.3; radius: 4
-            color: createHover.hovered ? theme.brandHover : theme.brandFill
+            color: createHover.hovered ? view.th.brandHover : view.th.brandFill
             Row {
                 id: createRow
                 anchors.centerIn: parent
                 spacing: 6
-                FluentIcon { name: "tag-20"; size: 20; color: theme.onFill(hcFill1, theme.textOnBrand) }
-                Text { text: qsTr("Create tag"); anchors.verticalCenter: parent.verticalCenter; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill1, theme.textOnBrand) }
+                FluentIcon { name: "tag-20"; size: 20; color: view.th.onFill(hcFill1, view.th.textOnBrand) }
+                Text { text: qsTr("Create tag"); anchors.verticalCenter: parent.verticalCenter; font.family: view.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: view.th.onFill(hcFill1, view.th.textOnBrand) }
             }
             HoverHandler { id: createHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: dialog.startCreate([]) }
@@ -163,12 +166,12 @@ Item {
         Rectangle {
             id: hcFill2
             x: 52; y: 32.6; width: 96; height: 31.3; radius: 4
-            color: backHover.hovered ? theme.menuHover : "transparent"
+            color: backHover.hovered ? view.th.menuHover : "transparent"
             Row {
                 x: 9.3; anchors.verticalCenter: parent.verticalCenter
                 spacing: 8
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-left-12"; size: 12; color: theme.onFill(hcFill2, theme.textStrong) }
-                Text { text: qsTr("All tags"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, theme.textStrong) }
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-left-12"; size: 12; color: view.th.onFill(hcFill2, view.th.textStrong) }
+                Text { text: qsTr("All tags"); font.family: view.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: view.th.onFill(hcFill2, view.th.textStrong) }
             }
             HoverHandler { id: backHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: view.open = null }
@@ -182,7 +185,7 @@ Item {
             IconButton { icon: "person-add-20"; label: qsTr("Add people"); onClicked: dialog.startAdd(view.open, view.people) }
             IconButton { icon: "edit-20"; label: qsTr("Edit tag details"); onClicked: dialog.startEdit(view.open) }
             IconButton { icon: "copy-20"; label: qsTr("Create a copy"); onClicked: dialog.startCopy(view.open, view.people) }
-            Rectangle { width: 0.67; height: 32; color: theme.divider }
+            Rectangle { width: 0.67; height: 32; color: view.th.divider }
             IconButton { icon: "delete-20"; label: qsTr("Delete tag"); onClicked: dialog.startDelete(view.open) }
         }
         Badge { x: 76; y: 100.3; size: 42 }
@@ -190,9 +193,9 @@ Item {
             x: 130; y: 110.3
             textFormat: Text.PlainText
             text: view.open ? view.open.name : ""
-            font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
+            font.family: view.th.font; font.pixelSize: 16; font.weight: Font.Bold
             lineHeight: 22; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: view.th.text
         }
         Text {
             visible: !!view.open && !!view.open.description
@@ -200,16 +203,16 @@ Item {
             width: parent.width - 200; elide: Text.ElideRight
             textFormat: Text.PlainText
             text: view.open ? view.open.description : ""
-            font.family: theme.font; font.pixelSize: 14
-            color: theme.textSecondary
+            font.family: view.th.font; font.pixelSize: 14
+            color: view.th.textSecondary
         }
         Text {
             x: 52; y: 190.3
             textFormat: Text.PlainText
             text: qsTr("Members (%1)").arg(view.peopleLoaded ? view.people.length : (view.open ? view.open.count : 0))
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold
+            font.family: view.th.font; font.pixelSize: 14; font.weight: Font.Bold
             lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: view.th.text
         }
         Item {
             id: memberTable
@@ -223,8 +226,8 @@ Item {
                     x: index * memberTable.col + 8; y: 8.8
                     textFormat: Text.PlainText
                     text: modelData
-                    font.family: theme.font; font.pixelSize: 12
-                    color: theme.text
+                    font.family: view.th.font; font.pixelSize: 12
+                    color: view.th.text
                 }
             }
             Flickable {
@@ -241,7 +244,7 @@ Item {
                             id: personRow
                             required property var modelData
                             width: memberRows.width; height: 44
-                            color: personHover.hovered ? theme.menuHover : "transparent"
+                            color: personHover.hovered ? view.th.menuHover : "transparent"
                             HoverHandler { id: personHover }
                             Avatar {
                                 x: 8; y: 6; size: 32
@@ -259,8 +262,8 @@ Item {
                                     anchors.verticalCenter: parent.verticalCenter
                                     textFormat: Text.PlainText
                                     text: modelData || ""
-                                    font.family: theme.font; font.pixelSize: 14
-                                    color: theme.onFill(personRow, theme.text)
+                                    font.family: view.th.font; font.pixelSize: 14
+                                    color: view.th.onFill(personRow, view.th.text)
                                 }
                             }
                             IconButton {
@@ -269,7 +272,7 @@ Item {
                                 icon: "dismiss-20"; label: qsTr("Remove %1").arg(personRow.modelData.name || "")
                                 onClicked: view.act("tag-remove-members", { id: view.open.id, name: view.open.name, members: [personRow.modelData.mri] })
                             }
-                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.pick("#FAFAFA", "#2E2E2E", "#000000") }
+                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: view.th.pick("#FAFAFA", "#2E2E2E", "#000000") }
                         }
                     }
                 }
@@ -311,9 +314,9 @@ Item {
         Rectangle {
             id: hcFill3
             width: parent.width; height: 44; radius: 4
-            color: secHover.hovered ? theme.menuHover : "transparent"
-            FluentIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: sec.open ? "chevron-down-20" : "chevron-right-20"; size: 20; color: theme.onFill(hcFill3, theme.text) }
-            Text { x: 38; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: sec.label; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill3, theme.text) }
+            color: secHover.hovered ? view.th.menuHover : "transparent"
+            FluentIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: sec.open ? "chevron-down-20" : "chevron-right-20"; size: 20; color: view.th.onFill(hcFill3, view.th.text) }
+            Text { x: 38; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: sec.label; font.family: view.th.font; font.pixelSize: 14; color: view.th.onFill(hcFill3, view.th.text) }
             HoverHandler { id: secHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: sec.toggled() }
             Accessible.role: Accessible.Button
@@ -338,8 +341,8 @@ Item {
                 x: index * table.col + 8; y: 8.8
                 textFormat: Text.PlainText
                 text: modelData
-                font.family: theme.font; font.pixelSize: 12
-                color: theme.text
+                font.family: view.th.font; font.pixelSize: 12
+                color: view.th.text
             }
         }
         Text {
@@ -347,8 +350,8 @@ Item {
             x: 8; height: 44; verticalAlignment: Text.AlignVCenter
             textFormat: Text.PlainText
             text: table.emptyText
-            font.family: theme.font; font.pixelSize: 14
-            color: theme.textSecondary
+            font.family: view.th.font; font.pixelSize: 14
+            color: view.th.textSecondary
         }
         Column {
             y: 34; width: parent.width
@@ -358,7 +361,7 @@ Item {
                     id: tagRow
                     required property var modelData
                     width: table.width; height: 44
-                    color: tagHover.hovered ? theme.menuHover : "transparent"
+                    color: tagHover.hovered ? view.th.menuHover : "transparent"
                     HoverHandler { id: tagHover; cursorShape: table.deletedRows ? Qt.ArrowCursor : Qt.PointingHandCursor }
                     TapHandler { enabled: !table.deletedRows; onTapped: view.show(tagRow.modelData) }
                     Badge { x: 8; y: 6; size: 32 }
@@ -367,30 +370,30 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         textFormat: Text.PlainText
                         text: tagRow.modelData.name
-                        font.family: theme.font; font.pixelSize: 14
-                        color: theme.onFill(tagRow, theme.text)
+                        font.family: view.th.font; font.pixelSize: 14
+                        color: view.th.onFill(tagRow, view.th.text)
                     }
                     Row {
                         x: table.col + 8; anchors.verticalCenter: parent.verticalCenter
                         spacing: 10
-                        FluentIcon { name: "people-20"; size: 20; color: theme.onFill(tagRow, theme.text) }
-                        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: String(tagRow.modelData.count); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(tagRow, theme.text) }
+                        FluentIcon { name: "people-20"; size: 20; color: view.th.onFill(tagRow, view.th.text) }
+                        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: String(tagRow.modelData.count); font.family: view.th.font; font.pixelSize: 14; color: view.th.onFill(tagRow, view.th.text) }
                     }
                     Text {
                         x: table.col * 2 + 8; width: table.col - 16; elide: Text.ElideRight
                         anchors.verticalCenter: parent.verticalCenter
                         textFormat: Text.PlainText
                         text: tagRow.modelData.description || ""
-                        font.family: theme.font; font.pixelSize: 14
-                        color: theme.onFill(tagRow, theme.text)
+                        font.family: view.th.font; font.pixelSize: 14
+                        color: view.th.onFill(tagRow, view.th.text)
                     }
                     Text {
                         x: table.col * 3 + 8; width: table.col - 16; elide: Text.ElideRight
                         anchors.verticalCenter: parent.verticalCenter
                         textFormat: Text.PlainText
                         text: tagRow.modelData.source || ""
-                        font.family: theme.font; font.pixelSize: 14
-                        color: theme.onFill(tagRow, theme.text)
+                        font.family: view.th.font; font.pixelSize: 14
+                        color: view.th.onFill(tagRow, view.th.text)
                     }
                     // Restore (deleted) or ···.
                     Rectangle {
@@ -398,9 +401,9 @@ Item {
                         visible: table.deletedRows && view.canChange
                         x: parent.width - 8 - width; anchors.verticalCenter: parent.verticalCenter
                         width: restoreText.implicitWidth + 24; height: 31.3; radius: 4
-                        color: restoreHover.hovered ? theme.menuHover : theme.surface
-                        border.color: theme.stroke; border.width: 0.67
-                        Text { id: restoreText; anchors.centerIn: parent; text: qsTr("Restore"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill4, theme.text) }
+                        color: restoreHover.hovered ? view.th.menuHover : view.th.surface
+                        border.color: view.th.stroke; border.width: 0.67
+                        Text { id: restoreText; anchors.centerIn: parent; text: qsTr("Restore"); font.family: view.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: view.th.onFill(hcFill4, view.th.text) }
                         HoverHandler { id: restoreHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: view.act("tag-restore", tagRow.modelData.id) }
                         Accessible.role: Accessible.Button
@@ -413,7 +416,7 @@ Item {
                         icon: "more-horizontal-20"; label: qsTr("More options")
                         onClicked: { rowMenu.tag = tagRow.modelData; rowMenu.parent = more; rowMenu.x = more.width - rowMenu.implicitWidth; rowMenu.y = more.height + 4; rowMenu.open() }
                     }
-                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.pick("#FAFAFA", "#2E2E2E", "#000000") }
+                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: view.th.pick("#FAFAFA", "#2E2E2E", "#000000") }
                 }
             }
         }
@@ -422,8 +425,8 @@ Item {
     component Badge: Rectangle {
         property int size: 32
         width: size; height: size; radius: size / 2
-        color: theme.pick("#C5CBFA", "#3D3E78", "#FFFFFF")
-        FluentIcon { anchors.centerIn: parent; name: parent.size > 36 ? "tag-24" : "tag-20"; size: parent.size > 36 ? 24 : 20; color: theme.pick("#444791", "#C5CBFA", "#FFFFFF") }
+        color: view.th.pick("#C5CBFA", "#3D3E78", "#FFFFFF")
+        FluentIcon { anchors.centerIn: parent; name: parent.size > 36 ? "tag-24" : "tag-20"; size: parent.size > 36 ? 24 : 20; color: view.th.pick("#444791", "#C5CBFA", "#FFFFFF") }
     }
     component IconButton: Rectangle {
         id: ib
@@ -431,8 +434,8 @@ Item {
         property string label
         signal clicked()
         width: 32; height: 31.3; radius: 4
-        color: ibHover.hovered ? theme.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: ib.icon; size: 20; color: theme.onFill(ib, ibHover.hovered ? theme.brand : theme.textStrong) }
+        color: ibHover.hovered ? view.th.menuHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: ib.icon; size: 20; color: view.th.onFill(ib, ibHover.hovered ? view.th.brand : view.th.textStrong) }
         HoverHandler { id: ibHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ib.clicked() }
         Accessible.role: Accessible.Button

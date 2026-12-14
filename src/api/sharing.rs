@@ -677,6 +677,7 @@ pub(crate) async fn get_with(url: &str, headers: &[(&str, &str)]) -> Result<Valu
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

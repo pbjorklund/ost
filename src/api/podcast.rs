@@ -557,6 +557,7 @@ pub async fn delete(ids: &[String], ui_language: &str) -> Result<Vec<String>> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

@@ -343,6 +343,7 @@ pub fn clear(key: &str) {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -633,3 +634,7 @@ mod tests {
         assert!(!implicit_mask("t-mask-a"));
     }
 }
+
+#[cfg(test)]
+#[path = "frames_planes_tests.rs"]
+mod planes_tests;

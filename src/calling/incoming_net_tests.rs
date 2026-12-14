@@ -67,7 +67,6 @@ fn legacy(media: Option<&str>) -> serde_json::Value {
 fn active(n: CallNotification, me: Option<LocalParticipant>) -> ActiveCall {
     ActiveCall {
         notification: n,
-        forked: me.is_some(),
         call_leg: None,
         keep_alive: None,
         audio: None,
@@ -130,18 +129,24 @@ fn sdes_offer() -> String {
 async fn a_legacy_call_is_answered_accepted_and_hung_up_in_order() {
     let server = MockServer::start();
     server.sign_in();
+    let _ep = Endpoint::set();
     server.json("POST", &cc("answer"), 200, json!({}));
     server.json("POST", &cc("accept"), 200, json!({}));
     server.json("POST", &cc("end"), 200, json!({}));
     let call = IncomingCall::parse(&legacy(Some(&sdes_offer())).to_string()).unwrap();
     let active = auth().answer(call, false, true).await.unwrap();
-    // A non-forked (v1) answer gives no callbacks of ours: the call has no
-    // callback tag and its events stay untagged, told apart as before
-    // (TASK-0661 tags forked answers only).
-    assert_eq!(active.call_tag(), None);
+    // A non-forked (v1) invitation is answered as Teams answers every call
+    // (calling-pluginless qV): its media answer and acceptance carry our
+    // callbacks under the call's tag, so its events come back tagged
+    // (TASK-0661).
+    let tag = super::call_tag_of("call-9").unwrap();
+    assert_eq!(active.call_tag(), Some(tag.as_str()));
     for path in ["answer", "accept"] {
         let body = server.requests_to(&cc(path))[0].json().to_string();
-        assert!(!body.contains("callAgent"), "{path}: {body}");
+        assert!(
+            body.contains(&format!("/x{tag}/callAgent/ep-1/")),
+            "{path}: {body}"
+        );
     }
 
     // No relay candidate: this media never goes through a TURN allocation
@@ -153,8 +158,14 @@ async fn a_legacy_call_is_answered_accepted_and_hung_up_in_order() {
     let answer = &server.requests_to(&cc("answer"))[0];
     assert_eq!(answer.header("x-skypetoken"), Some("test-skype"));
     let body = answer.json();
-    assert_eq!(body["mediaContent"]["contentType"], "application/sdp");
-    let sdp = body["mediaContent"]["blob"].as_str().unwrap();
+    assert_eq!(
+        body["mediaAnswer"]["mediaContent"]["contentType"],
+        "application/sdp"
+    );
+    assert_eq!(body["mediaAnswer"]["sender"]["endpointId"], "ep-1");
+    let sdp = body["mediaAnswer"]["mediaContent"]["blob"]
+        .as_str()
+        .unwrap();
     assert!(sdp.contains("a=crypto:"), "{sdp}");
     // The audio line names the port of a socket bound for it (port 0
     // would refuse the stream), and its host candidate the same port.
@@ -170,14 +181,17 @@ async fn a_legacy_call_is_answered_accepted_and_hung_up_in_order() {
             .any(|l| l.starts_with("a=candidate:") && l.contains(&format!(" {port} typ host"))),
         "{sdp}"
     );
-    let accept = &server.requests_to(&cc("accept"))[0];
+    let accept = server.requests_to(&cc("accept"))[0].json();
+    let acceptance = &accept["callAcceptance"];
+    assert_eq!(acceptance["acceptedCallModalities"], json!(["Audio"]));
     assert_eq!(
-        accept.json(),
-        json!({
-            "acceptedCallModalities": ["Audio"],
-            "endpointMetadata": { "isCallMediaCaptured": true, "isMicrophoneOn": true }
-        })
+        acceptance["acceptedBy"]["id"],
+        format!("8:orgid:{}", crate::test_support::ME_OID)
     );
+    assert_eq!(acceptance["acceptedBy"]["endpointId"], "ep-1");
+    // (Teams' acceptance says nothing of the microphone: qV has no
+    // endpointMetadata.)
+    assert!(accept.get("endpointMetadata").is_none(), "{accept}");
     // The media answer goes before the acceptance.
     let order: Vec<String> = server
         .requests()
@@ -269,9 +283,10 @@ async fn an_active_call_without_media_refuses_media_changes() {
 }
 
 #[tokio::test]
-async fn answering_without_media_accepts_with_the_microphone_state() {
+async fn answering_without_media_accepts_as_teams_does() {
     let server = MockServer::start();
     server.sign_in();
+    let _ep = Endpoint::set();
     server.json("POST", &cc("accept"), 200, json!({}));
     let call = IncomingCall::parse(&legacy(None).to_string()).unwrap();
     let active = answer(
@@ -286,12 +301,15 @@ async fn answering_without_media_accepts_with_the_microphone_state() {
     assert!(!active.has_audio());
     let accept = server.requests_to(&cc("accept"));
     assert_eq!(
-        accept[0].json()["acceptedCallModalities"],
+        accept[0].json()["callAcceptance"]["acceptedCallModalities"],
         json!(["Audio", "Video"])
     );
-    assert_eq!(
-        accept[0].json()["endpointMetadata"]["isMicrophoneOn"],
-        false
+    // Answered muted: Teams' acceptance is the same (calling-pluginless qV
+    // sends no microphone state; the v1 form's endpointMetadata is gone).
+    assert!(
+        accept[0].json().get("endpointMetadata").is_none(),
+        "{}",
+        accept[0].json()
     );
     assert!(server.requests_to(&cc("answer")).is_empty());
 
@@ -300,12 +318,93 @@ async fn answering_without_media_accepts_with_the_microphone_state() {
     let call = IncomingCall::parse(&legacy(None).to_string()).unwrap();
     let e = auth().answer(call, false, true).await.err().unwrap();
     assert!(format!("{e:#}").contains("Call acceptance failed"), "{e:#}");
+    assert!(!crate::calling::signaling::answer_refused_as_taken(&e));
+    // Taken by another device first (412): the answer says so.
+    server.json("POST", &cc("accept"), 412, json!({}));
+    let call = IncomingCall::parse(&legacy(None).to_string()).unwrap();
+    let e = auth().answer(call, false, true).await.err().unwrap();
+    assert!(
+        crate::calling::signaling::answer_refused_as_taken(&e),
+        "{e:#}"
+    );
+}
+
+/// A call answered before the push channel has connected (OST just
+/// started, or its socket reconnecting) waits for it and is answered once
+/// it's there, with its callbacks; with none in time the answer fails,
+/// nothing sent, and only then (TASK-0803).
+#[tokio::test]
+async fn an_answer_waits_for_the_push_channel() {
+    let server = MockServer::start();
+    server.sign_in();
+    server.json("POST", &cc("accept"), 200, json!({}));
+    let wait = std::time::Duration::from_millis(50);
+    crate::trouter::test_endpoint::set_wait(Some(wait));
+    let started = std::time::Instant::now();
+    let call = IncomingCall::parse(&legacy(None).to_string()).unwrap();
+    let e = auth().answer(call, false, true).await.err().unwrap();
+    crate::trouter::test_endpoint::set_wait(None);
+    assert_eq!(e.to_string(), "Push channel didn't connect in time");
+    assert!(started.elapsed() >= wait);
+    assert!(server.requests().is_empty());
+    // The push channel connects while the answer waits.
+    let connects = tokio::spawn(async {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        Endpoint::set()
+    });
+    let started = std::time::Instant::now();
+    let call = IncomingCall::parse(&legacy(None).to_string()).unwrap();
+    let active = auth().answer(call, false, true).await.unwrap();
+    let _ep = connects.await.unwrap();
+    assert!(started.elapsed() >= std::time::Duration::from_millis(100));
+    assert!(!active.has_audio());
+    let accept = server.requests_to(&cc("accept"));
+    assert_eq!(accept.len(), 1);
+    let body = accept[0].json().to_string();
+    let tag = super::call_tag_of("call-9").unwrap();
+    let ours = format!("{}/x{tag}/callAgent/ep-1/", SURL.trim_end_matches('/'));
+    assert!(body.contains(&ours), "{body}");
+}
+
+/// Leave while an answer waits for the push channel withdraws it: it
+/// fails as a cancelled call, then, with nothing sent (TASK-0803). A
+/// Leave that never comes changes nothing.
+#[tokio::test]
+async fn leaving_an_answer_waiting_for_the_push_channel_withdraws_it() {
+    let server = MockServer::start();
+    server.sign_in();
+    server.json("POST", &cc("accept"), 200, json!({}));
+    let (leave, left) = tokio::sync::oneshot::channel::<()>();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let _ = leave.send(());
+    });
+    let started = std::time::Instant::now();
+    let call = IncomingCall::parse(&legacy(None).to_string()).unwrap();
+    let e = auth()
+        .answer_unless_left(call, false, true, left)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(e.to_string(), "Call cancelled");
+    assert!(started.elapsed() >= std::time::Duration::from_millis(100));
+    assert!(started.elapsed() < crate::trouter::ENDPOINT_WAIT);
+    assert!(server.requests().is_empty());
+    let _ep = Endpoint::set();
+    let (_leave, left) = tokio::sync::oneshot::channel::<()>();
+    let call = IncomingCall::parse(&legacy(None).to_string()).unwrap();
+    auth()
+        .answer_unless_left(call, false, true, left)
+        .await
+        .unwrap();
+    assert_eq!(server.requests_to(&cc("accept")).len(), 1);
 }
 
 #[tokio::test]
 async fn an_unparsable_offer_is_logged_and_the_call_still_accepted() {
     let server = MockServer::start();
     server.sign_in();
+    let _ep = Endpoint::set();
     server.json("POST", &cc("accept"), 200, json!({}));
     // No ICE credentials: not an offer we can answer.
     let call =
@@ -570,6 +669,16 @@ async fn a_personal_accounts_attach_names_its_application() {
     assert_eq!(
         server.requests_to(&cc("personal-accept"))[0].json()["callAcceptance"]["applicationType"],
         "TFL"
+    );
+    // Another device's accept won: refused as taken (its 412).
+    server.json("POST", &cc("personal-accept"), 412, json!({}));
+    let e = accept_v2(&auth().http, "test-skype", &n, &me(), false)
+        .await
+        .err()
+        .unwrap();
+    assert!(
+        crate::calling::signaling::answer_refused_as_taken(&e),
+        "{e:#}"
     );
 }
 
@@ -1388,9 +1497,11 @@ async fn ringing_calls_are_declined_and_answered_calls_hung_up_on_their_legs() {
         leg.json(),
         json!({ "callEnd": { "code": 0, "subCode": 0, "phrase": "CallEndReasonLocalUserInitiated" } })
     );
+    // Without a leg (an acceptance that named none) it ends on the
+    // invitation's end link, as Teams' hang-up link stays the one it had.
     let no_leg = active(notification(legacy(None)), Some(me()));
-    let e = a.hang_up(no_leg).await.unwrap_err();
-    assert!(e.to_string().contains("No call leg"), "{e}");
+    a.hang_up(no_leg).await.unwrap();
+    assert_eq!(server.requests_to(&cc("end")).len(), 2);
     // A refused end surfaces.
     server.json("POST", &cc("end"), 500, json!({}));
     assert!(
@@ -1572,7 +1683,7 @@ async fn a_forked_call_is_probed_attached_once_and_accepted_on_its_leg() {
         accept["callAcceptance"]["acceptedBy"]["participantId"],
         "p-1"
     );
-    assert!(active.forked);
+    assert!(active.me.is_some());
     assert_eq!(active.call_leg.as_deref(), Some(cc("leg").as_str()));
     assert_eq!(active.hold_link.as_deref(), Some(cc("hold").as_str()));
     assert_eq!(

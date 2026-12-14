@@ -126,6 +126,7 @@ pub(crate) fn settings_shown(before: &str, kind: &str, name: &str, value: &Value
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

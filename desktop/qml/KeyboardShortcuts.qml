@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -12,13 +13,15 @@ import QtQuick.Controls.Basic
 // 2026-11-19).
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     modal: true
     anchors.centerIn: parent
     width: Math.min(900, parent.width - 32)
     height: Math.min(583, parent.height - 32)
     padding: 0
     onOpened: { filter.text = ""; chosen = window.shortcutProfile; filter.forceActiveFocus() }
-    background: Rectangle { radius: 8; color: theme.menu; border.color: theme.dividerSoft }
+    background: Rectangle { radius: 8; color: root.th.menu; border.color: root.th.dividerSoft }
 
     // Each row: [action, keys, Teams' command id].
     readonly property var sections: [
@@ -122,14 +125,14 @@ Popup {
         Text {
             x: 25; y: 28
             text: qsTr("Keyboard shortcuts")
-            font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 28; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 28; lineHeightMode: Text.FixedHeight
+            color: root.th.text
         }
         Rectangle {
             id: hcFill1
-            x: parent.width - 49; y: 28; width: 32; height: 31; radius: theme.radius
-            color: xh.hovered ? theme.rowHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(hcFill1, theme.textStrong) }
+            x: parent.width - 49; y: 28; width: 32; height: 31; radius: root.th.radius
+            color: xh.hovered ? root.th.rowHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill1, root.th.textStrong) }
             HoverHandler { id: xh; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.close() }
             Accessible.role: Accessible.Button
@@ -140,9 +143,9 @@ Popup {
         Text {
             x: 23; y: 66; height: 24
             text: qsTr("Use shortcuts from other apps")
-            font.family: theme.font; font.pixelSize: 14; lineHeight: 24; lineHeightMode: Text.FixedHeight
+            font.family: root.th.font; font.pixelSize: 14; lineHeight: 24; lineHeightMode: Text.FixedHeight
             verticalAlignment: Text.AlignVCenter
-            color: theme.text
+            color: root.th.text
         }
         OutlineDropdown {
             id: profileBox
@@ -159,13 +162,13 @@ Popup {
             id: applyBtn
             readonly property bool usable: root.chosen !== window.shortcutProfile
             x: 258; y: 90; width: 62; height: 31; radius: 4
-            color: !usable ? theme.bgDisabled : applyHover.hovered ? theme.brandHover : theme.brand
-            border.color: theme.highContrast ? theme.text : "transparent"; border.width: 0.67
+            color: !usable ? root.th.bgDisabled : applyHover.hovered ? root.th.brandHover : root.th.brand
+            border.color: root.th.highContrast ? root.th.text : "transparent"; border.width: 0.67
             Text {
                 anchors.centerIn: parent
                 text: qsTr("Apply")
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                color: applyBtn.usable ? theme.hc("#FFFFFF", "#000000") : theme.disabled
+                font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                color: applyBtn.usable ? root.th.hc("#FFFFFF", "#000000") : root.th.disabled
             }
             HoverHandler { id: applyHover; cursorShape: applyBtn.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
             TapHandler { enabled: applyBtn.usable; onTapped: root.applyProfile(root.chosen) }
@@ -176,8 +179,8 @@ Popup {
             id: viewBtn
             visible: root.chosen !== "default"
             x: 328; y: 90; width: 32; height: 31; radius: 4
-            color: viewMenu.opened || viewHover.hovered ? theme.rowHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "options-20"; size: 20; color: theme.onFill(viewBtn, theme.textStrong) }
+            color: viewMenu.opened || viewHover.hovered ? root.th.rowHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "options-20"; size: 20; color: root.th.onFill(viewBtn, root.th.textStrong) }
             HoverHandler { id: viewHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: viewMenu.opened ? viewMenu.close() : viewMenu.open() }
             Accessible.role: Accessible.Button
@@ -189,7 +192,7 @@ Popup {
                 id: viewMenu
                 x: viewBtn.width - width; y: viewBtn.height
                 width: 300; padding: 4
-                background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+                background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
                 contentItem: Column {
                     spacing: 2
                     Repeater {
@@ -202,13 +205,13 @@ Popup {
                             required property var modelData
                             readonly property bool on: modelData.key === "highlight" ? root.highlightChanges : root.changesFirst
                             width: 291; height: 52; radius: 4
-                            color: vrowHover.hovered ? theme.menuHover : theme.surface
-                            FluentIcon { x: 6; y: 6; name: vrow.modelData.icon; size: 20; color: theme.onFill(vrow, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
+                            color: vrowHover.hovered ? root.th.menuHover : root.th.surface
+                            FluentIcon { x: 6; y: 6; name: vrow.modelData.icon; size: 20; color: root.th.onFill(vrow, root.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
                             Text {
                                 x: 30; y: 6; width: 207
                                 wrapMode: Text.Wrap; textFormat: Text.PlainText; text: vrow.modelData.text
-                                font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                                color: theme.onFill(vrow, theme.pick("#424242", "#D6D6D6", "#FFFFFF"))
+                                font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                                color: root.th.onFill(vrow, root.th.pick("#424242", "#D6D6D6", "#FFFFFF"))
                             }
                             SettingsParts.Toggle {
                                 x: 241; y: 6
@@ -230,16 +233,16 @@ Popup {
         // Filter shortcuts
         Rectangle {
             x: parent.width - 23 - width; y: 90
-            width: 280; height: 31; radius: theme.radius
-            color: theme.input
-            border.color: filter.activeFocus ? theme.brand : theme.stroke
-            FluentIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: "search-20"; size: 16; color: theme.textSecondary }
+            width: 280; height: 31; radius: root.th.radius
+            color: root.th.input
+            border.color: filter.activeFocus ? root.th.brand : root.th.stroke
+            FluentIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: "search-20"; size: 16; color: root.th.textSecondary }
             TextInput {
                 id: filter
                 x: 34; width: parent.width - 44; anchors.verticalCenter: parent.verticalCenter
-                font.family: theme.font; font.pixelSize: theme.base; color: theme.text; clip: true
+                font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text; clip: true
                 Keys.onEscapePressed: text ? text = "" : root.close()
-                Text { visible: !filter.text; text: qsTr("Filter shortcuts"); font: filter.font; color: theme.textSecondary }
+                Text { visible: !filter.text; text: qsTr("Filter shortcuts"); font: filter.font; color: root.th.textSecondary }
                 Accessible.name: qsTr("Filter shortcuts")
             }
         }
@@ -269,14 +272,14 @@ Popup {
                             FluentIcon {
                                 x: 6; anchors.verticalCenter: parent.verticalCenter
                                 name: sec.open ? "chevron-down-16" : "chevron-right-12"; size: sec.open ? 16 : 12
-                                color: theme.textStrong
+                                color: root.th.textStrong
                             }
                             Text {
                                 x: 30; anchors.verticalCenter: parent.verticalCenter
                                 textFormat: Text.PlainText
                                 text: sec.modelData.title
-                                font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold
-                                color: theme.text
+                                font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold
+                                color: root.th.text
                             }
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
                             TapHandler {
@@ -301,7 +304,7 @@ Popup {
                                     // A profile's change, highlighted as Teams
                                     // does (colorBrandBackground2Hover, 600).
                                     readonly property bool marked: root.highlightChanges && root.changed(modelData)
-                                    readonly property color markFill: theme.pick("#DCE0FA", "#383966", "#000000")
+                                    readonly property color markFill: root.th.pick("#DCE0FA", "#383966", "#000000")
                                     width: (sec.width - 24) / 2; height: 44
                                     Text {
                                         x: 18; anchors.verticalCenter: parent.verticalCenter
@@ -309,22 +312,22 @@ Popup {
                                         wrapMode: Text.Wrap; maximumLineCount: 2
                                         textFormat: srow.marked ? Text.RichText : Text.PlainText
                                         text: srow.marked ? "<span style=\"background-color:" + srow.markFill + "\"><b>" + srow.modelData[0] + "</b></span>" : srow.modelData[0]
-                                        font.family: theme.font; font.pixelSize: theme.base
-                                        color: theme.text
+                                        font.family: root.th.font; font.pixelSize: root.th.base
+                                        color: root.th.text
                                     }
                                     Rectangle {
                                         id: pill
                                         anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                                         width: 141; height: 32; radius: 16
-                                        color: theme.searchFill; border.color: theme.transparentStroke
+                                        color: root.th.searchFill; border.color: root.th.transparentStroke
                                         Text {
                                             anchors.centerIn: parent
                                             textFormat: srow.marked ? Text.RichText : Text.PlainText
                                             text: srow.marked
-                                                ? root.keysOf(srow.modelData).split("+").map(k => "<span style=\"background-color:" + srow.markFill + "\"><b>" + theme.esc(k) + "</b></span>").join(" + ")
+                                                ? root.keysOf(srow.modelData).split("+").map(k => "<span style=\"background-color:" + srow.markFill + "\"><b>" + root.th.esc(k) + "</b></span>").join(" + ")
                                                 : root.keysOf(srow.modelData).split("+").join(" + ")
-                                            font.family: theme.font; font.pixelSize: theme.base
-                                            color: theme.text
+                                            font.family: root.th.font; font.pixelSize: root.th.base
+                                            color: root.th.text
                                         }
                                     }
                                     Accessible.role: Accessible.StaticText
@@ -337,8 +340,8 @@ Popup {
                 Text {
                     visible: root.sections.every(s => !s.items.some(i => root.matches(i)))
                     text: qsTr("No shortcuts match")
-                    font.family: theme.font; font.pixelSize: theme.base
-                    color: theme.textSecondary
+                    font.family: root.th.font; font.pixelSize: root.th.base
+                    color: root.th.textSecondary
                 }
             }
         }

@@ -324,6 +324,7 @@ pub fn find_bool(v: &serde_json::Value, key: &str) -> Option<bool> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

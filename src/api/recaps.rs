@@ -2025,6 +2025,7 @@ pub async fn delete_template(client: &TeamsClient, id: &str) -> Result<()> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -2511,3 +2512,11 @@ mod net_tests;
 #[cfg(test)]
 #[path = "recaps_hub_tests.rs"]
 mod hub_tests;
+
+#[cfg(test)]
+#[path = "recaps_resolve_tests.rs"]
+mod resolve_tests;
+
+#[cfg(test)]
+#[path = "recaps_keys_tests.rs"]
+mod keys_tests;

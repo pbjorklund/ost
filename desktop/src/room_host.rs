@@ -188,6 +188,7 @@ pub fn decide(call: &IncomingCall, tenant: Option<&str>) -> Decision {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

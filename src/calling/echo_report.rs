@@ -240,6 +240,7 @@ pub fn rows(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::super::network_quality::Strength;
     use super::*;

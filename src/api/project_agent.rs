@@ -240,6 +240,7 @@ pub async fn wait_for_welcome(client: &TeamsClient, channel: &str) -> Result<boo
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

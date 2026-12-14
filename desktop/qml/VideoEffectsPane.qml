@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls
@@ -54,7 +55,7 @@ Rectangle {
     readonly property bool avatarsOffered: !!avatarHost.app.url
     /// Teams' "Green screen settings": Settings ▸ Devices at Green Screen.
     signal greenScreenSettings()
-    color: theme.pane
+    color: root.th.pane
 
     property string tab: "effects"
     /// Teams' Show all view (the Backgrounds list with your uploads).
@@ -97,16 +98,16 @@ Rectangle {
             x: 20.67; y: 17.67; height: 22
             verticalAlignment: Text.AlignVCenter
             text: root.avatarsOnly ? qsTr("Avatars") : root.inCall ? qsTr("Video effects and settings") : qsTr("Video effects")
-            font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold
+            color: root.th.text
             Accessible.role: Accessible.Heading
             Accessible.name: text
         }
         Rectangle {
             id: hcFill1
             x: parent.width - 52; y: 13.67; width: 32; height: 30; radius: 4
-            color: closeHover.hovered ? theme.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: theme.onFill(hcFill1, theme.textStrong) }
+            color: closeHover.hovered ? root.th.menuHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.onFill(hcFill1, root.th.textStrong) }
             HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.closed() }
             ToolTip.visible: closeHover.hovered
@@ -115,7 +116,7 @@ Rectangle {
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Close video effects and settings pane")
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
     }
 
     // Fluent's TabList: 44 px tabs, 10 px padding, the chosen one's text
@@ -137,13 +138,13 @@ Rectangle {
                     x: 10; anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.PlainText
                     text: tb.modelData.t
-                    font.family: theme.font; font.pixelSize: 14; font.weight: tb.chosen ? Font.DemiBold : Font.Normal
-                    color: tb.chosen || tbHover.hovered ? theme.text : theme.textStrong
+                    font.family: root.th.font; font.pixelSize: 14; font.weight: tb.chosen ? Font.DemiBold : Font.Normal
+                    color: tb.chosen || tbHover.hovered ? root.th.text : root.th.textStrong
                 }
                 Rectangle {
                     visible: tb.chosen || tbHover.hovered
                     x: 10; y: 44 - 3 - 4; width: tabText.implicitWidth; height: 3; radius: 1.5
-                    color: tb.chosen ? theme.brand : theme.strokeHover
+                    color: tb.chosen ? root.th.brand : root.th.strokeHover
                 }
                 HoverHandler { id: tbHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.tab = tb.modelData.k }
@@ -186,8 +187,8 @@ Rectangle {
                 Rectangle {
                     id: hcFill2
                     x: 3; width: 32; height: 25; radius: 4
-                    color: backHover.hovered ? theme.menuHover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: "arrow-left-20"; size: 20; color: theme.onFill(hcFill2, theme.textStrong) }
+                    color: backHover.hovered ? root.th.menuHover : "transparent"
+                    FluentIcon { anchors.centerIn: parent; name: "arrow-left-20"; size: 20; color: root.th.onFill(hcFill2, root.th.textStrong) }
                     HoverHandler { id: backHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { root.showAll = false; flick.contentY = 0 } }
                     Accessible.role: Accessible.Button
@@ -196,8 +197,8 @@ Rectangle {
                 Text {
                     x: 35; y: 2.5; height: 20; verticalAlignment: Text.AlignVCenter
                     text: qsTr("Backgrounds")
-                    font.family: theme.font; font.pixelSize: 14
-                    color: theme.text
+                    font.family: root.th.font; font.pixelSize: 14
+                    color: root.th.text
                 }
             }
             SectionHeader { visible: !root.showAll; key: "backgrounds"; title: qsTr("Backgrounds") }
@@ -232,24 +233,24 @@ Rectangle {
                 Rectangle {
                     id: bar
                     x: 18.7; y: 0; width: 319.3; height: Math.max(37.3, noticeText.implicitHeight + 17.3); radius: 4
-                    color: theme.pick("#EBEBEB", "#2E2E2E", "#000000")
-                    border.color: theme.stroke; border.width: 0.67
-                    FluentIcon { x: 12; y: 8.67; name: "info-20-filled"; size: 20; color: theme.textSecondary }
+                    color: root.th.pick("#EBEBEB", "#2E2E2E", "#000000")
+                    border.color: root.th.stroke; border.width: 0.67
+                    FluentIcon { x: 12; y: 8.67; name: "info-20-filled"; size: 20; color: root.th.textSecondary }
                     Text {
                         id: noticeText
                         x: 40; width: parent.width - 76; anchors.verticalCenter: parent.verticalCenter
                         wrapMode: Text.Wrap
                         textFormat: Text.PlainText
                         text: root.notice
-                        font.family: theme.font; font.pixelSize: 14
-                        color: theme.text
+                        font.family: root.th.font; font.pixelSize: 14
+                        color: root.th.text
                     }
                     Rectangle {
                         id: hcFill3
                         x: parent.width - 30; y: 8.67
                         width: 20; height: 20; radius: 4
-                        color: nxHover.hovered ? theme.menuHover : "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: theme.onFill(hcFill3, theme.textStrong) }
+                        color: nxHover.hovered ? root.th.menuHover : "transparent"
+                        FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.onFill(hcFill3, root.th.textStrong) }
                         HoverHandler { id: nxHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.notice = "" }
                         Accessible.role: Accessible.Button
@@ -312,28 +313,30 @@ Rectangle {
                 Repeater {
                     model: root.showAll && root.fx.showUploads ? root.fx.uploads : []
                     Cell {
+                        id: uploadCell
                         required property var modelData
                         EffectTile {
                             x: 4; y: 4
-                            thumb: parent.modelData.thumb
-                            label: parent.modelData.id; accessibleName: qsTr("%1 background effect").arg(parent.modelData.id)
+                            thumb: uploadCell.modelData.thumb
+                            label: uploadCell.modelData.id; accessibleName: qsTr("%1 background effect").arg(uploadCell.modelData.id)
                             removable: true
-                            selected: root.fx.applied === parent.modelData.id
-                            onPicked: videoEffects.setBackground(parent.modelData.id)
-                            onRemoveRequested: root.notice = videoEffects.removeUpload(parent.modelData.id)
+                            selected: root.fx.applied === uploadCell.modelData.id
+                            onPicked: videoEffects.setBackground(uploadCell.modelData.id)
+                            onRemoveRequested: root.notice = videoEffects.removeUpload(uploadCell.modelData.id)
                         }
                     }
                 }
                 Repeater {
                     model: !root.fx.showCatalog ? [] : root.showAll ? root.fx.catalog : root.fx.catalog.slice(0, 14)
                     Cell {
+                        id: bgCell
                         required property var modelData
                         EffectTile {
                             x: 4; y: 4
-                            thumb: parent.modelData.thumb; animated: parent.modelData.animated
-                            label: parent.modelData.name; accessibleName: qsTr("%1 background effect").arg(parent.modelData.name)
-                            selected: root.fx.applied === parent.modelData.id
-                            onPicked: videoEffects.setBackground(parent.modelData.id)
+                            thumb: bgCell.modelData.thumb; animated: bgCell.modelData.animated
+                            label: bgCell.modelData.name; accessibleName: qsTr("%1 background effect").arg(bgCell.modelData.name)
+                            selected: root.fx.applied === bgCell.modelData.id
+                            onPicked: videoEffects.setBackground(bgCell.modelData.id)
                         }
                     }
                 }
@@ -356,9 +359,9 @@ Rectangle {
                     Text {
                         height: 24; verticalAlignment: Text.AlignVCenter
                         text: qsTr("Green screen settings")
-                        font.family: theme.font; font.pixelSize: 14; font.weight: Font.Medium
+                        font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Medium
                         font.underline: gsHover.hovered
-                        color: theme.brand
+                        color: root.th.brand
                         HoverHandler { id: gsHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.greenScreenSettings() }
                         Accessible.role: Accessible.Link
@@ -394,13 +397,13 @@ Rectangle {
                             required property string modelData
                             readonly property bool chosen: root.filterCategory === modelData
                             width: chipText.implicitWidth + 14; height: 24; radius: 12
-                            color: chosen ? theme.brandForeground1 : chipHover.hovered ? theme.hover : theme.effectTile
+                            color: chosen ? root.th.brandForeground1 : chipHover.hovered ? root.th.hover : root.th.effectTile
                             Text {
                                 id: chipText
                                 anchors.centerIn: parent
                                 text: chip.modelData === "Frames" ? qsTr("Frames") : qsTr("Styles")
-                                font.family: theme.font; font.pixelSize: 12; font.weight: Font.Medium
-                                color: theme.onFill(chip, chip.chosen ? theme.pick("#FAFAFA", "#FFFFFF", "#FFFFFF") : theme.textStrong)
+                                font.family: root.th.font; font.pixelSize: 12; font.weight: Font.Medium
+                                color: root.th.onFill(chip, chip.chosen ? root.th.pick("#FAFAFA", "#FFFFFF", "#FFFFFF") : root.th.textStrong)
                             }
                             HoverHandler { id: chipHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: root.filterCategory = chip.modelData }
@@ -416,13 +419,14 @@ Rectangle {
                     Repeater {
                         model: (videoEffects.filters.filters || []).filter(f => f.category === root.filterCategory)
                         Cell {
+                            id: filterCell
                             required property var modelData
                             EffectTile {
                                 x: 4; y: 4
-                                thumb: parent.modelData.thumb
-                                label: parent.modelData.name; accessibleName: parent.modelData.name
-                                selected: videoEffects.filter === parent.modelData.id
-                                onPicked: videoEffects.setFilter(parent.modelData.id)
+                                thumb: filterCell.modelData.thumb
+                                label: filterCell.modelData.name; accessibleName: filterCell.modelData.name
+                                selected: videoEffects.filter === filterCell.modelData.id
+                                onPicked: videoEffects.setFilter(filterCell.modelData.id)
                             }
                         }
                     }
@@ -446,14 +450,14 @@ Rectangle {
                         required property var modelData
                         readonly property bool chosen: root.currentCamera === modelData.path
                         width: 321.3; height: 34.3
-                        FluentIcon { x: 4; anchors.verticalCenter: parent.verticalCenter; name: cam.chosen ? "radio-on-20" : "radio-off-20"; size: 20; color: cam.chosen ? theme.brand : theme.textSecondary }
+                        FluentIcon { x: 4; anchors.verticalCenter: parent.verticalCenter; name: cam.chosen ? "radio-on-20" : "radio-off-20"; size: 20; color: cam.chosen ? root.th.brand : root.th.textSecondary }
                         Text {
                             x: 26; anchors.verticalCenter: parent.verticalCenter; width: 290
                             elide: Text.ElideRight
                             textFormat: Text.PlainText
                             text: cam.modelData.name
-                            font.family: theme.font; font.pixelSize: 14
-                            color: cam.chosen ? theme.text : theme.textSecondary
+                            font.family: root.th.font; font.pixelSize: 14
+                            color: cam.chosen ? root.th.text : root.th.textSecondary
                         }
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                         TapHandler {
@@ -523,7 +527,7 @@ Rectangle {
             x: 10.7; width: 325.3; height: visible ? 196 : 0
             Rectangle {
                 width: 325.3; height: 183; radius: 4
-                color: theme.stage
+                color: root.th.stage
                 clip: true
                 VideoFrame {
                     id: preview
@@ -537,24 +541,24 @@ Rectangle {
         }
         Item {
             x: 10.7; width: 339.3; height: 26
-            FluentIcon { y: 0; name: "info-16-regular"; size: 16; color: theme.text }
+            FluentIcon { y: 0; name: "info-16-regular"; size: 16; color: root.th.text }
             Text {
                 x: 24; y: 0; height: 16; verticalAlignment: Text.AlignVCenter
                 text: root.previewing && videoEffects.mirror ? qsTr("Others will see this image reversed.") : qsTr("Others won't see your video while you preview.")
-                font.family: theme.font; font.pixelSize: 12
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: 12
+                color: root.th.text
             }
         }
         Rectangle {
             id: hcFill4
             x: 10.7; width: 339.3; height: 32; radius: 4
-            color: root.previewing ? theme.pane : pvHover.hovered ? theme.menuHover : theme.surface
-            border.color: pvHover.hovered ? theme.strokeHover : theme.stroke; border.width: 0.67
+            color: root.previewing ? root.th.pane : pvHover.hovered ? root.th.menuHover : root.th.surface
+            border.color: pvHover.hovered ? root.th.strokeHover : root.th.stroke; border.width: 0.67
             Text {
                 anchors.centerIn: parent
                 text: root.previewing ? qsTr("Stop preview") : qsTr("Preview")
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                color: theme.onFill(hcFill4, theme.text)
+                font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                color: root.th.onFill(hcFill4, root.th.text)
             }
             HoverHandler { id: pvHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.setPreview(!root.previewing) }
@@ -565,12 +569,12 @@ Rectangle {
         Rectangle {
             id: hcFill5
             x: 10.7; width: 339.3; height: 32; radius: 4
-            color: apHover.hovered ? theme.brandHover : theme.brandFill
+            color: apHover.hovered ? root.th.brandHover : root.th.brandFill
             Text {
                 anchors.centerIn: parent
                 text: qsTr("Apply and turn on video")
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                color: theme.onFill(hcFill5, theme.textOnBrand)
+                font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                color: root.th.onFill(hcFill5, root.th.textOnBrand)
             }
             HoverHandler { id: apHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: { root.setPreview(false); root.turnOnVideo() } }
@@ -600,15 +604,15 @@ Rectangle {
         readonly property bool open: !!root.expanded[key]
         width: 337.3; height: 32
         FluentIcon {
-            x: 0; y: 8; name: "accordion-caret"; size: 16; color: theme.text
+            x: 0; y: 8; name: "accordion-caret"; size: 16; color: root.th.text
             rotation: sh.open ? 0 : -90
         }
         Text {
             x: 16; anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             text: sh.title
-            font.family: theme.font; font.pixelSize: 12
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 12
+            color: root.th.text
         }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler {
@@ -640,21 +644,21 @@ Rectangle {
                 verticalAlignment: Text.AlignVCenter
                 textFormat: Text.PlainText
                 text: ss.label
-                font.family: theme.font; font.pixelSize: 14
-                color: theme.textStrong
+                font.family: root.th.font; font.pixelSize: 14
+                color: root.th.textStrong
             }
             InfoButton { y: -2.67; visible: ss.info.length > 0; info: ss.info }
         }
         Rectangle {
             x: ss.width - 40; y: 8; width: 40; height: 20; radius: 10
-            color: ss.checked ? (swHover.hovered ? theme.brandHover : theme.checkedFill) : "transparent"
-            border.color: ss.checked ? "transparent" : theme.textSecondary
+            color: ss.checked ? (swHover.hovered ? root.th.brandHover : root.th.checkedFill) : "transparent"
+            border.color: ss.checked ? "transparent" : root.th.textSecondary
             border.width: 0.67
             Rectangle {
                 width: 14.4; height: 14.4; radius: 7.2
                 anchors.verticalCenter: parent.verticalCenter
                 x: (ss.checked ? 20.67 : 0.67) + 9 - 7.2
-                color: ss.checked ? theme.hc("white", "#1AEBFF") : theme.textSecondary
+                color: ss.checked ? root.th.hc("white", "#1AEBFF") : root.th.textSecondary
             }
             HoverHandler { id: swHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: ss.toggled() }
@@ -673,7 +677,7 @@ Rectangle {
         property string info
         width: 24; height: 24; radius: 4
         color: "transparent"
-        FluentIcon { anchors.centerIn: parent; name: ibHover.hovered || pop.visible ? "info-16" : "info-16-regular"; size: 16; color: ibHover.hovered || pop.visible ? theme.brand : theme.textStrong }
+        FluentIcon { anchors.centerIn: parent; name: ibHover.hovered || pop.visible ? "info-16" : "info-16-regular"; size: 16; color: ibHover.hovered || pop.visible ? root.th.brand : root.th.textStrong }
         HoverHandler { id: ibHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: pop.visible ? pop.close() : pop.open() }
         Accessible.role: Accessible.Button
@@ -683,7 +687,7 @@ Rectangle {
             parent: Overlay.overlay
             width: 241.3; padding: 12
             closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-            background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+            background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
             onAboutToShow: {
                 const p = ib.mapToItem(Overlay.overlay, 0, 0)
                 const paneRight = root.mapToItem(Overlay.overlay, root.width, 0).x
@@ -694,9 +698,9 @@ Rectangle {
                 textFormat: Text.PlainText
                 text: ib.info
                 wrapMode: Text.Wrap
-                font.family: theme.font; font.pixelSize: 12
+                font.family: root.th.font; font.pixelSize: 12
                 lineHeight: 16; lineHeightMode: Text.FixedHeight
-                color: theme.text
+                color: root.th.text
             }
         }
     }

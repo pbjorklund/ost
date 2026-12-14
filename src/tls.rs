@@ -303,6 +303,7 @@ fn probe_at(host: &str, port: u16, connector: &SslConnector) -> Result<Handshake
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use openssl::ssl::SslAcceptorBuilder;

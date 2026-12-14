@@ -19,6 +19,14 @@ import QtQuick.Controls.Basic
 //   expiry ("Expires in 119 days", 10 px #616161 after a 10 px clock).
 // Each part opens what Teams opens: the chat's Recap (View recap, the
 // thumbnail, the transcript chip), Highlights the event's highlights.
+//
+// Narrow (`narrow`, set by its host; the Calls app's Details): the card as
+// Teams' Calls app History details
+// show a call's recording (testpc1 2026-12-12, control-message-renderer in
+// a 359 px pane: 306 x 320): the title and date range, View recap (108 x
+// 32) then Share; a line; the files chip (a paperclip and the count, 12 px
+// #616161); the recording across the card (147 high, radius 6) with its
+// duration pill; its expiry centred under it.
 Item {
     id: root
     property var recap: ({})
@@ -29,7 +37,12 @@ Item {
     signal openRecap(string tab)
     signal openHighlights()
     signal share(Item anchor)
-    width: 646; height: 162
+    width: 646; height: narrow ? 320 : 162
+    /// Teams' Details layout (set by the Calls app; a chat's card keeps its
+    /// own whatever its width, its row reserving 162).
+    property bool narrow: false
+    /// Whether Share is offered (not where nothing can show its menu).
+    property bool shareable: true
     readonly property var recs: (recap && recap.recordings) || []
     readonly property bool hasRec: recs.length > 0 || !!(recap && recap.saving)
     function dateRange() {
@@ -46,7 +59,7 @@ Item {
     function durationText(s) { return backend.durationText("call", s) }
     FluentSurface { anchors.fill: parent; depth: 4; radius: 8; color: theme.surface }
     Text {
-        x: 20.7; y: 14.7; width: shareBtn.x - x - 8
+        x: 20.7; y: 14.7; width: root.narrow ? root.width - 41.4 : shareBtn.x - x - 8
         elide: Text.ElideRight
         textFormat: Text.PlainText
         text: (root.recap && root.recap.subject) || root.fallbackTitle
@@ -54,7 +67,8 @@ Item {
         font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.textStrong
     }
     Text {
-        x: 20.7; y: 34.7; width: shareBtn.x - x - 8
+        id: dateLine
+        x: 20.7; y: 34.7; width: root.narrow ? root.width - 41.4 : shareBtn.x - x - 8
         elide: Text.ElideRight
         textFormat: Text.PlainText
         text: root.dateRange()
@@ -63,7 +77,9 @@ Item {
     }
     Rectangle {
         id: shareBtn
-        x: recapBtn.x - 4 - width; y: 20.7; width: 32; height: 32; radius: 4
+        visible: root.shareable
+        x: root.narrow ? recapBtn.x + recapBtn.width + 4 : recapBtn.x - 4 - width
+        y: recapBtn.y; width: 32; height: 32; radius: 4
         color: shareHover.hovered ? theme.menuHover : "transparent"
         FluentIcon { anchors.centerIn: parent; name: "share-20"; size: 20; color: theme.onFill(shareBtn, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
         HoverHandler { id: shareHover; cursorShape: Qt.PointingHandCursor }
@@ -75,10 +91,10 @@ Item {
     // The recap button (brand): "View recap", or Highlights with its chevron.
     Row {
         id: recapBtn
-        x: root.width - 20.7 - width; y: 20.7
+        x: root.narrow ? 20.7 : root.width - 20.7 - width; y: root.narrow ? 58.7 : 20.7
         Rectangle {
             id: primary
-            width: primaryRow.implicitWidth + 24; height: 32
+            width: root.narrow && !root.highlights ? 108 : primaryRow.implicitWidth + 24; height: 32
             topLeftRadius: 4; bottomLeftRadius: 4; topRightRadius: root.highlights ? 0 : 4; bottomRightRadius: root.highlights ? 0 : 4
             color: primaryHover.hovered ? theme.brandHover : theme.brandFill
             Row {
@@ -115,15 +131,33 @@ Item {
         MenuItem { text: qsTr("Highlights", "meetingRecap:kc40v5p0g"); onTriggered: root.openHighlights() }
         MenuItem { text: qsTr("Recap", "extensibility:k5hpfls5x"); onTriggered: root.openRecap("") }
     }
-    Rectangle { x: 20.7; y: 66.7; width: root.width - 41.4; height: 0.67; color: theme.divider }
+    // The line under the buttons (narrow: Teams' 1 px #E0E0E0, 12 under
+    // them, on testpc1 at 100%; a 0.67 line doesn't show there).
+    Rectangle { x: 20.7; y: root.narrow ? 102.7 : 66.7; width: root.width - 41.4; height: root.narrow ? 1 : 0.67; color: theme.divider }
+    // Narrow: the files chip (Teams' "1 file").
+    Row {
+        visible: root.narrow
+        x: 20.7; y: 113.3; height: 20; spacing: 2
+        // (the date line's font and color: 12 px #616161)
+        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "attach-20"; size: 16; color: dateLine.color }
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
+            text: root.recs.length
+            font: dateLine.font; color: dateLine.color
+        }
+        Accessible.role: Accessible.StaticText
+        Accessible.name: qsTr("%n file(s)", "", root.recs.length)
+    }
     Text {
+        visible: !root.narrow
         x: 20.7; y: 77.3
         text: qsTr("Content", "meetingRecap:kaeryhl69")
         lineHeight: 20; lineHeightMode: Text.FixedHeight
         font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.textSecondary
     }
     Text {
-        visible: !(root.recap && root.recap.transcript)
+        visible: !root.narrow && !(root.recap && root.recap.transcript)
         x: 20.7; y: 107.3; height: 32
         verticalAlignment: Text.AlignVCenter
         text: qsTr("No content was shared", "meetingRecap:kcorsfr1k")
@@ -131,7 +165,7 @@ Item {
     }
     Rectangle {
         id: chip
-        visible: !!(root.recap && root.recap.transcript)
+        visible: !root.narrow && !!(root.recap && root.recap.transcript)
         x: 20.7; y: 107.3; width: chipRow.implicitWidth + 17.2; height: 32; radius: 4
         color: chipHover.hovered ? theme.menuHover : theme.surface
         border.color: theme.pick("#F0F0F0", "#3D3D3D", "#FFFFFF"); border.width: 0.67
@@ -150,7 +184,8 @@ Item {
     Rectangle {
         id: thumb
         visible: root.hasRec
-        x: root.width - 20.7 - width; y: 79.3; width: 108; height: 60; radius: 6
+        x: root.narrow ? 20.7 : root.width - 20.7 - width; y: root.narrow ? 143.3 : 79.3
+        width: root.narrow ? root.width - 41.4 : 108; height: root.narrow ? 147 : 60; radius: 6
         color: theme.pick("#E0E0E0", "#3D3D3D", "#000000")
         clip: true
         Image {
@@ -181,8 +216,8 @@ Item {
     }
     Row {
         visible: root.recs.length > 0
-        anchors { right: thumb.right; rightMargin: 5.3 }
-        y: 137.3; height: 24; spacing: 4
+        x: root.narrow ? thumb.x + (thumb.width - width) / 2 : thumb.x + thumb.width - 5.3 - width
+        y: root.narrow ? thumb.y + thumb.height - 1.3 : 137.3; height: 24; spacing: 4
         FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "clock-12"; size: 10; color: theme.textSecondary }
         Text {
             anchors.verticalCenter: parent.verticalCenter

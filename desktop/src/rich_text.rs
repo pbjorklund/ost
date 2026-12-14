@@ -384,6 +384,7 @@ fn spelling_mark_centre(base: f64, dpr: f64) -> f64 {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

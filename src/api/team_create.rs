@@ -598,23 +598,36 @@ pub async fn join(client: &TeamsClient, group_id: &str) -> Result<serde_json::Va
 }
 
 /// Join with a team code: Teams posts the code as a JSON string and gets
-/// {skypeThreadId, siteInfo: {groupId}, isTeamOwnerApprovalRequired}.
+/// the team's JoinTeamInfo, `{value: {isTeamOwnerApprovalRequired,
+/// objectId, displayName, accessType, skypeThreadId, description,
+/// siteInfo: {groupId}}, type}` (Teams web, 2026-12-13); this returns the
+/// `value` (an older reply came without it). A public team's code joins it;
+/// a private team's only describes it (isTeamOwnerApprovalRequired), and
+/// Teams' Join then asks with joinRequest. The service now refuses
+/// restrictJoinToPublicTeam=false (400 InvalidArgument,
+/// "restrictJoinToPublicTeam query parameter must be set to true"); Teams
+/// web sends true (2026-12-13).
 pub async fn join_by_code(client: &TeamsClient, code: &str) -> Result<serde_json::Value> {
     let (base, token) = middle_tier(client).await?;
-    send(
+    let v = send(
         client
             .http()
             .post(format!(
-                "{base}/beta/teams/joinByCode?restrictJoinToPublicTeam=false"
+                "{base}/beta/teams/joinByCode?restrictJoinToPublicTeam=true"
             ))
             .bearer_auth(&token)
             .json(&serde_json::Value::String(code.trim().to_string())),
         "Join team",
     )
-    .await
+    .await?;
+    Ok(match v.get("value") {
+        Some(info) if info.is_object() => info.clone(),
+        _ => v,
+    })
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

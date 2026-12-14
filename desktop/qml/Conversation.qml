@@ -9,6 +9,7 @@ import "bot_menu.mjs" as BotMenu
 import "timeline_nav.mjs" as TimelineNav
 import "message_group.mjs" as MessageGroup
 import "audio_dropin.mjs" as AudioDropIn
+import "chat_session.mjs" as ChatSession
 
 // The open chat: header with tabs and actions, message list, compose box.
 Rectangle {
@@ -46,6 +47,10 @@ Rectangle {
     property string myName: ""
     /// The open chat's id; unsent text is kept per chat as a draft.
     property string chatId: ""
+    /// A chat (or a new chat's form) is open: its messages show, never the
+    /// empty view's "Select a chat to start messaging" over them. A chat
+    /// can open before its name is known (TASK-0785).
+    readonly property bool chatOpen: chatId.length > 0 || chatName.length > 0
     property string draftChat: ""
     /// Shown as a side pane (in the call window): a plain "Chat" header
     /// with a close button instead of the title, tabs and actions.
@@ -253,8 +258,11 @@ Rectangle {
     property bool noAvatars: false
     /// No header (the host draws its own).
     property bool hideHeader: false
-    /// The compose's gutter in a pane (Followed threads' thread: 32).
-    property real paneComposeGut: 12
+    /// The compose's gutter in a pane (Followed threads' thread: 32). Teams
+    /// 26334's meeting chat pane: its compose box 14 in from each side of
+    /// the pane's 359 px footer (x 663..994 at 1008 x 712, testpc2,
+    /// 2026-12-13).
+    property real paneComposeGut: 14
     /// A thread pane's "{N} replies" divider under the first message
     /// (Followed threads' thread has none).
     property bool threadRepliesDivider: true
@@ -568,6 +576,12 @@ Rectangle {
         : (isSelf ? ["Chat", "Shared", "Notes", "Storyline"] : isMeetingChat ? meetingTabNames : isGroup ? ["Chat", "Shared", "Notes", "Recap"] : ["Chat", "Shared", "Notes", "Recap", "Storyline"])
             .concat(channelTabs.map(t => t.name))
     readonly property bool isMeetingChat: chatId.indexOf("19:meeting_") === 0
+    /// The meeting chat pane's event and call rows (Teams 26334's
+    /// chat-pane-item, testpc2 2026-12-12, 1008 x 712): 12 px text on a
+    /// 20 px line, its line box 8 below the row's top, the row 8 + 20 per
+    /// line (28, 48 for two), and the last row ends 15 higher over the
+    /// compose box than in a chat (Teams 35 there, 20 in OST before).
+    readonly property bool paneRows: pane && isMeetingChat
     // A meeting chat's tabs (chat-app `Zv`, measured on winpc 2026-11-16):
     // Chat, Shared, Recap, then Attendance (organizers, once the meeting
     // has a report), Breakout Rooms (the organizer, chattabs.breakoutrooms:
@@ -1185,6 +1199,20 @@ Rectangle {
     // history again; agy on #359.)
     readonly property bool historyCut: chatHistoryHidden > 0 && historyRevealed[chatId] !== chatHistoryHidden && !isChannel && !threadPane
         && (messages || []).some(m => Date.parse(m.time) <= chatHistoryHidden)
+    // Teams' rule for the row (26334's shared worker, eQ4; TASK-0706): the
+    // synthetic ThreadActivity/ShowChatHistory goes in only when the reply
+    // chains Teams just loaded and filtered out include one from before the
+    // hiding time, and Teams never pages back past that time (the sync's
+    // messageVisibilityStartTime). So it shows only when the client had the
+    // chat's earlier messages before it was hidden (its cache); on a client
+    // that meets the chat after the hiding there is no row and no hidden
+    // history ("OST group test" on testpc2, 2026-12-11). OST's cache is this
+    // session's: when any view first loaded each chat's messages
+    // (chat_session.mjs, shared with pop-outs). The load time isn't a
+    // property the binding hears of: a first load can only bring the row
+    // when the chat is hidden after it, and the hiding changes
+    // chatHistoryHidden, which evaluates this again.
+    readonly property bool historyRow: historyCut && ChatSession.loadedAtOf(chatId) < chatHistoryHidden
     function showHiddenHistory() {
         const r = Object.assign({}, historyRevealed); r[chatId] = chatHistoryHidden; historyRevealed = r
         chatBackend.setChatHidden(chatId, false)
@@ -1302,6 +1330,12 @@ Rectangle {
     // Share on the card: Teams' menu (Share recap access, Copy link).
     function openRecapShare(m, recap, anchor) {
         recapShareMenu.ref = root.recapRef(m, recap)
+        recapShareMenu.popup(anchor, 0, anchor.height + 4)
+    }
+    // A recap's Share menu for an address made elsewhere (a call's
+    // recording card in the Calls app's Details).
+    function openRecapShareRef(ref, anchor) {
+        recapShareMenu.ref = ref
         recapShareMenu.popup(anchor, 0, anchor.height + 4)
     }
     Menu {
@@ -1686,7 +1720,7 @@ Rectangle {
             .filter(m => !(cut > 0 && Date.parse(m.time) <= cut)).map(m => Object.assign({}, m))
         // What you hid stays under Teams' "Show hidden chat history" (its
         // row at the hiding time, over everything after it).
-        if (cut > 0)
+        if (cut > 0 && root.historyRow)
             out.unshift({ id: "show_chat_history", kind: "event", event: { kind: "ShowChatHistory" }, text: "", sender: "", mine: false,
                           time: new Date(cut).toISOString() })
         // Teams' retention notice (212529 `an`, TASK-0614): over the whole
@@ -2970,7 +3004,7 @@ Rectangle {
 
     Text {
         anchors.centerIn: parent
-        visible: root.chatName.length === 0
+        visible: !root.chatOpen
         text: qsTr("Select a chat to start messaging")
         font.family: theme.font; font.pixelSize: theme.base
         color: theme.textSecondary
@@ -2978,7 +3012,7 @@ Rectangle {
 
     ChannelPosts {
         id: channelPosts
-        visible: root.postsLayout && root.tab === ""
+        visible: root.chatOpen && root.postsLayout && root.tab === ""
         findMark: root.findMark
         anchors { top: header.bottom; bottom: root.selecting ? selectBar.top : root.posting && !newestAtTop ? compose.top : parent.bottom; left: parent.left; right: parent.right }
         anchors.bottomMargin: root.posting && !newestAtTop && !root.selecting ? 12 : 0
@@ -3281,7 +3315,7 @@ Rectangle {
     }
     ListView {
         id: list
-        visible: root.tab === "" && (!root.isChannel || root.threadsLayout) && (!root.chatRequest || root.requestPreview)
+        visible: root.chatOpen && root.tab === "" && (!root.isChannel || root.threadsLayout) && (!root.chatRequest || root.requestPreview)
         onCountChanged: root.land()
         // Read-only (a lobby's view): the messages start at the top, as
         // Teams' waiting-side Lobby pane lists them. A chat request's
@@ -3290,7 +3324,8 @@ Rectangle {
         height: Math.min(contentHeight + 12, root.height - header.height - 12)
         // Over the compose box, Teams 26334 keeps its 25.8 px gutter (where
         // "… is typing" shows) and 6 more, its newest message's bottom 34
-        // over the box (TASK-0701).
+        // over the box (TASK-0701); the meeting chat pane's last row or
+        // message too (TASK-0717, read 2026-12-13).
         anchors.bottomMargin: root.chatRequest || root.selecting || root.peerNoteShown ? 12 : 34
         clip: true
         spacing: 0
@@ -3442,9 +3477,15 @@ Rectangle {
             // reminder icons (16 px) on a line of their own, 2 under the
             // message before and 2 above the bubble (Teams on the web,
             // 2026-11-27).
+            // A grouped important or urgent message: Teams desktop 26334 puts
+            // its IMPORTANT / URGENT label (12 px semibold #D13438) on that
+            // line, end-aligned with your bubble, 2 under the message before
+            // and 2 above its own (TASK-0709).
+            readonly property bool groupedImportant: !root.compact && !isRow && !showMeta && grouped && !modelData.deleted
+                && (modelData.importance === "high" || modelData.importance === "urgent")
             readonly property bool groupedIcons: !root.compact && !isRow && !showMeta && grouped && !modelData.deleted && !groupedEdited
                 && (modelData.saved === true || (modelData.reminder_due || 0) > 0)
-            readonly property int bubbleY: root.compact && !isRow ? topPad + (showMeta ? 26 : 2) : topPad + (groupedEdited ? 18 : groupedIcons ? 18 : !showMeta || isCall ? 0 : meta.height + 2)
+            readonly property int bubbleY: root.compact && !isRow ? topPad + (showMeta ? 26 : 2) : topPad + (groupedEdited ? 18 : groupedIcons || groupedImportant ? 18 : !showMeta || isCall ? 0 : meta.height + 2)
             // A thread starter's replies line (Threads layout), 28 tall.
             readonly property real threadLineH: root.threadsLayout && (modelData.thread_replies || 0) > 0 ? 30 : 0
             // A thread pane's "{N} replies" divider under its first message
@@ -3462,8 +3503,12 @@ Rectangle {
             // under it, 162 tall.
             readonly property bool recapCard: isCall && modelData.call_state === "ended" && !!modelData.recap
             readonly property bool attendanceCard: isCall && !recapCard && root.showsAttendanceCard(modelData)
-            // (A control row whose text wraps, in a narrow pane, grows.)
-            height: isRow ? topPad + (isCall ? (recapCard ? 28 + 14 + 162 : attendanceCard ? 28 + 49.3 : 36) : Math.max(28, (rowLoader.item ? rowLoader.item.rowHeight : 0) + 12))
+            // (A control row whose text wraps, in a narrow pane, grows; a
+            // call row by what its text takes over one 16 px line, its
+            // cards moving down with it, TASK-0785.)
+            readonly property real rowTextH: rowLoader.item ? rowLoader.item.rowHeight : 0
+            readonly property real callExtra: isCall ? Math.max(0, rowTextH - 16) : 0
+            height: isRow ? topPad + (isCall ? (recapCard ? 28 + 14 + 162 : attendanceCard ? 28 + 49.3 : 36) + callExtra : Math.max(28, rowTextH + (root.paneRows ? 8 : 12)))
                 : editingThis ? topPad + (editLoader.item ? editLoader.item.height : 0)
                 : bubbleY + bubble.height + (reactions.length > 0 ? reactionRow.height - 4.3 + 4 : 0) + threadLineH + repliesDivH
             readonly property real bubbleHeight: bubble.height
@@ -3539,8 +3584,11 @@ Rectangle {
                 id: rowLoader
                 active: msg.isRow
                 sourceComponent: Item {
-                readonly property string label: rowLabel.text
-                readonly property real rowHeight: callRow.height
+                readonly property string label: rowLabel.rowText
+                // (Pane rows: 20 a line, whatever the text's format; rich
+                // text's first line is 16, the others 20, and its lineCount
+                // reads 1.)
+                readonly property real rowHeight: root.paneRows && rowLabel.textFormat === Text.RichText ? rowLabel.height + 4 : callRow.height
             FluentIcon {
                 x: root.rowIconX; y: msg.topPad + 8
                 size: 20
@@ -3552,14 +3600,18 @@ Rectangle {
                          MemberRenamed: "person-edit-20", AddCustomApp: "apps-20", AgentAdded: "apps-20", DeleteCustomApp: "apps-20",
                          RecordingStarted: "record-20", RecordingStopped: "record-stop-20", RecordingSaved: "cloud-arrow-up-20",
                          Transcript: "slide-text-20", NotesCreated: "document-edit-20", RetentionDeleted: "chat-20",
-                         ShowChatHistory: "history-20" })[msg.modelData.event ? msg.modelData.event.kind : ""] || "person-add-20"
+                         ShowChatHistory: "eye-20" })[msg.modelData.event ? msg.modelData.event.kind : ""] || "person-add-20"
                 // Recording started is brand (Teams).
                 color: msg.recordingRow && msg.modelData.event.kind === "RecordingStarted" ? theme.brand : theme.textSecondary
             }
             Row {
                 id: callRow
                 objectName: "callRow"
-                x: root.gutContent; y: msg.topPad + 10
+                // (Pane rows: Teams' 20 px line box starts 8 down with the
+                // text centred in it; Qt draws a fixed line's text at its
+                // top, and rich text's first line at its own height, so the
+                // text goes 10 down, rich text 7, to land on Teams' glyphs.)
+                x: root.gutContent; y: msg.topPad + (root.paneRows && rowLabel.textFormat === Text.RichText ? 7 : 10)
                 spacing: 12
                 // A call row's screen reader text (Teams 121919 `$a`):
                 // "Call ended at 3:04 PM after 2 minutes 6 seconds"; a
@@ -3567,15 +3619,19 @@ Rectangle {
                 Accessible.role: Accessible.StaticText
                 Accessible.name: msg.isCall ? root.callRowAria(msg.modelData, rowLabel.text) : rowLabel.text.replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ")
                 Text {
+                    id: rowStamp
                     visible: msg.isCall || msg.recordingRow
                     textFormat: Text.PlainText
                     text: root.stamp(msg.modelData.time)
                     font.family: theme.font; font.pixelSize: theme.small
+                    lineHeight: root.paneRows ? 20 : 1; lineHeightMode: root.paneRows ? Text.FixedHeight : Text.ProportionalHeight
                     color: theme.textSecondary
                 }
                 Text {
                     id: rowLabel
-                    width: Math.min(implicitWidth, msg.width - root.gutContent - root.gutR)
+                    // (Beside the time when the row shows one: the text
+                    // wraps in what's left of the row, TASK-0785.)
+                    width: Math.min(implicitWidth, msg.width - root.gutContent - root.gutR - (rowStamp.visible ? rowStamp.implicitWidth + callRow.spacing : 0))
                     wrapMode: Text.Wrap
                     // Unverified visitors' names carry Teams' 16 px badge.
                     readonly property var unverified: msg.isEvent && msg.modelData.event ? (msg.modelData.event.unverified || []) : []
@@ -3608,7 +3664,7 @@ Rectangle {
                         if (who) theme.hoverCard.hoverEnter(who.mri, rowLabel, who.name); else theme.hoverCard.hoverLeave()
                     }
                     HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                    text: {
+                    readonly property string rowText: {
                         if (msg.recordingRow) {
                             const e = msg.modelData.event
                             const t = root.escapeHtml(msg.modelData.text)
@@ -3631,7 +3687,7 @@ Rectangle {
                             const learn = "<a href=\"https://go.microsoft.com/fwlink/?linkid=2099839\" style=\"text-decoration: none; color: " + theme.brandForeground1 + "\">" + qsTr("Learn more") + "</a>"
                             return (root.externalChat ? qsTr("Older messages were deleted due to an org's retention policy. %1") : qsTr("We've deleted older messages due to your org's retention policy. %1")).arg(learn)
                         }
-                        if (hiddenHistoryRow) return "<a href=\"ost:show-history\" style=\"text-decoration: none; color: " + theme.brandForeground1 + "\">" + qsTr("Show hidden chat history", "messaging:k8496m4tq") + "</a>"
+                        if (hiddenHistoryRow) return "<a href=\"ost:show-history\" style=\"text-decoration: none; font-size: 14px; font-weight: 600; color: " + theme.textStrong + "\">" + qsTr("Show hidden chat history", "messaging:k8496m4tq") + "</a>"
                         if (notesRow) return qsTr("%1 have been created in this chat.", "messaging:kctkghgyc").arg("<a href=\"ost:notes-tab\" style=\"text-decoration: none; color: " + theme.textSecondary + "\">" + qsTr("Notes", "messaging:k9lem59qr") + "</a>")
                         if (msg.isEvent) return msg.modelData.text
                         // Meet now (Teams: "You started a meeting." /
@@ -3660,6 +3716,10 @@ Rectangle {
                         if (root.isMeetingChat) return qsTr("Meeting ended:") + "&nbsp;<b>" + parts + "</b>"
                         return (msg.modelData.call_huddle ? qsTr("Meeting ended", "messaging:k1wmbpk3x") : qsTr("Call ended", "messaging:k4276a36f")) + "&nbsp;<b>" + parts + "</b>"
                     }
+                    // In the meeting chat pane the text sits on a 20 px line (rich text
+                    // takes it as a block's CSS line-height).
+                    text: root.paneRows && textFormat === Text.RichText ? "<div style=\"line-height: 20px\">" + rowText + "</div>" : rowText
+                    lineHeight: root.paneRows ? 20 : 1; lineHeightMode: root.paneRows ? Text.FixedHeight : Text.ProportionalHeight
                     font.family: theme.font; font.pixelSize: theme.small
                     color: theme.textSecondary
                 }
@@ -3669,12 +3729,12 @@ Rectangle {
 
             Loader {
                 active: msg.attendanceCard
-                x: root.gutContent; y: msg.topPad + 28
+                x: root.gutContent; y: msg.topPad + 28 + msg.callExtra
                 sourceComponent: AttendanceCard { onClicked: root.openAttendance(msg.modelData.call_id) }
             }
             Loader {
                 active: msg.recapCard
-                x: root.gutContent; y: msg.topPad + 28 + 14
+                x: root.gutContent; y: msg.topPad + 28 + 14 + msg.callExtra
                 sourceComponent: RecapCard {
                     width: Math.min(646, list.width - root.gutContent - 32)
                     // Teams: a group chat with a topic (an event group) is titled by its
@@ -3718,7 +3778,7 @@ Rectangle {
                 }
             }
             Loader {
-                active: (msg.groupedEdited || msg.groupedIcons) && !msg.editingThis
+                active: (msg.groupedEdited || msg.groupedIcons || msg.groupedImportant) && !msg.editingThis
                 x: msg.mine ? bubble.x + bubble.width - width : bubble.x
                 y: msg.topPad
                 sourceComponent: Row {
@@ -3733,6 +3793,16 @@ Rectangle {
                     ToolTip.visible: groupedEditedHover.hovered
                     ToolTip.delay: 500
                     ToolTip.text: root.editedTip(msg.modelData)
+                }
+                Text {
+                    visible: msg.groupedImportant
+                    height: 16; verticalAlignment: Text.AlignVCenter
+                    textFormat: Text.PlainText
+                    text: msg.modelData.importance === "urgent" ? qsTr("Urgent").toUpperCase() : qsTr("IMPORTANT")
+                    font.family: root.th.font; font.pixelSize: root.th.small; font.weight: Font.DemiBold
+                    color: root.th.redForeground3
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: msg.modelData.importance === "urgent" ? qsTr("Urgent message.") : qsTr("Important message.")
                 }
                 MessageStatusIcons { message: msg.modelData }
                 }
@@ -4089,7 +4159,15 @@ Rectangle {
                 // Teams 26334 (TASK-0701): the text 16 in from each side, 7
                 // under the top and 9 over the bottom (a one-line bubble is
                 // 36 tall, 38 apart in a run).
-                readonly property real pad: bare || root.compact ? 0 : 16
+                // pad is the text's inset on the left, padR on the right.
+                // (A meeting chat pane's bubbles, Teams 26334's
+                // chat-pane-message inside a 1 px edge, 1008 x 712 on testpc2,
+                // 2026-12-12: yours padding 6 11 8, so 12 each side; others'
+                // 6 11 8 15, so 16 on the left and 12 on the right.)
+                readonly property bool paneBubble: root.pane && root.isMeetingChat
+                readonly property real pad: bare || root.compact ? 0 : paneBubble ? (msg.mine ? 12 : 16) : 16
+                readonly property real padR: bare || root.compact ? 0 : paneBubble ? 12 : pad
+                readonly property real padH: pad + padR
                 readonly property var files: msg.modelData.files || []
                 // The sender's link preview (Teams' url-preview, measured on
                 // winpc 2026-11-15): 6 under the text, the bubble ending
@@ -4153,7 +4231,9 @@ Rectangle {
                 readonly property real picsTop: showBody ? body.y + bodyH + (inFlow ? 0 : 8) : (bare ? 0 : 8)
                 readonly property bool hasPics: imgs.length > 0 || inFlow
                 // A code card spans the bubble (Teams).
-                readonly property bool hasCode: flow.some(p => !!p.code)
+                // (A plain <pre> box keeps the bubble's own width; only Teams'
+                // code block card spans it, TASK-0711.)
+                readonly property bool hasCode: flow.some(p => !!p.code && p.code.header !== false)
                 readonly property real picsH: hasPics && pics.item ? pics.item.implicitHeight : 0
                 // The text, pictures and an agent's command cards end here,
                 // before and after the see-more cut.
@@ -4198,9 +4278,9 @@ Rectangle {
                 readonly property real seeExtra: !seeCut ? 0 : seeOpen ? 8 + seeButtonH : seeLimit - fullText
                 width: root.postsLayout ? msg.maxBubble
                     : botCard ? cardCol.width
-                    : cards.length > 0 ? Math.max(cardCol.width + 2 * (linkCardFirst ? 15.67 : 17.3), showBody ? Math.min(msg.maxBubble, body.implicitWidth + 2 * pad) : 0)
+                    : cards.length > 0 ? Math.max(cardCol.width + 2 * (linkCardFirst ? 15.67 : 17.3), showBody ? Math.min(msg.maxBubble, body.implicitWidth + padH) : 0)
                     : hasCode || (!!odslCards.item && odslCards.item.shown) ? msg.maxBubble
-                    : Math.min(msg.maxBubble, Math.max(urlPreview ? 460 + 2 * pad : 0, hasActions && actionsRow.item ? actionsRow.item.implicitWidth : 0, hasOdsl ? odslBlock.item.wanted : 0, msg.sharedHead && sharedRow.item ? sharedRow.item.implicitWidth : 0, msg.scheduledMsg && scheduleLine.item ? scheduleLine.item.implicitWidth : 0, subjectLine.item ? subjectLine.item.implicitWidth : 0, showBody ? body.implicitWidth + (msg.modelData.deleted && msg.mine ? 12 + undoMetrics.advanceWidth : 0) : 0, pics.item ? pics.item.implicitWidth : 0, files.length > 0 && fileCol.item ? fileCol.item.implicitWidth : 0, msg.modelData.quote && quoteCard.item ? quoteCard.item.width : 0, msg.modelData.forward ? fwdCard.width : 0) + 2 * pad)
+                    : Math.min(msg.maxBubble, Math.max(urlPreview ? 460 + padH : 0, hasActions && actionsRow.item ? actionsRow.item.implicitWidth : 0, hasOdsl ? odslBlock.item.wanted : 0, msg.sharedHead && sharedRow.item ? sharedRow.item.implicitWidth : 0, msg.scheduledMsg && scheduleLine.item ? scheduleLine.item.implicitWidth : 0, subjectLine.item ? subjectLine.item.implicitWidth : 0, showBody ? body.implicitWidth + (msg.modelData.deleted && msg.mine ? 12 + undoMetrics.advanceWidth : 0) : 0, pics.item ? pics.item.implicitWidth : 0, files.length > 0 && fileCol.item ? fileCol.item.implicitWidth : 0, msg.modelData.quote && quoteCard.item ? quoteCard.item.width : 0, msg.modelData.forward ? fwdCard.width : 0) + padH)
                 height: botCard ? cardCol.height
                     : cards.length > 0 ? cardsTop + cardCol.height + (linkCardFirst ? 8.67 : 10.7) + actionsH + odslH
                     : bare && files.length === 0 ? (bigEmoticons ? bodyH : picsH)
@@ -4261,7 +4341,7 @@ Rectangle {
                     active: bubble.subjectH > 0
                     x: bubble.pad; y: root.compact ? 0 : 6.7
                     sourceComponent: Text {
-                    width: Math.min(implicitWidth, msg.maxBubble - 2 * bubble.pad)
+                    width: Math.min(implicitWidth, msg.maxBubble - bubble.padH)
                     height: 25.7; verticalAlignment: Text.AlignVCenter
                     text: msg.modelData.subject || ""
                     textFormat: Text.PlainText
@@ -4461,18 +4541,18 @@ Rectangle {
                             // Teams: a picture after text or another picture
                             // sits 4 below it (the GIF's margin); text follows
                             // a picture directly; a code card 6 under text.
-                            readonly property real gap: !bubble.inFlow ? 0 : isVideo ? 2 : isPic && (index > 0 || bubble.showBody) ? 4 : isCode && (index > 0 || bubble.showBody) ? 6 : 0
-                            width: isText ? flowText.width : isQuote ? quoteBox.width : isCode ? codeCard.width : isVideo ? (clipCard.item ? 2 + clipCard.item.width : 0) : isLoop ? msg.maxBubble - 2 * bubble.pad : pic.width
+                            readonly property real gap: !bubble.inFlow ? 0 : isVideo ? 2 : isPic && (index > 0 || bubble.showBody) ? 4 : isCode && (index > 0 || bubble.showBody) ? (modelData.flowCode.header === false ? 10 : 6) : 0
+                            width: isText ? flowText.width : isQuote ? quoteBox.width : isCode ? codeCard.width : isVideo ? (clipCard.item ? 2 + clipCard.item.width : 0) : isLoop ? msg.maxBubble - bubble.padH : pic.width
                             height: gap + (isText ? (richText ? flowText.contentHeight : Math.max(1, flowText.lineCount) * 20)
-                                : isQuote ? 7 + quoteBox.height + 7 : isCode ? codeCard.height : isVideo ? (clipCard.item ? clipCard.item.height + 2 : 0) : isLoop ? 9 + 372 + 7 : pic.height)
+                                : isQuote ? 7 + quoteBox.height + 7 : isCode ? codeCard.height + (modelData.flowCode.header === false ? 11 : 0) : isVideo ? (clipCard.item ? clipCard.item.height + 2 : 0) : isLoop ? 9 + 372 + 7 : pic.height)
                             Loader {
                                 active: part.isLoop
                                 y: 9
-                                width: msg.maxBubble - 2 * bubble.pad
+                                width: msg.maxBubble - bubble.padH
                                 sourceComponent: LoopCard {
                                     id: embedLoop
                                     mode: "embed"
-                                    width: msg.maxBubble - 2 * bubble.pad
+                                    width: msg.maxBubble - bubble.padH
                                     componentUrl: String(part.modelData.flowLoop || "")
                                     onPinRequested: chatBackend.setMessagePinned(msg.modelData.id, true)
                                     Component.onCompleted: appHostBackend.loopHostRequest("pageName", "embedloop:" + msg.modelData.id + ":" + part.index, JSON.stringify({ url: componentUrl }))
@@ -4496,7 +4576,7 @@ Rectangle {
                                 active: part.isVideo
                                 sourceComponent: VideoClipCard {
                                     videoClip: part.modelData.flowVideo
-                                    maxWidth: msg.maxBubble - 2 * bubble.pad - 2
+                                    maxWidth: msg.maxBubble - bubble.padH - 2
                                     background: bubble.bare ? root.color : bubble.color
                                     canReply: root.canRecordClips
                                     onReplyWithClip: root.replyWithVideoClip()
@@ -4508,7 +4588,7 @@ Rectangle {
                                 id: quoteBox
                                 visible: part.isQuote
                                 y: 7
-                                width: part.isQuote ? Math.min(msg.maxBubble - 2 * bubble.pad, quoteText.implicitWidth + 30 + 1.3) : 0
+                                width: part.isQuote ? Math.min(msg.maxBubble - bubble.padH, quoteText.implicitWidth + 30 + 1.3) : 0
                                 height: part.isQuote ? quoteText.contentHeight + 14 + 1.3 : 0
                                 radius: 4
                                 color: theme.surface
@@ -4517,7 +4597,7 @@ Rectangle {
                                 TextEdit {
                                     id: quoteText
                                     x: 15.7; y: 7.7
-                                    width: Math.min(msg.maxBubble - 2 * bubble.pad - 31.3, implicitWidth)
+                                    width: Math.min(msg.maxBubble - bubble.padH - 31.3, implicitWidth)
                                     readOnly: true; selectByMouse: true
                                     selectionColor: theme.selectionFill; selectedTextColor: theme.text
                                     text: part.isQuote ? bubble.textStyle + theme.messageHtml(part.modelData.flowQuote) : ""
@@ -4537,13 +4617,14 @@ Rectangle {
                                 visible: part.isCode
                                 y: part.gap
                                 code: part.isCode ? part.modelData.flowCode : ({})
-                                width: part.isCode ? msg.maxBubble - 2 * bubble.pad : 0
+                                maxWidth: msg.maxBubble - bubble.padH
+                                width: part.isCode ? implicitWidth : 0
                                 height: part.isCode ? implicitHeight : 0
                             }
                             TextEdit {
                                 id: flowText
                                 visible: part.isText
-                                width: Math.min(msg.maxBubble - 2 * bubble.pad, implicitWidth)
+                                width: Math.min(msg.maxBubble - bubble.padH, implicitWidth)
                                 readOnly: true
                                 selectByMouse: true
                                 persistentSelection: false
@@ -4572,7 +4653,7 @@ Rectangle {
                             readonly property bool fun: !!modelData.kind
                             // Teams' image component scales anything wider
                             // than 404 down to 404.
-                            readonly property real maxW: fun ? Math.min(404, msg.maxBubble - 2 * bubble.pad) : msg.maxBubble - 2 * bubble.pad
+                            readonly property real maxW: fun ? Math.min(404, msg.maxBubble - bubble.padH) : msg.maxBubble - bubble.padH
                             readonly property real w0: modelData.width > 0 ? modelData.width : 240
                             readonly property real h0: modelData.height > 0 ? modelData.height : 160
                             width: Math.min(maxW, w0); height: fun ? Math.floor(width * h0 / w0) : width * h0 / w0
@@ -4673,7 +4754,7 @@ Rectangle {
                     x: bubble.pad; y: 14.7 + bubble.subjectH
                     sourceComponent: ForwardCard {
                     forward: msg.modelData.forward || null
-                    maxWidth: msg.maxBubble - 2 * bubble.pad
+                    maxWidth: msg.maxBubble - bubble.padH
                     onOpenOriginal: {
                         const f = msg.modelData.forward
                         if (f.thread_id === root.chatId) root.showMessage(f.message_id)
@@ -4688,8 +4769,9 @@ Rectangle {
                     x: bubble.pad; y: 11 + bubble.subjectH
                     sourceComponent: QuoteCard {
                     inMessage: true
+                    resolvedName: msg.modelData.quote ? root.memberName(msg.modelData.quote.sender_mri) : ""
                     quote: msg.modelData.quote || null
-                    maxWidth: msg.maxBubble - 2 * bubble.pad
+                    maxWidth: msg.maxBubble - bubble.padH
                     onActivated: root.showMessage(msg.modelData.quote.message_id)
                     }
                 }
@@ -4706,7 +4788,7 @@ Rectangle {
                     sourceComponent: SuggestedActionsRow {
                     message: msg.modelData
                     host: root
-                    maxWidth: msg.maxBubble - 2 * bubble.pad
+                    maxWidth: msg.maxBubble - bubble.padH
                     }
                 }
                 Loader {
@@ -4714,7 +4796,7 @@ Rectangle {
                     active: !msg.mine && !msg.modelData.deleted && (msg.modelData.suggested || []).length > 0
                     visible: bubble.hasOdsl
                     x: bubble.pad; y: bubble.contentEnd + bubble.actionsH + 8
-                    width: bubble.width - 2 * bubble.pad
+                    width: bubble.width - bubble.padH
                     sourceComponent: OdslBlock {
                     message: msg.modelData
                     rules: root.seeMore
@@ -4735,7 +4817,7 @@ Rectangle {
                     id: odslCards
                     active: (msg.modelData.suggested || []).length > 0
                     x: bubble.pad; y: bubble.rawEnd
-                    width: msg.maxBubble - 2 * bubble.pad
+                    width: msg.maxBubble - bubble.padH
                     sourceComponent: OdslCards {
                     visible: shown && !msg.mine && !msg.modelData.deleted && !bubble.bare
                     message: msg.modelData
@@ -4748,7 +4830,7 @@ Rectangle {
                     id: body
                     visible: bubble.showBody
                     x: bubble.pad; y: bubble.bare ? 0 : root.compact ? bubble.quoteShift : 7 + bubble.quoteShift
-                    width: Math.min(msg.maxBubble - 2 * bubble.pad, implicitWidth)
+                    width: Math.min(msg.maxBubble - bubble.padH, implicitWidth)
                     readOnly: true
                     selectByMouse: true
                     persistentSelection: false
@@ -4791,7 +4873,7 @@ Rectangle {
                 Loader {
                     active: bubble.seeCut && !bubble.seeOpen
                     x: bubble.pad; y: body.y + bubble.seeLimit - 80
-                    width: bubble.width - 2 * bubble.pad; height: 80
+                    width: bubble.width - bubble.padH; height: 80
                     sourceComponent: Rectangle {
                     gradient: Gradient {
                         GradientStop { position: 0; color: Qt.rgba(1, 1, 1, 0) }
@@ -4803,7 +4885,7 @@ Rectangle {
                     active: bubble.seeCut
                     x: bubble.pad
                     y: bubble.seeOpen ? body.y + bubble.fullText : body.y + bubble.seeLimit - height
-                    width: bubble.width - 2 * bubble.pad; height: 8 + bubble.seeButtonH
+                    width: bubble.width - bubble.padH; height: 8 + bubble.seeButtonH
                     sourceComponent: Rectangle {
                     color: bubble.color
                     Item {
@@ -4865,7 +4947,7 @@ Rectangle {
                     x: bubble.pad; y: bubble.showBody ? body.y + bubble.bodyH + 6 : 8
                     sourceComponent: UrlPreviewCard {
                     // Inside the bubble, as Teams keeps it in a narrow one.
-                    width: Math.min(460, bubble.width - 2 * bubble.pad)
+                    width: Math.min(460, bubble.width - bubble.padH)
                     preview: bubble.urlPreview
                     clickable: true
                     // (Not before it's sent: the service's copy is what
@@ -4884,7 +4966,7 @@ Rectangle {
                     sourceComponent: Grid {
                     id: fileGrid
                     spacing: 8
-                    columns: root.personal ? Math.max(1, Math.min(bubble.files.length, Math.floor((msg.maxBubble - 2 * bubble.pad + 8) / 262))) : 1
+                    columns: root.personal ? Math.max(1, Math.min(bubble.files.length, Math.floor((msg.maxBubble - bubble.padH + 8) / 262))) : 1
                     Repeater {
                         model: bubble.files
                         Item {
@@ -4911,7 +4993,7 @@ Rectangle {
                                 active: fc.video
                                 sourceComponent: Item {
                                 id: videoBox
-                                width: Math.min(364, msg.maxBubble - 2 * bubble.pad); height: videoPlayer.height + 4 + videoChip.height
+                                width: Math.min(364, msg.maxBubble - bubble.padH); height: videoPlayer.height + 4 + videoChip.height
                                 FluentSurface { anchors.fill: parent; depth: 2; radius: 6; color: "transparent" }
                                 Loader {
                                     id: videoLoader
@@ -4953,7 +5035,7 @@ Rectangle {
                                 readonly property real pw: fc.modelData.preview_width || photoPic.implicitWidth || 180
                                 readonly property real ph: fc.modelData.preview_height || photoPic.implicitHeight || 180
                                 // Its share of the bubble when the files sit side by side.
-                                readonly property real cell: (msg.maxBubble - 2 * bubble.pad - 8 * (fileGrid.columns - 1)) / Math.max(1, fileGrid.columns)
+                                readonly property real cell: (msg.maxBubble - bubble.padH - 8 * (fileGrid.columns - 1)) / Math.max(1, fileGrid.columns)
                                 readonly property real fit: Math.min(1, 180 / ph, cell / pw)
                                 width: Math.min(cell, Math.max(180, pw * fit)); height: 180
                                 radius: 4
@@ -4985,7 +5067,7 @@ Rectangle {
                                 id: fileCard
                                 visible: !fc.tabLink && !fc.photo && !fc.video
                                 compact: root.personal
-                                width: Math.min(root.personal ? 254 : 320, msg.maxBubble - 2 * bubble.pad)
+                                width: Math.min(root.personal ? 254 : 320, msg.maxBubble - bubble.padH)
                                 file: fc.modelData
                                 thumbnail: {
                                     root.thumbsRev
@@ -5008,7 +5090,7 @@ Rectangle {
                                 active: fc.tabLink
                                 sourceComponent: Rectangle {
                                 id: tabCard
-                                width: Math.min(318, msg.maxBubble - 2 * bubble.pad)
+                                width: Math.min(318, msg.maxBubble - bubble.padH)
                                 height: 52.3
                                 radius: 4
                                 color: theme.surface
@@ -5868,6 +5950,7 @@ Rectangle {
     onMessagesChanged: {
         // (A call end that just came is judged by the time now.)
         attendanceClock = Date.now()
+        if (messages.length > 0) ChatSession.noteLoaded(chatId)
         if (seekId) Qt.callLater(seek)
         Qt.callLater(root.askSenderPresences)
     }

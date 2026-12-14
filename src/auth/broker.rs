@@ -381,6 +381,7 @@ pub async fn execute(request: &str, origin: &str, trusted: bool, may_mint: bool)
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -562,3 +563,7 @@ mod tests {
 #[cfg(test)]
 #[path = "broker_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "broker_classify_tests.rs"]
+mod classify_tests;

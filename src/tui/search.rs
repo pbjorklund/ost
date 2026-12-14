@@ -508,6 +508,7 @@ fn render_result_row(area: Rect, buf: &mut Buffer, result: &SearchResult, select
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use ratatui::{Terminal, backend::TestBackend};

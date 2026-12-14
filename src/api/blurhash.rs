@@ -98,6 +98,7 @@ pub fn encode(rgba: &[u8], width: usize, height: usize, cx: usize, cy: usize) ->
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -127,3 +128,7 @@ mod tests {
         assert_eq!(&h[..1], "1");
     }
 }
+
+#[cfg(test)]
+#[path = "blurhash_shape_tests.rs"]
+mod shape_tests;

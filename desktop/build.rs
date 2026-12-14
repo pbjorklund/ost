@@ -1,5 +1,8 @@
 use cxx_qt_build::{CxxQtBuilder, QmlFile, QmlModule};
 
+#[path = "src/qml_cache_key.rs"]
+mod qml_cache_key;
+
 fn main() {
     let mut qml = vec![
         "qml/Main.qml",
@@ -21,6 +24,7 @@ fn main() {
         "qml/AvailabilityBox.qml",
         "qml/SignIn.qml",
         "qml/SignInWeb.qml",
+        "qml/WebAuthDialog.qml",
         "qml/CallWindow.qml",
         "qml/CallsView.qml",
         "qml/CallsDialPane.qml",
@@ -188,6 +192,7 @@ fn main() {
         "qml/CallAlert.qml",
         "qml/RecordingConsent.qml",
         "qml/BreakoutInviteAlert.qml",
+        "qml/NoMicAlert.qml",
         "qml/ChatBubble.qml",
         "qml/MeetingReportDialog.qml",
         "qml/CaptionsPopout.qml",
@@ -408,6 +413,7 @@ fn main() {
         "qml/DrivePerfTest.qml",
         "qml/MenuKeysTest.qml",
         "qml/ChatKeysTest.qml",
+        "qml/ChatOverlapTest.qml",
         "qml/ThreadOpenTest.qml",
         "qml/FlyoutsTest.qml",
         "qml/QuickViewsTest.qml",
@@ -452,6 +458,16 @@ fn main() {
     for file in qml.iter().chain(&singletons) {
         watch(file);
     }
+    // The QML disk cache's folder is named by the shipped QML and JS
+    // sources (src/qml_cache_key.rs, TASK-0766): Qt checks a cached unit
+    // only by its resource's time stamp, so another build's cached code
+    // must never be in reach. watch("qml") above reruns this on any edit.
+    let qml_sources =
+        qml_cache_key::sources(std::path::Path::new("qml")).expect("read qml/ for the cache key");
+    println!(
+        "cargo::rustc-env=OST_QML_SOURCES_KEY={}",
+        qml_cache_key::key(&qml_sources)
+    );
     let mut resources: Vec<String> = Vec::new();
     for dir in [
         "assets/icons",
@@ -480,15 +496,28 @@ fn main() {
     }
     resources.push("assets/logo.png".into());
     // QML's JavaScript modules (qml/*.mjs), served beside the QML files that
-    // import them (the QML module only takes .qml files); Node's tests in
-    // tests/ import the same files. watch("qml") above reruns this script
-    // when one is added or removed.
-    for entry in std::fs::read_dir("qml").expect("qml dir") {
-        let path = entry.expect("qml entry").path();
-        if path.extension().and_then(|e| e.to_str()) == Some("mjs") {
-            resources.push(path.to_string_lossy().into_owned());
-        }
-    }
+    // import them; Node's tests in tests/ import the same files. They go
+    // into the QML module with the .qml files, so qmlcachegen compiles them
+    // into the binary too (TASK-0767): as plain resources Qt compiled every
+    // one from source at each start, and a package's (rcc format 1, no time
+    // stamps) never even cached the result. Their lowercase names keep them
+    // out of qmldir's types. watch("qml") above reruns this script when one
+    // is added or removed.
+    let mut mjs: Vec<String> = std::fs::read_dir("qml")
+        .expect("qml dir")
+        .map(|entry| entry.expect("qml entry").path())
+        .filter(|path| path.extension().and_then(|e| e.to_str()) == Some("mjs"))
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect();
+    mjs.sort();
+    assert!(
+        mjs.iter().all(|m| std::path::Path::new(m)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .and_then(|n| n.chars().next())
+            .is_some_and(|c| !c.is_uppercase())),
+        "a qml/*.mjs module's name must start in lowercase (an uppercase one would become a QML type in qmldir): {mjs:?}"
+    );
     for file in &resources {
         watch(file);
     }
@@ -549,6 +578,9 @@ fn main() {
         QmlModule::new("com.ost.desktop").qml_files(qml),
         |module, file| module.qml_file(QmlFile::from(file).singleton(true)),
     );
+    let module = mjs.iter().fold(module, |module, file| {
+        module.qml_file(QmlFile::from(file.as_str()))
+    });
     // qt-build-utils runs qmlcachegen before qmltyperegistrar writes this
     // build's plugin.qmltypes, so an incremental build would compile the
     // QML against the previous build's types: after a Rust QObject gains a
@@ -771,6 +803,21 @@ fn main() {
         })
     };
     builder.build();
+    // Every .mjs module was compiled into the binary (TASK-0767): with
+    // qmlcachegen's unit missing, Qt would compile that module from source
+    // at every start again.
+    let out = std::path::PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR"));
+    for m in &mjs {
+        let name = std::path::Path::new(m).file_name().expect("mjs file name");
+        let unit = out
+            .join("qmlcachegen/com/ost/desktop")
+            .join(format!("{}.cpp", name.to_string_lossy()));
+        assert!(
+            std::fs::metadata(&unit).is_ok_and(|md| md.len() > 0),
+            "{m} wasn't compiled ahead of time (no {})",
+            unit.display()
+        );
+    }
     // Reproducible builds (docs/security/reproducible-builds.md):
     // cxx-qt-build keeps the Qt modules in a HashSet, so it names their
     // libraries to the linker in a different order on every run, and the

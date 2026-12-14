@@ -44,6 +44,7 @@ pub fn render(graph: &str, out: &str, width: u32, height: u32) -> anyhow::Result
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

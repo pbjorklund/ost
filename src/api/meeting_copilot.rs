@@ -487,9 +487,88 @@ pub fn launch_meeting_chat(
     v
 }
 
+/// Teams' default CMM id for Copilot from the Calls app (ECS Copilot.
+/// copilotEntryPointsCMMIds.meetingCallsApp; 26304's bundled default).
+pub const CALLS_APP_CMMID: &str = "cmmqwpszeqh";
+
+/// Copilot for a call from the Calls app's History details (Teams 26304
+/// 328833 `xi`: Microsoft 365 Copilot in the details' place). Teams sends:
+/// - entryPoint "CallsApp" (scope "Meeting", the call's id as its
+///   reference) with the meetingCallsApp CMM id, so the app offers the
+///   call's prompts ("Recap the call", "List action items from the
+///   meeting", "Recap the call in detail": testpc1, 2026-12-13);
+/// - the meeting context Teams' copilotDataInput gives: context "Meeting",
+///   the call, its organizer (id@tenant), its chat, its recording or
+///   transcript as vroomId, session "RecapCall", its subject, no exchange
+///   event (custom message service: scenario
+///   TeamsMeetingSidepaneWorkCopilot).
+pub fn launch_calls_app(m: &Meeting, vroom_id: &str, cmmid: &str) -> Value {
+    let caller = Caller {
+        scope: "Meeting",
+        entry_point: "CallsApp",
+        sub_entry_point: None,
+        reference: reference_id(&m.call_id),
+    };
+    let mut v = launch(m);
+    v["url"] = json!(anchored_url(m, &caller.reference));
+    v["context"]["subEntityId"] = json!(conversation_sub_entity(&caller, cmmid, &[], &json!([])));
+    v["contextualChat"] = json!({
+        "contentType": "teams",
+        "contentItems": [{
+            "contextType": "Meeting",
+            "meetingContext": {
+                "context": "Meeting",
+                "callId": m.call_id,
+                "organizerId": format!("{}@{}", m.organizer_id, m.organizer_tenant),
+                "threadId": m.thread_id,
+                "vroomId": vroom_id,
+                "sessionType": "RecapCall",
+                "subject": m.subject,
+                "exchangeEventId": "",
+            },
+            "scenarioName": "TeamsMeetingSidepaneWorkCopilot",
+        }],
+    });
+    v["capabilities"] = json!([]);
+    v
+}
+
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_calls_copilot_is_the_calls_apps() {
+        let mut m = meeting();
+        m.thread_id = "19:a_b@unq.gbl.spaces".into();
+        m.subject = "Call with OST Test 3".into();
+        let v = launch_calls_app(&m, "SPO_x_01T", CALLS_APP_CMMID);
+        let (_, payload) = decode_sub(&v);
+        assert_eq!(payload["referral"], json!({ "cmmid": "cmmqwpszeqh" }));
+        assert_eq!(
+            payload["callerInfo"],
+            json!({ "scope": "Meeting", "entryPoint": "CallsApp", "copilotReferenceId": reference_id(&m.call_id) })
+        );
+        assert_eq!(
+            v["contextualChat"]["contentItems"][0],
+            json!({
+                "contextType": "Meeting",
+                "meetingContext": {
+                    "context": "Meeting",
+                    "callId": m.call_id,
+                    "organizerId": "4287e791-1b98-4963-8b94-281c50472683@2716d134-5614-4856-a48d-2002edd9a570",
+                    "threadId": "19:a_b@unq.gbl.spaces",
+                    "vroomId": "SPO_x_01T",
+                    "sessionType": "RecapCall",
+                    "subject": "Call with OST Test 3",
+                    "exchangeEventId": "",
+                },
+                "scenarioName": "TeamsMeetingSidepaneWorkCopilot",
+            })
+        );
+        assert_eq!(v["capabilities"], json!([]));
+    }
 
     fn decode_sub(v: &Value) -> (Value, Value) {
         let sub: Value =

@@ -162,7 +162,8 @@ async fn thread_facts_are_kept_unless_the_thread_didnt_answer() {
         1
     );
 
-    // Neither answered: nothing known, and asked again next time.
+    // Neither answered: nothing known, and not asked again for a while
+    // (TASK-0728: every refresh asked again).
     let b = "19:actfactsb@thread.v2";
     let seg_b = "19%3Aactfactsb%40thread.v2";
     server.json(
@@ -178,11 +179,12 @@ async fn thread_facts_are_kept_unless_the_thread_didnt_answer() {
         server
             .requests_to(&format!("{CHAT}/v1/threads/{seg_b}"))
             .len(),
-        2
+        1
     );
 
     // The conversation answered but the thread was throttled: the facts,
-    // the topic from the conversation, and asked again next time.
+    // the topic from the conversation, kept meanwhile and not asked again
+    // for a while.
     let c = "19:actfactsc@thread.v2";
     let seg_c = "19%3Aactfactsc%40thread.v2";
     server.json(
@@ -194,12 +196,12 @@ async fn thread_facts_are_kept_unless_the_thread_didnt_answer() {
     server.json("GET", &format!("{CHAT}/v1/threads/{seg_c}"), 429, json!({}));
     let f = thread_facts(&client, c).await.unwrap();
     assert_eq!(f.topic, "Chat C");
-    thread_facts(&client, c).await.unwrap();
+    assert_eq!(thread_facts(&client, c).await.unwrap().topic, "Chat C");
     assert_eq!(
         server
             .requests_to(&format!("{CHAT}/v1/threads/{seg_c}"))
             .len(),
-        2
+        1
     );
 
     // The conversation has no topic: the thread's, and its event backroom.
@@ -454,4 +456,40 @@ async fn items_and_the_feed_are_marked_read() {
     server.on("PUT", &base, |_| Reply::status(403));
     let e = mark_item_read(&client, "1").await.unwrap_err();
     assert!(format!("{e:#}").contains("HTTP 403"), "{e:#}");
+}
+
+// TASK-0728: a conversation the teams or chat list already read is named
+// from it, with no thread read (Teams desktop 26304 makes no per-item
+// thread reads for Activity).
+#[tokio::test]
+async fn listed_conversations_are_named_without_reading_their_threads() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let chat = "19:actlistedchat@thread.v2";
+    let channel = "19:actlistedchannel@thread.tacv2";
+    super::super::chat::remember_listed_topics([(chat.to_string(), "Planning".to_string())]);
+    super::super::teams::remember_listed_channels(&[super::super::teams::ListTeam {
+        name: "OST Test Team".into(),
+        channels: vec![super::super::teams::ListChannel {
+            id: channel.into(),
+            name: "Design".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    }]);
+    let f = thread_facts(&client, chat).await.unwrap();
+    assert_eq!((f.topic.as_str(), f.backroom.as_str()), ("Planning", ""));
+    let f = thread_facts(&client, channel).await.unwrap();
+    assert_eq!(
+        (f.team.as_str(), f.channel.as_str()),
+        ("OST Test Team", "Design")
+    );
+    assert!(server.requests().is_empty(), "{:?}", server.requests());
+    // A channel only the chat list had isn't named as a chat.
+    let only_listed_as_chat = "19:actchatlistchannel@thread.tacv2";
+    super::super::chat::remember_listed_topics([(
+        only_listed_as_chat.to_string(),
+        "Design".to_string(),
+    )]);
+    assert_eq!(listed_facts(only_listed_as_chat), None);
 }

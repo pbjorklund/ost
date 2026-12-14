@@ -739,6 +739,7 @@ fn to_i420(px: &[u8], w: u32, h: u32, stride: usize, layout: Layout) -> Option<Y
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     #[test]
     fn streams_compare_by_their_place_on_the_desktop() {

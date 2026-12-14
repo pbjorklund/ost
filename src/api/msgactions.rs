@@ -993,6 +993,7 @@ pub async fn translate_with(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -1540,6 +1541,7 @@ pub async fn remove_chat_member(client: &TeamsClient, chat_id: &str, mri: &str) 
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod add_members_tests {
     use super::*;
 
@@ -1596,6 +1598,7 @@ mod add_members_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod chat_link_tests {
     #[test]
     fn chat_links_are_teams_links() {

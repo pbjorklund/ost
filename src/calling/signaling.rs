@@ -515,8 +515,40 @@ pub async fn accept_call_with(
         tracing::info!("Call accepted ({}): {}", status, body);
         Ok(())
     } else {
-        anyhow::bail!("Call acceptance failed ({}): {}", status, body);
+        Err(Refused::new(status, format!("Call acceptance failed ({status}): {body}")).into())
     }
+}
+
+/// A call-controller request the service refused: its message as before,
+/// its HTTP status kept for callers that act on it.
+#[derive(Debug)]
+pub struct Refused {
+    pub status: reqwest::StatusCode,
+    message: String,
+}
+
+impl Refused {
+    pub fn new(status: reqwest::StatusCode, message: String) -> Self {
+        Self { status, message }
+    }
+}
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for Refused {}
+
+/// Whether an answer was refused because the call was already taken (412
+/// Precondition Failed, from either acceptance: another device's accept
+/// won the race).
+pub fn answer_refused_as_taken(e: &anyhow::Error) -> bool {
+    e.chain().any(|c| {
+        c.downcast_ref::<Refused>()
+            .is_some_and(|r| r.status == reqwest::StatusCode::PRECONDITION_FAILED)
+    })
 }
 
 /// Send the SDP media answer to the mediaAnswer URL.
@@ -2273,6 +2305,7 @@ pub async fn end_call(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod hostless_tests {
     use super::became_hostless_meeting;
 
@@ -2290,6 +2323,7 @@ mod hostless_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod meeting_info_tests {
     use super::meeting_info;
 
@@ -2309,6 +2343,7 @@ mod meeting_info_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod preheat_tests {
     use super::endpoint_properties;
 
@@ -2363,6 +2398,7 @@ mod preheat_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     /// An invitation's links that aren't Teams' services get no token:
     /// each send fails before any request.

@@ -441,6 +441,7 @@ async fn my_work_location(client: &TeamsClient) -> Option<(String, String)> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

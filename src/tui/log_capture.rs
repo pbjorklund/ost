@@ -122,6 +122,7 @@ impl<'a> MakeWriter<'a> for LogBuffer {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use std::io::Write;

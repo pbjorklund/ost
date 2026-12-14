@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -31,6 +32,8 @@ import QtQuick.Controls.Basic
 // show disabled. Each change is written at once (channelSettings).
 Item {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property string teamId: ""
     property string channelId: ""
     property string channelType: "Standard"
@@ -97,9 +100,9 @@ Item {
 
     component Caption: Text {
         x: 38
-        font.family: theme.font; font.pixelSize: 12
+        font.family: root.th.font; font.pixelSize: 12
         lineHeight: 16; lineHeightMode: Text.FixedHeight
-        color: theme.text
+        color: root.th.text
     }
 
     Caption { y: 0; text: qsTr("Channel moderation") }
@@ -108,23 +111,23 @@ Item {
     Rectangle {
         id: dropdown
         x: 38; y: 26; width: 355; height: 31.3; radius: 4
-        color: !root.canChange || !root.loaded ? theme.bgDisabled : theme.inputFilled
+        color: !root.canChange || !root.loaded ? root.th.bgDisabled : root.th.inputFilled
         Text {
             x: 12; anchors.verticalCenter: parent.verticalCenter
             text: !root.loaded ? "" : root.moderated ? qsTr("On") : qsTr("Off")
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-            color: theme.onFill(dropdown, root.canChange ? theme.text : theme.disabled)
+            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+            color: root.th.onFill(dropdown, root.canChange ? root.th.text : root.th.disabled)
         }
         FluentIcon {
             x: parent.width - 30; anchors.verticalCenter: parent.verticalCenter
             name: "chevron-down-20"; size: 20
-            color: theme.onFill(dropdown, root.canChange ? theme.textSecondary : theme.disabled)
+            color: root.th.onFill(dropdown, root.canChange ? root.th.textSecondary : root.th.disabled)
         }
         // The brand line while it's open (Fluent's focus underline).
         Rectangle {
             visible: options.opened
             anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1
-            color: theme.brand
+            color: root.th.brand
         }
         HoverHandler { enabled: root.canChange && root.loaded; cursorShape: Qt.PointingHandCursor }
         TapHandler {
@@ -140,7 +143,7 @@ Item {
         parent: dropdown
         y: dropdown.height + 2; width: 355; padding: 4
         height: 74
-        background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+        background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
         Column {
             spacing: 2
             Repeater {
@@ -150,13 +153,13 @@ Item {
                     required property var modelData
                     readonly property bool chosen: root.moderated === modelData[1]
                     width: 347; height: 32; radius: 4
-                    color: optHover.hovered ? theme.menuHover : "transparent"
+                    color: optHover.hovered ? root.th.menuHover : "transparent"
                     Text {
                         x: 28; anchors.verticalCenter: parent.verticalCenter
                         textFormat: Text.PlainText
                         text: opt.modelData[0]
-                        font.family: theme.font; font.pixelSize: 14; font.weight: opt.chosen ? Font.Bold : Font.Normal
-                        color: theme.onFill(opt, theme.text)
+                        font.family: root.th.font; font.pixelSize: 14; font.weight: opt.chosen ? Font.Bold : Font.Normal
+                        color: root.th.onFill(opt, root.th.text)
                     }
                     HoverHandler { id: optHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler {
@@ -196,9 +199,9 @@ Item {
             width: Math.min(implicitWidth, 236); elide: Text.ElideRight
             textFormat: Text.PlainText
             text: root.summary
-            font.family: theme.font; font.pixelSize: 14
+            font.family: root.th.font; font.pixelSize: 14
             lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: theme.brandFill
+            color: root.th.brandFill
             HoverHandler {
                 id: whoHover
                 onHoveredChanged: hovered ? hoverTimer.restart() : closeTimer.restart()
@@ -212,8 +215,8 @@ Item {
             id: hcFill1
             visible: root.canChange
             x: 298; y: 98.4; width: 96; height: 31.3; radius: 4
-            color: manageHover.hovered ? theme.brandHover : theme.brandFill
-            Text { anchors.centerIn: parent; text: qsTr("Manage"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill1, theme.textOnBrand) }
+            color: manageHover.hovered ? root.th.brandHover : root.th.brandFill
+            Text { anchors.centerIn: parent; text: qsTr("Manage"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill1, root.th.textOnBrand) }
             HoverHandler { id: manageHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: moderatorsDialog.start() }
             Accessible.role: Accessible.Button
@@ -223,16 +226,16 @@ Item {
         Text {
             x: 38; y: 170.7
             text: qsTr("Only moderators")
-            font.family: theme.font; font.pixelSize: 14
+            font.family: root.th.font; font.pixelSize: 14
             lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: root.th.text
         }
         Text {
             x: 38; y: 205.7
             text: root.privateLike ? qsTr("Channel member permissions") : qsTr("Team member permissions")
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
             lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: root.th.text
         }
         Column {
             x: 38; y: 235.7
@@ -252,7 +255,7 @@ Item {
         width: Math.max(121.6, cardCol.implicitWidth + 12)
         height: cardCol.implicitHeight + 32
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-        background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+        background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
         HoverHandler {
             id: cardHover
             onHoveredChanged: if (!hovered) closeTimer.restart()
@@ -271,8 +274,8 @@ Item {
                         x: 12; height: 20; verticalAlignment: Text.AlignVCenter
                         textFormat: Text.PlainText
                         text: group.modelData[0]
-                        font.family: theme.font; font.pixelSize: 12
-                        color: theme.text
+                        font.family: root.th.font; font.pixelSize: 12
+                        color: root.th.text
                     }
                     Repeater {
                         model: group.modelData[1]
@@ -280,7 +283,7 @@ Item {
                             id: person
                             required property var modelData
                             width: Math.max(cardCol.width, personName.x + personName.implicitWidth + 12); height: 40; radius: 4
-                            color: personHover.hovered ? theme.menuHover : "transparent"
+                            color: personHover.hovered ? root.th.menuHover : "transparent"
                             Avatar {
                                 x: 10.7; y: 4; size: 32
                                 name: person.modelData.name || "?"
@@ -292,8 +295,8 @@ Item {
                                 x: 47.7; anchors.verticalCenter: parent.verticalCenter
                                 textFormat: Text.PlainText
                                 text: person.modelData.name
-                                font.family: theme.font; font.pixelSize: 12
-                                color: theme.onFill(person, theme.text)
+                                font.family: root.th.font; font.pixelSize: 12
+                                color: root.th.onFill(person, root.th.text)
                             }
                             HoverHandler { id: personHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler {
@@ -330,11 +333,11 @@ Item {
         Rectangle {
             x: 8; y: 8; width: 16; height: 16; radius: 8
             color: "transparent"
-            border.color: !root.canChange ? theme.disabled : rb.chosen ? theme.checkedFill : theme.textSecondary
+            border.color: !root.canChange ? root.th.disabled : rb.chosen ? root.th.checkedFill : root.th.textSecondary
             border.width: 0.67
             Rectangle {
                 visible: rb.chosen; anchors.centerIn: parent; width: 10; height: 10; radius: 5
-                color: root.canChange ? theme.brandFill : theme.disabled
+                color: root.canChange ? root.th.brandFill : root.th.disabled
             }
         }
         Text {
@@ -342,9 +345,9 @@ Item {
             x: 32; y: 6
             textFormat: Text.PlainText
             text: rb.label
-            font.family: theme.font; font.pixelSize: 14
+            font.family: root.th.font; font.pixelSize: 14
             lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: root.canChange ? theme.text : theme.disabled
+            color: root.canChange ? root.th.text : root.th.disabled
         }
         HoverHandler { enabled: root.canChange; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: root.canChange && !root.saving; onTapped: if (!rb.chosen) rb.picked() }
@@ -361,19 +364,19 @@ Item {
         Rectangle {
             id: hcFill2
             x: 8; y: 8; width: 16; height: 16; radius: 2
-            color: cb.checked ? (root.canChange ? theme.checkedFill : theme.disabled) : "transparent"
-            border.color: cb.checked ? color : root.canChange ? theme.textSecondary : theme.disabled
+            color: cb.checked ? (root.canChange ? root.th.checkedFill : root.th.disabled) : "transparent"
+            border.color: cb.checked ? color : root.canChange ? root.th.textSecondary : root.th.disabled
             border.width: 0.67
-            FluentIcon { visible: cb.checked; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: theme.onFill(hcFill2, theme.textOnBrand) }
+            FluentIcon { visible: cb.checked; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: root.th.onFill(hcFill2, root.th.textOnBrand) }
         }
         Text {
             id: cbText
             x: 32; y: 6
             textFormat: Text.PlainText
             text: cb.label
-            font.family: theme.font; font.pixelSize: 14
+            font.family: root.th.font; font.pixelSize: 14
             lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: root.canChange ? theme.text : theme.disabled
+            color: root.canChange ? root.th.text : root.th.disabled
         }
         HoverHandler { enabled: root.canChange; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: root.canChange && !root.saving; onTapped: cb.toggled(!cb.checked) }

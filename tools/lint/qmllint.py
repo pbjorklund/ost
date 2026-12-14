@@ -62,6 +62,9 @@ import threading
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import backend_qmltypes  # noqa: E402  (the com.ost.desktop types, from the Rust)
+
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 QML = os.path.join(ROOT, "desktop", "qml")
 BASELINE = os.path.join(ROOT, "tools", "lint", "qmllint-baseline.json")
@@ -140,6 +143,15 @@ def mirror_of(directory, scratch):
     return mirrors[scratch, directory]
 
 
+def types_dir(scratch):
+    """The folder holding com.ost.desktop's type description, made from the
+    Rust bridges (backend_qmltypes; TASK-0664), for qmllint's -I."""
+    folder = os.path.join(scratch, "types")
+    if not os.path.isdir(os.path.join(folder, "com")):
+        backend_qmltypes.write(folder)
+    return folder
+
+
 def lint(path, scratch):
     """(file, [(category, line, message)], error or None, cut short) for one file.
 
@@ -160,7 +172,11 @@ def lint(path, scratch):
             f.write(text)
         with tempfile.NamedTemporaryFile(suffix=".json", dir=scratch) as tmp:
             run = subprocess.run(
-                [QMLLINT, "--json", tmp.name, copy], capture_output=True, text=True, check=False, timeout=300
+                [QMLLINT, "-I", types_dir(scratch), "--json", tmp.name, copy],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=300,
             )
             if run.returncode < 0:
                 return rel, [], f"qmllint crashed (signal {-run.returncode})", False
@@ -208,6 +224,7 @@ def main():
         tempfile.TemporaryDirectory(prefix="qmllint-", dir=os.path.join(ROOT, "target")) as scratch,
         ThreadPoolExecutor(max_workers=args.jobs) as pool,
     ):
+        types_dir(scratch)  # (made once, before the threads read it)
         results = list(pool.map(lambda path: lint(path, scratch), files))
 
     try:

@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls.Basic
-import com.ost.desktop
 
 // Immersive Reader (a message's ··· ▸ More actions ▸ Immersive Reader), as
 // Teams launches it (measured on Teams on the web 2026-11-16, docs/spec/

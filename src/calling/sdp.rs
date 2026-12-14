@@ -578,6 +578,7 @@ pub fn get_local_ip() -> String {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

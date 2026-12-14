@@ -118,7 +118,7 @@ impl IncomingCall {
     /// (TASK-0661): an invitation joined instead of answered leaves it, so
     /// its late events aren't the joined call's.
     pub fn callback_tag(&self) -> Option<String> {
-        self.forked.as_ref().and_then(answered_call_tag)
+        self.call_id().as_deref().and_then(call_tag_of)
     }
 
     /// The caller's MRI (for example `8:orgid:<oid>`).
@@ -301,7 +301,7 @@ struct LocalParticipant {
     /// Our Trouter callback base, with this call's tag in it when it has
     /// one (`…/x<tag>/`): its events then carry it as `callTag`.
     trouter_surl: String,
-    /// This call's callback tag ([`answered_call_tag`]), as a placed
+    /// This call's callback tag ([`call_tag_of`]), as a placed
     /// call's ([`super::outgoing::new_call_tag`]).
     call_tag: Option<String>,
 }
@@ -1141,6 +1141,24 @@ pub async fn answer_transfer_request(
 
 /// A transfer's outcome from `call/transferCompletion`: Some(Ok) when the
 /// target took the call, Some(Err(phrase)) when it failed.
+/// Whether an event is a transfer's acceptance (`call/transferAcceptance`,
+/// `{transferAcceptance: {}}`): the one transferred has taken the call. A
+/// blind transfer is done then (Teams resolves its BlindTransfer on it);
+/// others wait for the completion ([`transfer_outcome`]).
+pub fn transfer_accepted(json: &str) -> bool {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
+        return false;
+    };
+    let path = v
+        .get("callAgentPath")
+        .and_then(|p| p.as_str())
+        .unwrap_or_default();
+    path.starts_with("call/transferAcceptance")
+        || (path.is_empty()
+            && (v.pointer("/body/transferAcceptance").is_some()
+                || v.get("transferAcceptance").is_some()))
+}
+
 pub fn transfer_outcome(json: &str) -> Option<std::result::Result<(), String>> {
     let v: serde_json::Value = serde_json::from_str(json).ok()?;
     let path = v
@@ -1199,7 +1217,8 @@ async fn cc_request(
     let status = resp.status();
     let text = resp.text().await.unwrap_or_default();
     if !status.is_success() {
-        anyhow::bail!("{what} failed: HTTP {status}");
+        let message = format!("{what} failed: HTTP {status}");
+        return Err(super::signaling::Refused::new(status, message).into());
     }
     tracing::info!("{what}: HTTP {status}");
     Ok(serde_json::from_str(&text).unwrap_or(serde_json::Value::Null))
@@ -1330,8 +1349,8 @@ fn find_key<'a>(v: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::V
 /// to also end the call for the other side.
 pub struct ActiveCall {
     notification: CallNotification,
-    forked: bool,
-    /// Forked calls: the accepted leg, for keep-alives and hang-up.
+    /// The accepted leg (the acceptance's callLeg link), for keep-alives
+    /// and hang-up.
     call_leg: Option<String>,
     keep_alive: Option<AbortOnDrop<()>>,
     audio: Option<MediaSession>,
@@ -2408,8 +2427,9 @@ impl ActiveCall {
         if let Some(k) = self.keep_alive.take() {
             k.abort();
         }
-        if self.forked {
-            let url = self.call_leg.clone().context("No call leg to hang up")?;
+        // On the leg the acceptance gave (every answer is Teams' callAcceptance
+        // now, TASK-0661), else on the invitation's end link.
+        if let Some(url) = self.call_leg.clone() {
             let body = serde_json::json!({
                 "callEnd": { "code": 0, "subCode": 0, "phrase": "CallEndReasonLocalUserInitiated" }
             });
@@ -2460,12 +2480,42 @@ pub async fn answer(
     with_video: bool,
     microphone_on: bool,
 ) -> Result<ActiveCall> {
-    let forked = call.forked.is_some();
-    let me = if forked {
-        Some(local_participant(call.forked.as_ref())?)
-    } else {
-        None
+    let never = std::future::pending::<()>();
+    answer_unless_left(http, skype_token, call, with_video, microphone_on, never).await
+}
+
+/// [`answer`], withdrawn when `left` (Leave) resolves while the answer
+/// waits for the push channel: it then fails with "Call cancelled" and
+/// nothing is sent (TASK-0803).
+pub async fn answer_unless_left(
+    http: &reqwest::Client,
+    skype_token: &str,
+    call: IncomingCall,
+    with_video: bool,
+    microphone_on: bool,
+    left: impl std::future::Future,
+) -> Result<ActiveCall> {
+    // Teams answers every call with its own callbacks (calling-pluginless
+    // `qV`: the callAcceptance's links, each `lt(session, path)` =
+    // `${baseMessagingChannelUrl}/callAgent/${sessionId}/${uuid}${path}`),
+    // a non-forked invitation too: its media answer and acceptance carry
+    // our callbacks with the call's tag (TASK-0661).
+    anyhow::ensure!(
+        call.notification.is_some() || call.attached.is_some() || call.forked.is_some(),
+        "Not a call invitation"
+    );
+    // Answered while the push channel is (re)connecting: the answer waits
+    // for it, as a placed call does (TASK-0803); Leave stops the wait.
+    let endpoint = tokio::select! {
+        // (One already there goes first.)
+        biased;
+        endpoint = crate::trouter::endpoint_for_call() => endpoint?,
+        _ = left => anyhow::bail!("Call cancelled"),
     };
+    let me = Some(match call.forked.as_ref() {
+        Some(v) => local_participant(Some(v), endpoint)?,
+        None => local_participant_for(None, call.call_id().as_deref(), endpoint)?,
+    });
     let notification = match (call.notification, call.attached, &call.forked, &me) {
         (Some(n), _, _, _) => n,
         (None, Some(n), _, _) => n,
@@ -2666,7 +2716,6 @@ pub async fn answer(
 
     let call = ActiveCall {
         notification,
-        forked,
         call_leg: leg.url,
         keep_alive,
         audio,
@@ -2773,7 +2822,6 @@ async fn answer_webrtc(
     };
     let call = ActiveCall {
         notification,
-        forked: me.is_some(),
         call_leg: leg.url,
         keep_alive,
         audio: None,
@@ -2903,7 +2951,6 @@ async fn answer_meeting_offer(
     };
     let call = ActiveCall {
         notification,
-        forked: me.is_some(),
         call_leg: leg.url,
         keep_alive,
         audio: None,
@@ -3059,17 +3106,31 @@ fn modalities(video: bool) -> serde_json::Value {
     }
 }
 
-/// Our identity for a forked call: MRI and name from the sign-in, the
-/// participant id the service assigned us, and the live Trouter endpoint.
-fn local_participant(forked: Option<&serde_json::Value>) -> Result<LocalParticipant> {
+/// Our identity for a forked call (its push): MRI and name from the
+/// sign-in, the participant id the service assigned us, and the live
+/// Trouter `endpoint` (`surl`, `epid`) under the call's tag.
+fn local_participant(
+    forked: Option<&serde_json::Value>,
+    endpoint: (String, String),
+) -> Result<LocalParticipant> {
+    let participant_id = forked.and_then(|v| str_at(v, "/callNotification/to/participantId"));
+    let call_id = forked.and_then(|v| str_at(v, "/debugContent/callId"));
+    local_participant_for(participant_id, call_id.as_deref(), endpoint)
+}
+
+/// Our identity for a call by its assigned participant id (a new one when
+/// the invitation names none), its call id (its callback tag) and our
+/// Trouter `endpoint`.
+fn local_participant_for(
+    participant_id: Option<String>,
+    call_id: Option<&str>,
+    endpoint: (String, String),
+) -> Result<LocalParticipant> {
     let config = crate::config::Config::load()?;
     let mri = config.self_mri().context("Signed-in user has no MRI")?;
-    let (trouter_surl, endpoint_id) =
-        crate::trouter::current_endpoint().context("Push channel is not connected")?;
-    let participant_id = forked
-        .and_then(|v| str_at(v, "/callNotification/to/participantId"))
-        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-    let call_tag = forked.and_then(answered_call_tag);
+    let (trouter_surl, endpoint_id) = endpoint;
+    let participant_id = participant_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+    let call_tag = call_id.and_then(call_tag_of);
     let trouter_surl = match &call_tag {
         Some(tag) => tagged_surl(&trouter_surl, tag),
         None => trouter_surl,
@@ -3089,9 +3150,10 @@ fn local_participant(forked: Option<&serde_json::Value>) -> Result<LocalParticip
 /// Teams on two devices) are never mixed up; OST's placed calls have tags
 /// for that, and so does an answered one. Made from its call id, so the
 /// callbacks given as it's attached (the video probe) and as it's
-/// answered carry the same one.
-fn answered_call_tag(forked: &serde_json::Value) -> Option<String> {
-    let id = str_at(forked, "/debugContent/callId").filter(|i| !i.is_empty())?;
+/// answered carry the same one; a forked call's and a non-forked one's
+/// alike.
+fn call_tag_of(id: &str) -> Option<String> {
+    let id = Some(id).filter(|i| !i.is_empty())?;
     // FNV-1a, 48 bits: 12 hex digits, as a placed call's tag.
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for b in id.bytes() {
@@ -3514,6 +3576,26 @@ impl CallAuth {
         .await
     }
 
+    /// [`Self::answer`], withdrawn when `left` (Leave) resolves while it
+    /// waits for the push channel ([`answer_unless_left`]).
+    pub async fn answer_unless_left(
+        &self,
+        call: IncomingCall,
+        with_video: bool,
+        microphone_on: bool,
+        left: impl std::future::Future,
+    ) -> Result<ActiveCall> {
+        answer_unless_left(
+            &self.http,
+            &self.skype_token,
+            call,
+            with_video,
+            microphone_on,
+            left,
+        )
+        .await
+    }
+
     pub async fn decline(&self, call: &IncomingCall) -> Result<()> {
         decline(&self.http, &self.skype_token, call).await
     }
@@ -3538,7 +3620,11 @@ impl CallAuth {
         let v = call.forked.clone()?;
         let (http, token) = (self.http.clone(), self.skype_token.clone());
         Some(Box::pin(async move {
-            let me = local_participant(Some(&v))?;
+            // (Not waited for: a probe is only a head start; answering
+            // attaches the call then.)
+            let endpoint =
+                crate::trouter::current_endpoint().context("Push channel is not connected")?;
+            let me = local_participant(Some(&v), endpoint)?;
             attach(&http, &token, &v, &me).await
         }))
     }
@@ -3549,26 +3635,25 @@ impl CallAuth {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     /// An answered call's tag comes from its call id: the same for its
     /// attach and its answer, another for another call, none without one
     /// (TASK-0661); its callbacks go under it, as a placed call's.
     #[test]
     fn an_answered_calls_tag_is_its_call_ids() {
-        let call = |id: &str| serde_json::json!({ "debugContent": { "callId": id } });
-        let a = super::answered_call_tag(&call("0b7c2d6e-aaaa-4bbb-8ccc-0123456789ab")).unwrap();
+        let a = super::call_tag_of("0b7c2d6e-aaaa-4bbb-8ccc-0123456789ab").unwrap();
         assert_eq!(a.len(), 12);
         assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
         assert_eq!(
             Some(a.clone()),
-            super::answered_call_tag(&call("0b7c2d6e-aaaa-4bbb-8ccc-0123456789ab"))
+            super::call_tag_of("0b7c2d6e-aaaa-4bbb-8ccc-0123456789ab")
         );
         assert_ne!(
             Some(a.clone()),
-            super::answered_call_tag(&call("0b7c2d6e-aaaa-4bbb-8ccc-0123456789ac"))
+            super::call_tag_of("0b7c2d6e-aaaa-4bbb-8ccc-0123456789ac")
         );
-        assert_eq!(super::answered_call_tag(&serde_json::json!({})), None);
-        assert_eq!(super::answered_call_tag(&call("")), None);
+        assert_eq!(super::call_tag_of(""), None);
         let surl = super::tagged_surl("https://trouter.example/v4/f/abc/", &a);
         assert_eq!(surl, format!("https://trouter.example/v4/f/abc/x{a}/"));
         assert!(
@@ -3685,6 +3770,23 @@ mod tests {
             park_pickup_code(r#"{"body":{"transferCompletion":{"code":0}}}"#),
             None
         );
+    }
+
+    /// A transfer's acceptance is told apart from its completion and
+    /// from other call events.
+    #[test]
+    fn a_transfer_acceptance_is_told_from_its_completion() {
+        let accepted = r#"{"body":{"debugContent":null,"transferAcceptance":{}},"callAgentPath":"call/transferAcceptance/","callTag":"c919a7f8169f"}"#;
+        assert!(transfer_accepted(accepted));
+        assert_eq!(transfer_outcome(accepted), None);
+        let completed = r#"{"body":{"transferCompletion":{"code":0}},"callAgentPath":"call/transferCompletion/"}"#;
+        assert!(!transfer_accepted(completed));
+        assert_eq!(transfer_outcome(completed), Some(Ok(())));
+        assert!(transfer_accepted(r#"{"transferAcceptance":{}}"#));
+        assert!(!transfer_accepted(
+            r#"{"callAgentPath":"call/end/","body":{"code":0}}"#
+        ));
+        assert!(!transfer_accepted("not json"));
     }
 
     #[test]

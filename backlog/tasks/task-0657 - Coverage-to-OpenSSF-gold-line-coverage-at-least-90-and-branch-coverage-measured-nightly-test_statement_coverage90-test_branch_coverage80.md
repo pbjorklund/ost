@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-10T02:20:00Z'
-updated_date: '2026-12-11T19:05:00Z'
+updated_date: '2026-12-14T03:00:00Z'
 labels:
   - testing
   - openssf
@@ -66,4 +66,16 @@ Built so far (#394): Better Together's decisions moved into tested better_togeth
 Built so far (#397): engine tests batch 5: a meeting's invitees from your calendar (found, not there, not an iCalUId), a new event's registration form, Share's ECS defaults, and a video packetizer made with its own SVC configuration describing it in its PACSI.
 
 Built so far (#409): batch 6: the room remote's controller side against the test server (session start, the room's acceptance, pairing with the beacon's salt, commands, the room's updates, ending), room devices' PipeWire endpoints (mapping extracted, tested), Better Together's commands from unknown phones, and edge cases in messages (names, compose media, the edit box), calendar (another calendar, team events, all-day dates), chat call logs, search queries and bodies, suggestions (files, people, channels), status notes, JS strings, OAuth renewal and small backend helpers.
+
+Built so far (#459): call-handler extraction 1, take_transfer. Its decisions are tested functions in backend_calling_logic.rs (the transfer call's chat and extras, who the window names, the completion codes) and CallSlot (the carried mute, the hand-over); the handler moves verbatim to backend_calling.rs as Qt glue. Live transfer checks with test accounts: connected with Teams desktop answering (OST on linuxlt), and the failure path.
+
+Built so far (#469): call-handler extraction 2, reoffer_reply. What a re-offer's answer does (start the share or camera, show a change, refused, spatial audio's renegotiation) is calling_logic::reoffer_step, tested arm by arm; the handler moves verbatim to backend_calling.rs as Qt glue, with the camera-start path unchanged. Live check: camera on and off in a call between test accounts.
+
+Built so far (#415): coverage measures app code only (Randy's decision, 2026-12-11): test code (every #[cfg(test)] item via #[cfg_attr(ost_coverage, coverage(off))], the *_tests.rs files, the test server and the call-slot lint) is left out of both the line and branch figures; the floor is the app-code figure, to 0.1.
+
+#562: added coverage(off) to sign_in_page_address_tests and cancelled_call_tests, which merged while #415 was queued; covoff_pr_check.sh now guards the merge loop
+
+Built so far (#563): one PR for the coverage tests of #412, #413, #414, #416 and #417 (branch tests batches 1-4 and batch 8, closed as included), plus the tests written since and the two fixes they found: GIFs and pictures without credentials go through a test's server too (api::emoticons), and a lone < no longer repeats a quote preview's or an outgoing message's text (api::messages).
+
+Built so far (#564): device fixtures, phase 1's pilot. tools/coverage/fixtures.sh starts a private D-Bus session bus, PipeWire and WirePlumber with a videotestsrc camera; camera_pw's fixture tests run against it in the Coverage jobs (cached packages, every other test run apart with --skip fixture_tests): camera_pw 42.45% to 84.39% of lines, still left out until it clears the measured bar.
 <!-- SECTION:NOTES:END -->

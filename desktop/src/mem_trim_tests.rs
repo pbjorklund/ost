@@ -30,8 +30,27 @@ fn one_trim_at_a_time() {
 
 /// Memory in use counts large blocks, which glibc maps on their own, as
 /// well as its arenas' chunks: a 16 MB buffer shows while it lives.
+/// Measured in a process of its own: mallinfo2 counts the whole process,
+/// and the binary's other tests, on other threads, allocate and free
+/// between the two readings (CI once read 14.4 MB for the 16).
 #[test]
 fn heap_in_use_counts_mapped_blocks() {
+    const ALONE: &str = "OST_HEAP_IN_USE_TEST_ALONE";
+    const NAME: &str = "mem_trim::tests::heap_in_use_counts_mapped_blocks";
+    if std::env::var_os(ALONE).is_none() {
+        let out = std::process::Command::new(std::env::current_exe().expect("the test binary"))
+            .args(["--exact", NAME, "--test-threads=1"])
+            .env(ALONE, "1")
+            .output()
+            .expect("the check's own process");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success() && stdout.contains("1 passed"),
+            "{stdout}{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        return;
+    }
     let before = heap_in_use_mb();
     let buf = std::hint::black_box(vec![1u8; 16 * 1024 * 1024]);
     let during = heap_in_use_mb();

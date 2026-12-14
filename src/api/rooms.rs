@@ -295,6 +295,7 @@ pub fn beacon_data(object_id: &str, code: u16) -> Option<Vec<u8>> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

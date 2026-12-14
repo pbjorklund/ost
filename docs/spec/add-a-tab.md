@@ -293,7 +293,19 @@ Test Team > General), with the WebView2 debugger:
   `C`): every app in the usage MRU that isn't a custom app (an
   `externalId` without a `tenantId`) or only personal, and has a bot,
   connector, tab or message extension in the scope, added as
-  RequireConsent/PreConsented. The picker keeps PreConsented and
+  RequireConsent/PreConsented. The chat, team and channel managers merge
+  them only when the conversation's apps come from their cache; a first
+  fetch from the network returns the conversation's own apps alone (Teams
+  26334's worker). A chat's apps are cached once fetched when it has app
+  entitlements of its own (`{mt}/beta/chats/{thread}/apps/chatentitlements`
+  with entitlements and definitions; a chat with none never is, though its
+  definitionsv2 lists Teams' Website, PDF…); a team's are kept cached by
+  the background sync of your favourite teams' apps. Live on testpc1's
+  Teams desktop as ost-test1 (2026-12-10): "OST group test" (cached)
+  offers Polly and Viva Learning in its grid; "OST perf chat 18" (no apps
+  of its own) offers neither, opened twice. OST: `chat_apps_cached` (chats
+  whose apps it had before with entitlements, kept across runs in
+  `chat-apps-seen.json`); a team always. The picker keeps PreConsented and
   RequireConsent apps in a team only when you may add apps there (Teams'
   useIsUserAllowedToInstall: the team's owner, or a member when
   `teamSettings.installAndUninstallApps`; a guest by

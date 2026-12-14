@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -16,6 +17,8 @@ import QtQuick.Controls.Basic
 // - Cancel and Forward (96 x 32), Forward enabled once someone is picked.
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property var message: null
     /// Forward ▸ Multiple messages: the selected messages (in order); the
     /// preview stacks their cards, 8 apart, in a 250 tall box (Teams on
@@ -29,8 +32,8 @@ Popup {
     padding: 0
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
-    Overlay.modal: Rectangle { color: theme.hc("#66000000", "#000000") }
+    background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
+    Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#000000") }
 
     property var picked: []
     readonly property bool single: picked.some(p => p.kind === "chat")
@@ -61,23 +64,23 @@ Popup {
     function bolded(name) {
         const q = root.query.trim()
         const i = name.toLowerCase().indexOf(q.toLowerCase())
-        const esc = t => theme.esc(t)
+        const esc = t => root.th.esc(t)
         return i < 0 || !q ? esc(name) : esc(name.slice(0, i)) + "<b>" + esc(name.slice(i, i + q.length)) + "</b>" + esc(name.slice(i + q.length))
     }
 
-    Text { x: 33; y: 33; height: 28; verticalAlignment: Text.AlignVCenter; text: qsTr("Forward this message"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text }
-    Text { x: 33; y: 61; height: 28; verticalAlignment: Text.AlignVCenter; text: qsTr("You can forward to any chat or channel."); font.family: theme.font; font.pixelSize: theme.base; color: theme.textSecondary }
+    Text { x: 33; y: 33; height: 28; verticalAlignment: Text.AlignVCenter; text: qsTr("Forward this message"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text }
+    Text { x: 33; y: 61; height: 28; verticalAlignment: Text.AlignVCenter; text: qsTr("You can forward to any chat or channel."); font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.textSecondary }
     Row {
         x: 33; y: 110; height: 25; spacing: 4
-        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Add recipients"); font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
-        Text { anchors.verticalCenter: parent.verticalCenter; text: "*"; font.family: theme.font; font.pixelSize: theme.small; color: theme.redForeground3 }
+        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Add recipients"); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text }
+        Text { anchors.verticalCenter: parent.verticalCenter; text: "*"; font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.redForeground3 }
     }
     // Recipient picker
     Rectangle {
         id: pickerBox
         x: 33; y: 135; width: 535; height: root.picked.length > 0 ? 39 : 33; radius: 4
-        color: theme.inputFilledDark; border.color: theme.transparentStroke
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; color: theme.brand; visible: search.activeFocus }
+        color: root.th.inputFilledDark; border.color: root.th.transparentStroke
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; color: root.th.brand; visible: search.activeFocus }
         Flow {
             x: 12; y: root.picked.length > 0 ? 6 : 0; width: parent.width - 24; spacing: 4
             Repeater {
@@ -87,11 +90,11 @@ Popup {
                     required property var modelData
                     required property int index
                     width: 2 + 24 + 8 + chipName.implicitWidth + 4 + 12 + 6; height: 25; radius: 12.5
-                    color: theme.surface
+                    color: root.th.surface
                     Avatar { x: 2; y: 0.5; size: 24; name: (chip.modelData.plain_name || chip.modelData.name); photoId: chip.modelData.kind === "person" ? Mri.work(chip.modelData.oid) : chip.modelData.group ? "team:" + chip.modelData.group : ""; meeting: chip.modelData.thread_type === "Meeting"; group: chip.modelData.kind === "chat" && !chip.modelData.group && chip.modelData.thread_type !== "Meeting"; square: !!chip.modelData.group }
-                    Text { id: chipName; x: 34; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: chip.modelData.name; font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
+                    Text { id: chipName; x: 34; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: chip.modelData.name; font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text }
                     FluentIcon {
-                        x: chipName.x + chipName.implicitWidth + 4; anchors.verticalCenter: parent.verticalCenter; name: "dismiss-12"; size: 12; color: theme.textStrong
+                        x: chipName.x + chipName.implicitWidth + 4; anchors.verticalCenter: parent.verticalCenter; name: "dismiss-12"; size: 12; color: root.th.textStrong
                         TapHandler { onTapped: { const p = root.picked.slice(); p.splice(chip.index, 1); root.picked = p; search.forceActiveFocus() } }
                     }
                     Accessible.role: Accessible.Button
@@ -104,10 +107,10 @@ Popup {
                 height: root.picked.length > 0 ? 25 : 33
                 verticalAlignment: TextInput.AlignVCenter
                 enabled: !root.single
-                font.family: theme.font; font.pixelSize: theme.base; color: theme.text
+                font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text
                 onTextChanged: { root.query = text; if (text.trim().length) filesBackend.shareAction("fw:recipients", "{}", JSON.stringify({ query: text.trim() })); else root.remote = [] }
                 Keys.onPressed: e => { if (e.key === Qt.Key_Backspace && text.length === 0 && root.picked.length > 0) { root.picked = root.picked.slice(0, -1); e.accepted = true } }
-                Text { visible: !search.text && root.picked.length === 0; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Enter name, email, group or tag"); font: search.font; color: theme.textSecondary }
+                Text { visible: !search.text && root.picked.length === 0; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Enter name, email, group or tag"); font: search.font; color: root.th.textSecondary }
                 Accessible.role: Accessible.EditableText
                 Accessible.name: qsTr("Add recipients")
             }
@@ -116,23 +119,23 @@ Popup {
     Row {
         visible: root.multiPeople
         x: 33; y: pickerBox.y + pickerBox.height + 6; spacing: 6
-        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "info-16"; size: 16; color: theme.textSecondary }
-        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Message will be forwarded to a group chat"); font.family: theme.font; font.pixelSize: theme.small; color: theme.textSecondary }
+        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "info-16"; size: 16; color: root.th.textSecondary }
+        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Message will be forwarded to a group chat"); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.textSecondary }
     }
-    Text { x: 33; y: 206 + (root.multiPeople ? 24 : 0) + (root.picked.length > 0 ? 6 : 0); height: 25; verticalAlignment: Text.AlignVCenter; text: qsTr("Message preview"); font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+    Text { x: 33; y: 206 + (root.multiPeople ? 24 : 0) + (root.picked.length > 0 ? 6 : 0); height: 25; verticalAlignment: Text.AlignVCenter; text: qsTr("Message preview"); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text }
     // Preview: the note, the card, Emoji
     Rectangle {
         id: previewBox
         x: 33; y: 231 + (root.multiPeople ? 24 : 0) + (root.picked.length > 0 ? 6 : 0); width: 535; height: root.several ? 250 : 168; radius: 6
-        color: theme.inputFilled; border.color: theme.divider
+        color: root.th.inputFilled; border.color: root.th.divider
         TextArea {
             id: note
             x: 1; y: 1; width: parent.width - 2; height: 38
             leftPadding: 12; topPadding: 9
             background: null
             wrapMode: TextArea.Wrap
-            font.family: theme.font; font.pixelSize: theme.base; color: theme.text
-            placeholderText: qsTr("Add a message (optional)"); placeholderTextColor: theme.textSecondary
+            font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text
+            placeholderText: qsTr("Add a message (optional)"); placeholderTextColor: root.th.textSecondary
         }
         Flickable {
             x: 11; y: 47; width: 535 - 22; height: parent.height - 47 - 37
@@ -155,8 +158,8 @@ Popup {
         Rectangle {
             id: hcFill1
             x: 494; y: parent.height - 37; width: 32; height: 32; radius: 4
-            color: emojiHover.hovered ? theme.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "emoji-16"; size: 16; color: theme.onFill(hcFill1, theme.textStrong) }
+            color: emojiHover.hovered ? root.th.menuHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "emoji-16"; size: 16; color: root.th.onFill(hcFill1, root.th.textStrong) }
             HoverHandler { id: emojiHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: noteEmoji.open() }
             Accessible.role: Accessible.Button
@@ -170,8 +173,8 @@ Popup {
         Rectangle {
             id: hcFill2
             width: 96; height: 32; radius: 4
-            color: cancelHover.hovered ? theme.menuHover : theme.surface; border.color: theme.stroke
-            Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, theme.text) }
+            color: cancelHover.hovered ? root.th.menuHover : root.th.surface; border.color: root.th.stroke
+            Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(hcFill2, root.th.text) }
             HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.close() }
             Accessible.role: Accessible.Button
@@ -181,8 +184,8 @@ Popup {
             id: hcFill3
             readonly property bool on: root.picked.length > 0
             width: 96; height: 32; radius: 4
-            color: !on ? theme.hc(theme.bgDisabled, theme.hcHighlight) : fwdHover.hovered ? theme.brandHover : theme.checkedFill
-            Text { anchors.centerIn: parent; text: qsTr("Forward"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, parent.on ? "white" : theme.disabledStrong) }
+            color: !on ? root.th.hc(root.th.bgDisabled, root.th.hcHighlight) : fwdHover.hovered ? root.th.brandHover : root.th.checkedFill
+            Text { anchors.centerIn: parent; text: qsTr("Forward"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(hcFill3, parent.on ? "white" : root.th.disabledStrong) }
             HoverHandler { id: fwdHover; cursorShape: parent.on ? Qt.PointingHandCursor : Qt.ArrowCursor }
             TapHandler { enabled: parent.on; onTapped: { root.forwardTo(root.picked, note.text); root.close() } }
             Accessible.role: Accessible.Button
@@ -196,7 +199,7 @@ Popup {
         x: pickerBox.x; y: pickerBox.y + pickerBox.height + 2
         width: 535; padding: 4
         height: Math.min(6, root.suggestions.length) * 52 + 8
-        background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+        background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
         contentItem: ListView {
             clip: true; spacing: 2
             model: root.suggestions
@@ -204,12 +207,12 @@ Popup {
                 id: opt
                 required property var modelData
                 width: 526.7; height: 50; radius: 4
-                color: optHover.hovered ? theme.menuHover : "transparent"
+                color: optHover.hovered ? root.th.menuHover : "transparent"
                 Avatar { x: 12; y: 9; size: 32; name: (opt.modelData.plain_name || opt.modelData.name); photoId: opt.modelData.kind === "person" ? Mri.work(opt.modelData.oid) : opt.modelData.group ? "team:" + opt.modelData.group : ""; meeting: opt.modelData.thread_type === "Meeting"; group: opt.modelData.kind === "chat" && !opt.modelData.group && opt.modelData.thread_type !== "Meeting"; square: !!opt.modelData.group }
                 Column {
                     x: 60; anchors.verticalCenter: parent.verticalCenter
-                    Text { text: root.bolded(opt.modelData.name); textFormat: Text.StyledText; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(opt, theme.textStrong) }
-                    Text { visible: !!opt.modelData.sub; text: root.bolded(opt.modelData.sub); textFormat: Text.StyledText; font.family: theme.font; font.pixelSize: theme.small; color: theme.onFill(opt, theme.textSecondary) }
+                    Text { text: root.bolded(opt.modelData.name); textFormat: Text.StyledText; font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.onFill(opt, root.th.textStrong) }
+                    Text { visible: !!opt.modelData.sub; text: root.bolded(opt.modelData.sub); textFormat: Text.StyledText; font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.onFill(opt, root.th.textSecondary) }
                 }
                 HoverHandler { id: optHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { root.picked = root.picked.concat([opt.modelData]); search.text = ""; search.forceActiveFocus() } }

@@ -253,6 +253,7 @@ pub async fn set_pinned(client: &TeamsClient, l: &QuickLibrary, pin: bool) -> Re
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

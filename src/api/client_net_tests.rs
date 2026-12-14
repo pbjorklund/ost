@@ -664,3 +664,84 @@ async fn the_csa_base_is_the_profiles_when_it_names_one() {
         "https://teams.microsoft.com/api/csa/amer"
     );
 }
+
+// TASK-0728: one 429 from the chat service holds back every chat-service
+// caller for its Retry-After: refused at once, nothing sent (ost-test1's
+// activity feed had sent 20 thread reads into a throttle within a second).
+#[tokio::test]
+async fn a_chat_service_429_holds_back_every_caller() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let a = format!("{CHAT}/19%3Agatea%40thread.v2");
+    let b = format!("{CHAT}/19%3Agateb%40thread.v2");
+    server.on("GET", &a, |_| {
+        Reply::text(429, "slow down").header("retry-after", "30")
+    });
+    server.json("GET", &b, 200, json!({}));
+    server.json("POST", &b, 200, json!({}));
+
+    let e = client.chat_get(&a).await.unwrap_err();
+    assert_eq!(e.downcast_ref::<HttpError>().unwrap().status, 429);
+    // Another read and a write: refused at once with the time left.
+    let e = client.chat_get(&b).await.unwrap_err();
+    let h = e.downcast_ref::<HttpError>().unwrap();
+    assert_eq!(h.status, 429);
+    // (A throttle to callers that ask again after one, though chat_get's
+    // context hides the 429 from its outer text.)
+    assert!(is_throttled(&e), "{e:#}");
+    assert!(
+        h.retry_after.is_some_and(|w| w > Duration::from_secs(25)),
+        "{h:?}"
+    );
+    assert!(client.chat_post(&b, &json!({})).await.is_err());
+    assert!(server.requests_to(&b).is_empty());
+    assert!(chat_gate::remaining(&b) > Duration::from_secs(25));
+    // An answer to a call sent before the 429 doesn't end the wait, and
+    // a shorter 429 meanwhile doesn't shorten it.
+    chat_gate::note(&b, 200, None);
+    chat_gate::note(&b, 429, Some(Duration::from_secs(1)));
+    assert!(chat_gate::remaining(&b) > Duration::from_secs(25));
+}
+
+// A wait of two seconds or less is waited out, and an answer opens the
+// gate again; with no Retry-After, Teams' backoff.
+#[tokio::test]
+async fn a_short_chat_service_wait_is_waited_out_and_an_answer_opens_the_gate() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let a = format!("{CHAT}/19%3Agatec%40thread.v2");
+    server.sequence(
+        "GET",
+        &a,
+        vec![
+            Reply::text(429, "busy").header("retry-after", "1"),
+            Reply::json(200, json!({})),
+            Reply::text(429, "busy"),
+        ],
+    );
+    assert!(client.chat_get(&a).await.is_err());
+    let started = std::time::Instant::now();
+    client.chat_get(&a).await.unwrap();
+    assert!(started.elapsed() >= Duration::from_millis(900));
+    assert_eq!(server.requests_to(&a).len(), 2);
+    assert!(chat_gate::remaining(&a).is_zero());
+    // No Retry-After: the first step of Teams' backoff (1 s).
+    assert!(client.chat_get(&a).await.is_err());
+    let left = chat_gate::remaining(&a);
+    assert!(
+        left > Duration::from_millis(500) && left <= Duration::from_secs(1),
+        "{left:?}"
+    );
+}
+
+#[test]
+fn the_backoff_steps_as_teams_does() {
+    let s = |n| chat_gate::backoff(n).as_secs_f64();
+    assert_eq!(s(1), 1.0);
+    assert_eq!(s(2), 3.0);
+    assert_eq!(s(3), 10.0);
+    assert_eq!(s(4), 36.0);
+    assert_eq!(s(5), 136.0);
+    assert_eq!(s(6), 144.0);
+    assert_eq!(s(40), 144.0);
+}

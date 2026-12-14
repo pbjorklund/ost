@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -65,6 +66,8 @@ import QtQuick.Controls.Basic
 // the app, nor in View more.
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// The Store card's app ({id, name, icon, config_url, features}).
     property var app: null
     /// Go: use the app there ({kind: "channel" | "chat" | "meeting", id,
@@ -78,8 +81,8 @@ Popup {
     height: Math.min(shortDialog ? 620 : 720, parent ? parent.height : 720)
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
-    Overlay.modal: Rectangle { color: theme.hc("#66000000", "#000000") }
+    background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
+    Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#000000") }
 
     readonly property var info: { const r = appHostBackend.appDetailsJson ? JSON.parse(appHostBackend.appDetailsJson) : null; return r && app && r.app === app.id ? r : null }
     readonly property var d: info && info.details ? info.details : null
@@ -393,12 +396,12 @@ Popup {
         readonly property bool on: !!root.picked && root.picked.id === place.id && root.picked.kind === place.kind && root.picked.messageId === place.messageId
         readonly property bool off: !!place.why
         width: 456; height: 56
-        Rectangle { id: hcRow; anchors.fill: parent; radius: 4; color: pr.on ? theme.pick("#EBEBEB", "#383838", "#1AEBFF") : rowHover.hovered && !pr.off ? theme.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent" }
+        Rectangle { id: hcRow; anchors.fill: parent; radius: 4; color: pr.on ? root.th.pick("#EBEBEB", "#383838", "#1AEBFF") : rowHover.hovered && !pr.off ? root.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent" }
         Rectangle {
             x: 20; y: 20; width: 16; height: 16; radius: 8
             color: "transparent"; border.width: 1
-            border.color: pr.off ? theme.pick("#F0F0F0", "#424242", "#3FF23F") : pr.on ? theme.brand : theme.onFill(hcRow, theme.pick("#616161", "#D6D6D6", "#FFFFFF"))
-            Rectangle { visible: pr.on; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: theme.brand }
+            border.color: pr.off ? root.th.pick("#F0F0F0", "#424242", "#3FF23F") : pr.on ? root.th.brand : root.th.onFill(hcRow, root.th.pick("#616161", "#D6D6D6", "#FFFFFF"))
+            Rectangle { visible: pr.on; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: root.th.brand }
         }
         Avatar {
             x: 56; y: 12; size: 32
@@ -414,19 +417,19 @@ Popup {
         Rectangle {
             visible: pr.place.kind === "meeting"
             x: 56; y: 12; width: 32; height: 32; radius: 16
-            color: theme.pick("#C5CBFA", "#3D3E78", "#000000")
-            FluentIcon { anchors.centerIn: parent; name: "calendar-20"; size: 20; color: theme.pick("#5B5FC7", "#E0E0E0", "#FFFFFF") }
+            color: root.th.pick("#C5CBFA", "#3D3E78", "#000000")
+            FluentIcon { anchors.centerIn: parent; name: "calendar-20"; size: 20; color: root.th.pick("#5B5FC7", "#E0E0E0", "#FFFFFF") }
         }
         Column {
             x: 100; width: 356 - 8; anchors.verticalCenter: parent.verticalCenter
-            Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: pr.place.name; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(hcRow, theme.text) }
+            Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: pr.place.name; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.onFill(hcRow, root.th.text) }
             Text {
                 visible: !!pr.place.sub
                 width: parent.width; elide: Text.ElideRight
                 textFormat: Text.PlainText
                 text: pr.place.sub || ""
-                font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
-                color: theme.onFill(hcRow, theme.text)
+                font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+                color: root.th.onFill(hcRow, root.th.text)
             }
         }
         // Why it can't take the app: Teams' info icon at the row's end, the
@@ -435,7 +438,7 @@ Popup {
         FluentIcon {
             visible: pr.off
             x: 418; y: 21
-            name: "info-16-regular"; size: 16; color: theme.text
+            name: "info-16-regular"; size: 16; color: root.th.text
             HoverHandler { id: whyHover }
             ArrowTip { tipText: pr.place.why || ""; visible: whyHover.hovered && pr.off }
             Accessible.role: Accessible.Graphic
@@ -468,22 +471,22 @@ Popup {
                     width: Math.min(implicitWidth, parent.width - (badge.visible ? badge.width + parent.spacing : 0)); height: 20
                     verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
                     textFormat: Text.PlainText
-                    text: ps.off ? root.offTitle(ps.kind) : root.searching ? root.heading(ps.kind) : root.title(ps.kind); font.family: theme.font; font.pixelSize: 14; color: theme.textStrong
+                    text: ps.off ? root.offTitle(ps.kind) : root.searching ? root.heading(ps.kind) : root.title(ps.kind); font.family: root.th.font; font.pixelSize: 14; color: root.th.textStrong
                 }
                 // The app's preferred place (Teams' `preferred` badge).
                 Rectangle {
                     id: badge
                     visible: !ps.off && ps.kind === root.preferred
                     width: 80; height: 20; radius: 4
-                    color: theme.pick("#E8EBFA", "#2F2F4A", "#000000")
-                    border.width: 1; border.color: theme.pick("#C5CBFA", "#3D3E78", "#FFFFFF")
-                    Text { anchors.centerIn: parent; text: qsTr("Recommended"); font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: theme.pick("#4F52B2", "#9299F7", "#FFFFFF") }
+                    color: root.th.pick("#E8EBFA", "#2F2F4A", "#000000")
+                    border.width: 1; border.color: root.th.pick("#C5CBFA", "#3D3E78", "#FFFFFF")
+                    Text { anchors.centerIn: parent; text: qsTr("Recommended"); font.family: root.th.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: root.th.pick("#4F52B2", "#9299F7", "#FFFFFF") }
                 }
             }
             Text {
                 visible: !ps.off && !root.searching
                 anchors.right: parent.right; height: 20; verticalAlignment: Text.AlignVCenter
-                text: qsTr("View more"); font.family: theme.font; font.pixelSize: 14; color: theme.brandForeground1
+                text: qsTr("View more"); font.family: root.th.font; font.pixelSize: 14; color: root.th.brandForeground1
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.openView(ps.kind) }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("View more %1").arg(root.heading(ps.kind))
@@ -511,57 +514,57 @@ Popup {
                 x: 16; width: parent.width - 34; height: 136
                 gradient: Gradient {
                     GradientStop { position: 0; color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, 0) }
-                    GradientStop { position: 1; color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, theme.highContrast ? 0 : 0.2) }
+                    GradientStop { position: 1; color: Qt.rgba(root.accent.r, root.accent.g, root.accent.b, root.th.highContrast ? 0 : 0.2) }
                 }
                 Rectangle {
                     anchors.fill: parent
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
-                        GradientStop { position: 0; color: theme.surface }
+                        GradientStop { position: 0; color: root.th.surface }
                         GradientStop { position: 0.5; color: "transparent" }
-                        GradientStop { position: 1; color: theme.surface }
+                        GradientStop { position: 1; color: root.th.surface }
                     }
                 }
             }
             Item {
                 visible: !root.expanded
                 x: (parent.width - 96) / 2 - 1; y: 56; width: 96; height: 96
-                Rectangle { anchors.fill: parent; radius: 48; color: theme.quoteFill }
+                Rectangle { anchors.fill: parent; radius: 48; color: root.th.quoteFill }
                 Image { anchors.fill: parent; source: { backend.emoticonsVersion; return backend.appPicture(root.app ? (root.app.icon || (root.d ? root.d.icon : "")) : "") }
                     sourceSize: Qt.size(192, 192); fillMode: Image.PreserveAspectFit; asynchronous: true; smooth: true }
                 // (Its corners take the band's shade: the accent at 20% of
                 // the way down the band, the veil's fifth at the edges.)
                 RoundedCorners {
-                    anchors.fill: parent; squircle: true; background: theme.surface
-                    readonly property real a: theme.highContrast ? 0 : 0.2 * 0.8
-                    function mix(f) { const s = theme.surface, c = root.accent; return Qt.rgba(s.r + (c.r - s.r) * f, s.g + (c.g - s.g) * f, s.b + (c.b - s.b) * f, 1) }
-                    stops: [{ at: 0, color: mix(a * 56 / 136) }, { at: 80 / 96, color: mix(a) }, { at: 80.5 / 96, color: theme.surface }, { at: 1, color: theme.surface }]
+                    anchors.fill: parent; squircle: true; background: root.th.surface
+                    readonly property real a: root.th.highContrast ? 0 : 0.2 * 0.8
+                    function mix(f) { const s = root.th.surface, c = root.accent; return Qt.rgba(s.r + (c.r - s.r) * f, s.g + (c.g - s.g) * f, s.b + (c.b - s.b) * f, 1) }
+                    stops: [{ at: 0, color: mix(a * 56 / 136) }, { at: 80 / 96, color: mix(a) }, { at: 80.5 / 96, color: root.th.surface }, { at: 1, color: root.th.surface }]
                 }
             }
             Column {
                 id: headCol
                 visible: !root.expanded
                 y: 164; width: parent.width
-                Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.app ? root.app.name : ""; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; lineHeight: 22.86; lineHeightMode: Text.FixedHeight; color: theme.text }
+                Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.app ? root.app.name : ""; font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; lineHeight: 22.86; lineHeightMode: Text.FixedHeight; color: root.th.text }
                 // (The short dialog, Open only, sets "Let's go" 54 lower:
                 // at 286.8, measured with Avatars on testpc1 2026-11-27.)
                 Item { width: 1; height: root.shortDialog ? 100 : 46 }
-                Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("Let's go"); font.family: theme.font; font.pixelSize: 28; font.weight: Font.DemiBold; lineHeight: 40; lineHeightMode: Text.FixedHeight; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+                Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("Let's go"); font.family: root.th.font; font.pixelSize: 28; font.weight: Font.DemiBold; lineHeight: 40; lineHeightMode: Text.FixedHeight; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
                 Item { width: 1; height: 8 }
-                Text { x: (parent.width - width) / 2; width: 350; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: root.subText; font.family: theme.font; font.pixelSize: 15; lineHeight: 21.43; lineHeightMode: Text.FixedHeight; color: theme.text }
+                Text { x: (parent.width - width) / 2; width: 350; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: root.subText; font.family: root.th.font; font.pixelSize: 15; lineHeight: 21.43; lineHeightMode: Text.FixedHeight; color: root.th.text }
                 Item { visible: root.personal; width: 1; height: 32 }
                 Rectangle {
                     id: openButton
                     visible: root.personal
                     x: (parent.width - width) / 2 - 1; width: 173; height: 32; radius: 4
-                    color: openHover.pressed ? theme.pick("#444791", "#3D3E78", "#1AEBFF") : openHover.hovered ? theme.brandHover : theme.brandFill
-                    Text { anchors.centerIn: parent; text: qsTr("Open"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.textOnBrand }
-                    HoverHandler { id: openHover; cursorShape: Qt.PointingHandCursor; property bool pressed: false }
-                    TapHandler { onTapped: { const a = root.app; root.close(); root.openApp(a.id, a.name) } }
+                    color: openTap.pressed ? root.th.brandPressed : openHover.hovered ? root.th.brandHover : root.th.brandFill
+                    Text { anchors.centerIn: parent; text: qsTr("Open"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.textOnBrand }
+                    HoverHandler { id: openHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { id: openTap; onTapped: { const a = root.app; root.close(); root.openApp(a.id, a.name) } }
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Open")
                 }
                 Item { visible: root.personal && root.kinds.length > 0; width: 1; height: 24 }
-                Text { visible: root.personal && root.kinds.length > 0; width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("Or choose a place to use the app"); font.family: theme.font; font.pixelSize: 15; lineHeight: 21.43; lineHeightMode: Text.FixedHeight; color: theme.text }
+                Text { visible: root.personal && root.kinds.length > 0; width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("Or choose a place to use the app"); font.family: root.th.font; font.pixelSize: 15; lineHeight: 21.43; lineHeightMode: Text.FixedHeight; color: root.th.text }
                 Item { width: 1; height: 24 }
             }
             // The search, then the places.
@@ -570,15 +573,15 @@ Popup {
                 visible: root.kinds.length > 0
                 x: 32; y: root.expanded ? 104 : headCol.y + headCol.height
                 width: parent.width - 64; height: 40; radius: 4
-                color: theme.pick("#F5F5F5", "#292929", "#000000")
-                border.width: theme.highContrast ? 1 : 0; border.color: theme.stroke
-                Rectangle { visible: search.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; color: theme.brand }
-                FluentIcon { x: 11; anchors.verticalCenter: parent.verticalCenter; name: "search-16"; size: 16; color: theme.textSecondary }
+                color: root.th.pick("#F5F5F5", "#292929", "#000000")
+                border.width: root.th.highContrast ? 1 : 0; border.color: root.th.stroke
+                Rectangle { visible: search.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; color: root.th.brand }
+                FluentIcon { x: 11; anchors.verticalCenter: parent.verticalCenter; name: "search-16"; size: 16; color: root.th.textSecondary }
                 TextField {
                     id: search
                     x: 29; width: parent.width - 39; anchors.verticalCenter: parent.verticalCenter
-                    placeholderText: root.placeholder; placeholderTextColor: theme.textSecondary
-                    background: null; font.family: theme.font; font.pixelSize: 14; color: theme.text
+                    placeholderText: root.placeholder; placeholderTextColor: root.th.textSecondary
+                    background: null; font.family: root.th.font; font.pixelSize: 14; color: root.th.text
                     onTextChanged: queryDelay.restart()
                     Accessible.name: root.placeholder
                 }
@@ -599,10 +602,10 @@ Popup {
                         width: pillText.implicitWidth + 18; height: 24; radius: 12
                         // (Hovered: #DCE0FA, or the picked one #4F52B2, under a
                         // #C7C7C7 border; measured in light mode only.)
-                        color: on ? (pillHover.hovered ? theme.brandHover : theme.brandFill)
-                                  : pillHover.hovered && !theme.dark && !theme.highContrast ? "#DCE0FA" : theme.brandTint
-                        border.width: 1; border.color: theme.highContrast ? theme.stroke : pillHover.hovered && !theme.dark ? "#C7C7C7" : color
-                        Text { id: pillText; anchors.centerIn: parent; textFormat: Text.PlainText; text: root.heading(pill.modelData); font.family: theme.font; font.pixelSize: 12; color: pill.on ? theme.textOnBrand : theme.text }
+                        color: on ? (pillHover.hovered ? root.th.brandHover : root.th.brandFill)
+                                  : pillHover.hovered && !root.th.dark && !root.th.highContrast ? "#DCE0FA" : root.th.brandTint
+                        border.width: 1; border.color: root.th.highContrast ? root.th.stroke : pillHover.hovered && !root.th.dark ? "#C7C7C7" : color
+                        Text { id: pillText; anchors.centerIn: parent; textFormat: Text.PlainText; text: root.heading(pill.modelData); font.family: root.th.font; font.pixelSize: 12; color: pill.on ? root.th.textOnBrand : root.th.text }
                         HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.scope = pill.on ? "" : pill.modelData }
                         Accessible.role: Accessible.Button; Accessible.name: pillText.text; Accessible.checkable: true; Accessible.checked: pill.on
@@ -625,8 +628,8 @@ Popup {
                 Column {
                     visible: root.searching && root.shownKinds.every(k => root.listOf(k).length === 0)
                     width: 456; topPadding: 40; spacing: 4
-                    Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("No results found"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-                    Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("Check your spelling and spacing or try another search"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                    Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("No results found"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+                    Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("Check your spelling and spacing or try another search"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
                 }
             }
             // View more: the place's whole list.
@@ -643,28 +646,28 @@ Popup {
     Rectangle {
         visible: root.sticky || !!root.expanded
         x: 16; width: parent.width - 34; height: 88
-        color: theme.surface
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
+        color: root.th.surface
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
         Item {
             visible: !root.expanded
             x: 16; y: 20; width: 48; height: 48
             Image { anchors.fill: parent; source: { backend.emoticonsVersion; return backend.appPicture(root.app ? (root.app.icon || "") : "") }
                 sourceSize: Qt.size(96, 96); fillMode: Image.PreserveAspectFit; asynchronous: true; smooth: true }
-            RoundedCorners { anchors.fill: parent; radius: 6; background: theme.surface }
+            RoundedCorners { anchors.fill: parent; radius: 6; background: root.th.surface }
         }
         Text {
             x: root.expanded ? 16 : 80; y: root.expanded ? 0 : 33; height: root.expanded ? 88 : 22; verticalAlignment: Text.AlignVCenter
             textFormat: Text.PlainText
             text: root.expanded ? root.heading(root.expanded) : qsTr("Choose where to get started")
-            font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text
+            font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text
             Accessible.role: Accessible.Heading; Accessible.name: text
         }
     }
     // Close.
     Rectangle {
         x: parent.width - 88; y: 24; width: 32; height: 32; radius: 4
-        color: closeHover.hovered ? theme.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.icon }
+        color: closeHover.hovered ? root.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.icon }
         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.close() }
         Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
@@ -674,13 +677,13 @@ Popup {
         id: footer
         visible: !!root.picked || !!root.expanded
         x: 16; y: parent.height - height; width: parent.width - 34; height: 72
-        color: theme.surface
-        Rectangle { width: parent.width; height: 1; color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
+        color: root.th.surface
+        Rectangle { width: parent.width; height: 1; color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
         Row {
             visible: !!root.expanded
             x: 16; anchors.verticalCenter: parent.verticalCenter; spacing: 6
-            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "arrow-left-20"; size: 20; color: theme.icon }
-            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Back"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "arrow-left-20"; size: 20; color: root.th.icon }
+            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Back"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.openView("") }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Back")
@@ -690,8 +693,8 @@ Popup {
             anchors.right: parent.right; anchors.rightMargin: 0; anchors.verticalCenter: parent.verticalCenter
             width: 96; height: 40; radius: 4
             // (Disabled until a picked group chat's mark is read.)
-            color: !root.pickReady ? theme.pick("#F0F0F0", "#141414", "#3FF23F") : goHover.hovered ? theme.brandHover : theme.brandFill
-            Text { anchors.centerIn: parent; text: qsTr("Go"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.pickReady ? theme.textOnBrand : theme.pick("#BDBDBD", "#5C5C5C", "#000000") }
+            color: !root.pickReady ? root.th.pick("#F0F0F0", "#141414", "#3FF23F") : goHover.hovered ? root.th.brandHover : root.th.brandFill
+            Text { anchors.centerIn: parent; text: qsTr("Go"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.pickReady ? root.th.textOnBrand : root.th.pick("#BDBDBD", "#5C5C5C", "#000000") }
             HoverHandler { id: goHover; enabled: root.pickReady; cursorShape: Qt.PointingHandCursor }
             TapHandler { enabled: root.pickReady; onTapped: root.go() }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Go")

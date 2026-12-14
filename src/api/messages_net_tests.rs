@@ -1070,3 +1070,71 @@ async fn a_known_persons_name_needs_no_lookup() {
     assert_eq!(person_name(&client, "8:orgid:not-a-guid").await, None);
     assert!(server.requests().is_empty());
 }
+
+/// History details (TASK-0630): a call's cards are gathered across the
+/// chat's pages, while pages still hold them (a transcript a page newer
+/// than its recording), until the history ends.
+#[tokio::test]
+async fn a_calls_recap_is_gathered_across_older_pages() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let url = format!("{CHAT}/v1/users/ME/conversations/19%3Arec%40thread.v2/messages");
+    let older = format!("{url}?syncState=older&pageSize=200");
+    let rec = |call: &str| {
+        format!(
+            r#"<URIObject type="Video.2/CallRecording.1"><RecordingStatus status="Success" code="200"></RecordingStatus><Title>Call with Ann</Title><Identifiers><Id type="callId" value="{call}" /><Id type="AMSDocumentID" value="doc-{call}" /></Identifiers><RecordingContent contentTypes="Recording" timestamp="2026-12-12T09:22:20Z" duration="0:00:57.6" canVideoExpire="False"><item type="onedriveForBusinessVideo" uri="https://x-my.sharepoint.com/rec" driveId="b!d" driveItemId="01I" /></RecordingContent></URIObject>"#
+        )
+    };
+    let transcript = r#"<URIObject type="Video.2/CallTranscript.1"><RecordingStatus status="Success" code="200"></RecordingStatus><Identifiers><Id type="callId" value="c3" /></Identifiers><RecordingContent contentTypes="Transcript" timestamp="2026-12-12T09:24:00Z" duration="0:00:57.6" /></URIObject>"#;
+    let card = |id: &str, kind: &str, content: String| json!({ "id": id, "messagetype": kind, "content": content });
+    let newest = json!({
+        "messages": [
+            message("4", "8:orgid:a", "<p>later</p>"),
+            card("3", "RichText/Media_CallTranscript", transcript.to_string()),
+        ],
+        "_metadata": { "backwardLink": older },
+    });
+    let oldest = json!({
+        "messages": [
+            card("2", "RichText/Media_CallRecording", rec("c3")),
+            card("1", "RichText/Media_CallRecording", rec("c1")),
+        ],
+        "_metadata": {},
+    });
+    server.on("GET", &url, move |r| {
+        Reply::json(
+            200,
+            if r.query("syncState").as_deref() == Some("older") {
+                oldest.clone()
+            } else {
+                newest.clone()
+            },
+        )
+    });
+    // Only on the older page.
+    let r = call_recap(&client, "19:rec@thread.v2", "c1")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(r.subject, "Call with Ann");
+    assert_eq!(r.recordings[0].item_id, "01I");
+    assert!(!r.transcript);
+    assert_eq!(server.requests_to(&url).len(), 2);
+    // Its transcript on the newest page, its recording on the older one:
+    // both.
+    let r = call_recap(&client, "19:rec@thread.v2", "c3")
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(r.transcript);
+    assert_eq!(r.recordings.len(), 1);
+    assert_eq!(server.requests_to(&url).len(), 4);
+    // Not in the chat at all: every page, then none.
+    assert!(
+        call_recap(&client, "19:rec@thread.v2", "c2")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(server.requests_to(&url).len(), 6);
+}

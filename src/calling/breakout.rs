@@ -150,6 +150,7 @@ pub fn room_state(json: &str) -> Option<RoomState> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

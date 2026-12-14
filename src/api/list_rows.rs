@@ -960,6 +960,7 @@ pub fn server_path(web_url: &str) -> String {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod filter_tests {
     use super::*;
 
@@ -1018,6 +1019,7 @@ mod filter_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

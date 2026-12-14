@@ -136,6 +136,7 @@ fn pattern_frames(pattern: &[(bool, u32)]) -> Vec<Vec<i16>> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

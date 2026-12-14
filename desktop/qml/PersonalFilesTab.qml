@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
@@ -26,6 +27,8 @@ import QtQuick.Dialogs
 // the file, Upload a copy and Replace): a copy is named "name (1).ext".
 Item {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property string chatId: ""
     property var stamp: t => t
     signal toastRequested(var data)
@@ -159,7 +162,7 @@ Item {
         width: Math.min(910, (parent ? parent.width : 1000) - 48)
         height: 217
         closePolicy: Popup.CloseOnEscape
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+        background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
         onAboutToShow: answered = false
         // Close (or Esc) skips this file.
@@ -169,14 +172,14 @@ Item {
             x: 32; y: 26; width: parent.width - 32 - 64
             text: qsTr("This file already exists")
             elide: Text.ElideRight
-            font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold
+            color: root.th.text
         }
         Rectangle {
             id: cdClose
             x: parent.width - 24 - 32; y: 24; width: 32; height: 32; radius: 4
-            color: cdCloseHover.hovered ? theme.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(cdClose, theme.textStrong) }
+            color: cdCloseHover.hovered ? root.th.menuHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(cdClose, root.th.textStrong) }
             HoverHandler { id: cdCloseHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: conflictDialog.close() }
             Accessible.role: Accessible.Button
@@ -185,20 +188,20 @@ Item {
         Text {
             x: 32; y: 66
             text: qsTr("Looks like you recently shared this file in Teams")
-            font.family: theme.font; font.pixelSize: 14
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 14
+            color: root.th.text
         }
         Row {
             x: 32; y: 102; spacing: 16
-            FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 20; name: root.isVideo(conflictDialog.name.split(".").pop()) ? "ft-video-32" : "document-20"; color: theme.textSecondary }
+            FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 20; name: root.isVideo(conflictDialog.name.split(".").pop()) ? "ft-video-32" : "document-20"; color: root.th.textSecondary }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 width: conflictDialog.width - 32 - 36 - 32
                 textFormat: Text.PlainText
                 text: conflictDialog.name
                 elide: Text.ElideMiddle
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                color: root.th.text
             }
         }
         Row {
@@ -210,10 +213,10 @@ Item {
                     id: cdb
                     required property var modelData
                     width: Math.max(96, cdbText.implicitWidth + 40); height: 32; radius: 4
-                    color: modelData.primary ? (cdbHover.hovered ? theme.brandHover : theme.brandFill) : (cdbHover.hovered ? theme.menuHover : theme.surface)
-                    border.color: modelData.primary ? "transparent" : theme.stroke; border.width: 0.67
-                    Text { id: cdbText; anchors.centerIn: parent; textFormat: Text.PlainText; text: cdb.modelData.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                        color: theme.onFill(cdb, cdb.modelData.primary ? theme.textOnBrand : theme.text) }
+                    color: modelData.primary ? (cdbHover.hovered ? root.th.brandHover : root.th.brandFill) : (cdbHover.hovered ? root.th.menuHover : root.th.surface)
+                    border.color: modelData.primary ? "transparent" : root.th.stroke; border.width: 0.67
+                    Text { id: cdbText; anchors.centerIn: parent; textFormat: Text.PlainText; text: cdb.modelData.label; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                        color: root.th.onFill(cdb, cdb.modelData.primary ? root.th.textOnBrand : root.th.text) }
                     HoverHandler { id: cdbHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: conflictDialog.answer(cdb.modelData.mode) }
                     Accessible.role: Accessible.Button
@@ -224,7 +227,7 @@ Item {
     }
     function stateForTest() { return { loaded: loaded, files: files.map(f => f.name), selected: selectedFiles.map(f => f.name) } }
 
-    Rectangle { anchors.fill: parent; color: theme.surface }
+    Rectangle { anchors.fill: parent; color: root.th.surface }
 
     // Empty.
     Column {
@@ -234,26 +237,26 @@ Item {
         Image {
             anchors.horizontalCenter: parent.horizontalCenter
             width: 256; height: 256
-            source: { backend.emoticonsVersion; return backend.picture("https://tflteams.public.onecdn.static.microsoft/evergreen-assets/illustrations/v2/folder-files-" + (theme.dark || theme.highContrast ? "d" : "l") + "-standard.svg") }
+            source: { backend.emoticonsVersion; return backend.picture("https://tflteams.public.onecdn.static.microsoft/evergreen-assets/illustrations/v2/folder-files-" + (root.th.dark || root.th.highContrast ? "d" : "l") + "-standard.svg") }
             sourceSize: Qt.size(256, 256)
             asynchronous: true
         }
         Item { width: 1; height: 12 }
-        Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("Share files in this chat"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
+        Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("Share files in this chat"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text }
         Item { width: 1; height: 8 }
-        Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("When you upload files to this files tab, they will show up in chat."); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+        Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("When you upload files to this files tab, they will show up in chat."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
         Item { width: 1; height: 96 }
         Rectangle {
             id: emptyUpload
             anchors.horizontalCenter: parent.horizontalCenter
             width: emptyRow.implicitWidth + 24; height: 32; radius: 4
-            color: euHover.hovered ? theme.brandHover : theme.brandFill
+            color: euHover.hovered ? root.th.brandHover : root.th.brandFill
             Row {
                 id: emptyRow
                 anchors.centerIn: parent
                 spacing: 6
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 20; name: "arrow-upload-20"; color: theme.textOnBrand }
-                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Upload"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.textOnBrand }
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 20; name: "arrow-upload-20"; color: root.th.textOnBrand }
+                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Upload"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.textOnBrand }
             }
             HoverHandler { id: euHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: uploadMenu.popupUnder(emptyUpload) }
@@ -271,14 +274,14 @@ Item {
             id: barUpload
             visible: root.selectedFiles.length === 0
             x: 30; y: 17; width: upRow.implicitWidth + 24; height: 32; radius: 4
-            color: upHover.hovered ? theme.menuHover : theme.surface
-            border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 1
+            color: upHover.hovered ? root.th.menuHover : root.th.surface
+            border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 1
             Row {
                 id: upRow
                 anchors.centerIn: parent
                 spacing: 6
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 20; name: "arrow-upload-20"; color: theme.text }
-                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Upload"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 20; name: "arrow-upload-20"; color: root.th.text }
+                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Upload"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
             }
             HoverHandler { id: upHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: uploadMenu.popupUnder(barUpload) }
@@ -300,14 +303,14 @@ Item {
             spacing: 6
             Rectangle {
                 width: 28; height: 28; radius: 4; anchors.verticalCenter: parent.verticalCenter
-                color: clrHover.hovered ? theme.menuHover : "transparent"
-                FluentIcon { anchors.centerIn: parent; size: 16; name: "dismiss-16"; color: theme.textSecondary }
+                color: clrHover.hovered ? root.th.menuHover : "transparent"
+                FluentIcon { anchors.centerIn: parent; size: 16; name: "dismiss-16"; color: root.th.textSecondary }
                 HoverHandler { id: clrHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.selected = ({}) }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Clear selection")
             }
-            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("%1 selected").arg(root.selectedFiles.length); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("%1 selected").arg(root.selectedFiles.length); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
         }
     }
     MenuPopup {
@@ -330,17 +333,17 @@ Item {
         y: 66; width: parent.width; height: 40
         Check { x: 22; anchors.verticalCenter: parent.verticalCenter; checked: root.files.length > 0 && root.selectedFiles.length === root.files.length
             onToggled: { const m = {}; if (!checked) for (const f of root.files) m[root.keyOf(f)] = true; root.selected = m } }
-        FluentIcon { x: 96; anchors.verticalCenter: parent.verticalCenter; size: 16; name: "document-16"; color: theme.textSecondary }
-        Text { x: 172; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Name"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+        FluentIcon { x: 96; anchors.verticalCenter: parent.verticalCenter; size: 16; name: "document-16"; color: root.th.textSecondary }
+        Text { x: 172; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Name"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
         Row {
             visible: root.showShared
             x: root.sharedX; anchors.verticalCenter: parent.verticalCenter
             spacing: 2
-            Text { text: qsTr("Shared on"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
-            FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 12; name: "arrow-down-12"; color: theme.textSecondary }
+            Text { text: qsTr("Shared on"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
+            FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 12; name: "arrow-down-12"; color: root.th.textSecondary }
         }
-        Text { visible: root.showSent; x: root.sentX; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Sent by"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
-        Rectangle { y: parent.height - 1; width: parent.width - 14; height: 1; color: theme.divider }
+        Text { visible: root.showSent; x: root.sentX; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Sent by"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
+        Rectangle { y: parent.height - 1; width: parent.width - 14; height: 1; color: root.th.divider }
     }
     ListView {
         id: list
@@ -354,33 +357,33 @@ Item {
             required property var modelData
             readonly property bool sel: !!root.selected[root.keyOf(modelData)]
             width: list.width - 14; height: 42
-            color: sel ? theme.pick("#EBEBEB", "#3D3D3D", "#000000") : rowHover.hovered ? theme.rowHover : "transparent"
+            color: sel ? root.th.pick("#EBEBEB", "#3D3D3D", "#000000") : rowHover.hovered ? root.th.rowHover : "transparent"
             Check { visible: row.sel || rowHover.hovered; x: 22; anchors.verticalCenter: parent.verticalCenter; checked: row.sel; onToggled: root.toggle(row.modelData) }
-            FluentIcon { x: 94; anchors.verticalCenter: parent.verticalCenter; size: root.isVideo(row.modelData.file_type) ? 24 : 20; name: root.typeIcon(row.modelData.file_type); color: theme.textSecondary }
+            FluentIcon { x: 94; anchors.verticalCenter: parent.verticalCenter; size: root.isVideo(row.modelData.file_type) ? 24 : 20; name: root.typeIcon(row.modelData.file_type); color: root.th.textSecondary }
             Text {
                 x: 172; anchors.verticalCenter: parent.verticalCenter
                 width: root.sharedX - 172 - 44
                 textFormat: Text.PlainText
                 text: row.modelData.name; elide: Text.ElideMiddle
-                font.family: theme.font; font.pixelSize: 14; color: theme.text
+                font.family: root.th.font; font.pixelSize: 14; color: root.th.text
             }
             Rectangle {
                 id: more
                 visible: rowHover.hovered || row.sel
                 x: root.sharedX - 29 - 14; anchors.verticalCenter: parent.verticalCenter
                 width: 30; height: 30; radius: 4
-                color: moreHover.hovered ? theme.menuHover : "transparent"
-                FluentIcon { anchors.centerIn: parent; size: 20; name: "more-horizontal-20"; color: theme.brand }
+                color: moreHover.hovered ? root.th.menuHover : "transparent"
+                FluentIcon { anchors.centerIn: parent; size: 20; name: "more-horizontal-20"; color: root.th.brand }
                 HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { rowMenu.file = row.modelData; const p = more.mapToItem(root, 0, more.height + 4); rowMenu.x = p.x; rowMenu.y = p.y; rowMenu.open() } }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("More options")
             }
-            Text { visible: root.showShared; x: root.sharedX + 10; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.stamp(row.modelData.time); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+            Text { visible: root.showShared; x: root.sharedX + 10; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: stamp(row.modelData.time); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
             Text { visible: root.showSent; x: root.sentX + 10; anchors.verticalCenter: parent.verticalCenter; width: parent.width - x - 8; elide: Text.ElideRight
                 textFormat: Text.PlainText
-                text: row.modelData.sender; font.family: theme.font; font.pixelSize: 14; color: theme.text }
-            Rectangle { y: parent.height - 1; width: parent.width; height: 1; color: theme.divider }
+                text: row.modelData.sender; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+            Rectangle { y: parent.height - 1; width: parent.width; height: 1; color: root.th.divider }
             HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.act(row.modelData, "open") }
             Accessible.role: Accessible.Row
@@ -404,12 +407,12 @@ Item {
         z: 5
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 16 }
         height: 44; radius: 6
-        color: theme.pick("#FDF3F4", "#3E1F25", "#000000")
-        border.color: theme.pick("#EEACB2", "#6E0811", "#FFFFFF"); border.width: 0.67
+        color: root.th.pick("#FDF3F4", "#3E1F25", "#000000")
+        border.color: root.th.pick("#EEACB2", "#6E0811", "#FFFFFF"); border.width: 0.67
         Row {
             x: 12; height: parent.height; spacing: 8
-            FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 20; name: "error-circle-20-filled"; color: theme.pick("#C4314B", "#E73550", "#FFFFFF") }
-            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Attachment storage is full"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+            FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 20; name: "error-circle-20-filled"; color: root.th.pick("#C4314B", "#E73550", "#FFFFFF") }
+            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Attachment storage is full"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
         }
         Row {
             anchors.right: parent.right; anchors.rightMargin: 12; height: parent.height; spacing: 8
@@ -420,9 +423,9 @@ Item {
                     required property var modelData
                     anchors.verticalCenter: parent.verticalCenter
                     width: sbl.implicitWidth + 16; height: 24; radius: 4
-                    color: sbh.hovered ? theme.menuHover : "transparent"
-                    border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
-                    Text { id: sbl; anchors.centerIn: parent; textFormat: Text.PlainText; text: sb.modelData.label; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
+                    color: sbh.hovered ? root.th.menuHover : "transparent"
+                    border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
+                    Text { id: sbl; anchors.centerIn: parent; textFormat: Text.PlainText; text: sb.modelData.label; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.text }
                     HoverHandler { id: sbh; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: backend.openExternal(sb.modelData.key === "manage" ? "https://onedrive.live.com/?gologin=true" : "https://aka.ms/GetMoreStorage") }
                     Accessible.role: Accessible.Button
@@ -441,14 +444,14 @@ Item {
         property bool chevron: false
         signal clicked()
         width: baRow.implicitWidth + 16; height: 32; radius: 4
-        color: baHover.hovered ? theme.menuHover : "transparent"
+        color: baHover.hovered ? root.th.menuHover : "transparent"
         Row {
             id: baRow
             anchors.centerIn: parent
             spacing: 6
-            FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 20; name: ba.icon; color: theme.text }
-            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ba.label; font.family: theme.font; font.pixelSize: 14; color: theme.text }
-            FluentIcon { visible: ba.chevron; anchors.verticalCenter: parent.verticalCenter; size: 16; name: "chevron-down-16"; color: theme.text }
+            FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 20; name: ba.icon; color: root.th.text }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ba.label; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+            FluentIcon { visible: ba.chevron; anchors.verticalCenter: parent.verticalCenter; size: 16; name: "chevron-down-16"; color: root.th.text }
         }
         HoverHandler { id: baHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ba.clicked() }
@@ -460,9 +463,9 @@ Item {
         property bool checked: false
         signal toggled()
         width: 20; height: 20; radius: 4
-        color: checked ? theme.brandFill : "transparent"
-        border.color: checked ? theme.brand : theme.textSecondary; border.width: 1
-        FluentIcon { visible: ck.checked; anchors.centerIn: parent; size: 16; name: "checkmark-16"; color: theme.textOnBrand }
+        color: checked ? root.th.brandFill : "transparent"
+        border.color: checked ? root.th.brand : root.th.textSecondary; border.width: 1
+        FluentIcon { visible: ck.checked; anchors.centerIn: parent; size: 16; name: "checkmark-16"; color: root.th.textOnBrand }
         TapHandler { onTapped: ck.toggled() }
         Accessible.role: Accessible.CheckBox
         Accessible.checked: ck.checked

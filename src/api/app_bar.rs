@@ -398,6 +398,7 @@ pub async fn change(client: &TeamsClient, id: &str, op: &str, target: i64) -> Re
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

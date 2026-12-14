@@ -519,6 +519,7 @@ pub fn entry(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -752,3 +753,7 @@ mod tests {
 #[cfg(test)]
 #[path = "premium_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "premium_entry_tests.rs"]
+mod entry_tests;

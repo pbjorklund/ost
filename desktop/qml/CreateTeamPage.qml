@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -25,10 +26,12 @@ import QtQuick.Controls.Basic
 //   "Please create a group first." (18/25.7 bold).
 Rectangle {
     id: page
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property string view: "template"
     signal back()
     signal teamCreated(string groupId, string threadId)
-    color: theme.surface
+    color: page.th.surface
     readonly property var ownedTeams: (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []).filter(t => t.role === "admin" && !t.archived)
     property var templates: []
     property var groups: []
@@ -52,18 +55,18 @@ Rectangle {
     Rectangle {
         id: left
         width: 380; height: parent.height
-        color: theme.pick("#EBEBEB", "#1F1F1F", "#000000")
+        color: page.th.pick("#EBEBEB", "#1F1F1F", "#000000")
         Rectangle {
             id: hcFill1
             x: 10; y: 14; width: 32; height: 31.3; radius: 4
-            color: backHover.hovered ? theme.rowHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "chevron-left-20"; size: 20; color: theme.onFill(hcFill1, theme.textStrong) }
+            color: backHover.hovered ? page.th.rowHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "chevron-left-20"; size: 20; color: page.th.onFill(hcFill1, page.th.textStrong) }
             HoverHandler { id: backHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: page.back() }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Back to channel list")
         }
-        Text { x: 42; y: 18.7; text: qsTr("Create team"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: theme.text }
+        Text { x: 42; y: 18.7; text: qsTr("Create team"); font.family: page.th.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: page.th.text }
         Repeater {
             model: [["template", qsTr("From template")], ["another", qsTr("From another team")], ["group", qsTr("From group")]]
             Rectangle {
@@ -72,8 +75,8 @@ Rectangle {
                 required property int index
                 readonly property bool sel: page.view === modelData[0]
                 y: 60 + index * 42; width: 380; height: 40; radius: 4
-                color: sel ? theme.hc(theme.surface, theme.hcHighlight) : navHover.hovered ? theme.pick("#F5F5F5", "#292929", "#1AEBFF") : "transparent"
-                Text { x: 40; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: nav.modelData[1]; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(nav, nav.sel ? theme.text : theme.textStrong) }
+                color: sel ? page.th.hc(page.th.surface, page.th.hcHighlight) : navHover.hovered ? page.th.pick("#F5F5F5", "#292929", "#1AEBFF") : "transparent"
+                Text { x: 40; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: nav.modelData[1]; font.family: page.th.font; font.pixelSize: 14; color: page.th.onFill(nav, nav.sel ? page.th.text : page.th.textStrong) }
                 HoverHandler { id: navHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: page.view = nav.modelData[0] }
                 Accessible.role: Accessible.RadioButton
@@ -84,8 +87,8 @@ Rectangle {
         Text {
             x: 40; y: 214
             text: qsTr("What's a team?")
-            font.family: theme.font; font.pixelSize: 13; font.underline: true
-            color: theme.brandForeground1
+            font.family: page.th.font; font.pixelSize: 13; font.underline: true
+            color: page.th.brandForeground1
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: backend.openExternal("https://go.microsoft.com/fwlink/?linkid=2275168") }
             Accessible.role: Accessible.Link
@@ -97,8 +100,8 @@ Rectangle {
         id: card
         signal clicked()
         radius: 4
-        color: cardHover.hovered ? theme.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : theme.surface
-        border.color: theme.stroke; border.width: 0.67
+        color: cardHover.hovered ? page.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : page.th.surface
+        border.color: page.th.stroke; border.width: 0.67
         HoverHandler { id: cardHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: card.clicked() }
         Accessible.role: Accessible.Button
@@ -112,8 +115,8 @@ Rectangle {
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-        Text { x: 32; y: 20; text: qsTr("Create a team from a template"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: theme.text }
-        Text { x: 32; y: 47; text: qsTr("Skip the setup and use a template to get your team engaged quickly."); font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+        Text { x: 32; y: 20; text: qsTr("Create a team from a template"); font.family: page.th.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: page.th.text }
+        Text { x: 32; y: 47; text: qsTr("Skip the setup and use a template to get your team engaged quickly."); font.family: page.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: page.th.text }
         Repeater {
             model: [{ id: "", name: qsTr("From scratch"), category: "", short_description: qsTr("We'll help you create a basic team."), icon: "" }].concat(page.templates)
             Card {
@@ -130,9 +133,9 @@ Rectangle {
                     asynchronous: true; sourceSize: Qt.size(96, 96)
                     fillMode: Image.PreserveAspectFit
                 }
-                Text { x: 72.7; y: 12.7; width: 162.7; elide: Text.ElideRight; textFormat: Text.PlainText; text: tcard.modelData.name; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-                Text { x: 72.7; y: 33.7; width: 162.7; elide: Text.ElideRight; textFormat: Text.PlainText; text: tcard.modelData.category; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
-                Text { x: 12.7; y: 76.7; width: 234.7; maximumLineCount: 2; wrapMode: Text.Wrap; elide: Text.ElideRight; textFormat: Text.PlainText; text: tcard.modelData.short_description; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
+                Text { x: 72.7; y: 12.7; width: 162.7; elide: Text.ElideRight; textFormat: Text.PlainText; text: tcard.modelData.name; font.family: page.th.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: page.th.text }
+                Text { x: 72.7; y: 33.7; width: 162.7; elide: Text.ElideRight; textFormat: Text.PlainText; text: tcard.modelData.category; font.family: page.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: page.th.text }
+                Text { x: 12.7; y: 76.7; width: 234.7; maximumLineCount: 2; wrapMode: Text.Wrap; elide: Text.ElideRight; textFormat: Text.PlainText; text: tcard.modelData.short_description; font.family: page.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: page.th.text }
             }
         }
     }
@@ -144,8 +147,8 @@ Rectangle {
         contentHeight: 196 + Math.ceil(page.ownedTeams.length / Math.max(1, Math.floor((width - 40) / 296))) * 316
         clip: true
         boundsBehavior: Flickable.StopAtBounds
-        Text { width: parent.width; y: 80; horizontalAlignment: Text.AlignHCenter; text: qsTr("Which team do you want to use?"); font.family: theme.font; font.pixelSize: 24; font.weight: Font.Bold; lineHeight: 32; lineHeightMode: Text.FixedHeight; color: theme.text }
-        Text { width: parent.width; y: 129; horizontalAlignment: Text.AlignHCenter; text: qsTr("Copy apps, settings, and channels over to your new team. Your existing team won't be changed"); font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+        Text { width: parent.width; y: 80; horizontalAlignment: Text.AlignHCenter; text: qsTr("Which team do you want to use?"); font.family: page.th.font; font.pixelSize: 24; font.weight: Font.Bold; lineHeight: 32; lineHeightMode: Text.FixedHeight; color: page.th.text }
+        Text { width: parent.width; y: 129; horizontalAlignment: Text.AlignHCenter; text: qsTr("Copy apps, settings, and channels over to your new team. Your existing team won't be changed"); font.family: page.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: page.th.text }
         Flow {
             readonly property int perRow: Math.max(1, Math.min(page.ownedTeams.length, Math.floor((parent.width - 40) / 296)))
             // Teams' grid sits 12 right of centre.
@@ -166,13 +169,13 @@ Rectangle {
                         initialsText: (acard.modelData.name || "").split(/\s+/).filter(w => w).slice(0, 2).map(w => w[0]).join("").toUpperCase()
                         photoId: "team:" + acard.modelData.id
                     }
-                    Text { x: 12.7; width: 254.7; y: 109; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: acard.modelData.name || ""; font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: theme.text }
+                    Text { x: 12.7; width: 254.7; y: 109; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: acard.modelData.name || ""; font.family: page.th.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: page.th.text }
                     Row {
                         anchors.horizontalCenter: parent.horizontalCenter; y: 161; spacing: 10
-                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: acard.modelData["public"] ? "globe-20" : "lock-closed-20-filled"; size: 12; color: theme.text }
-                        Text { text: acard.modelData["public"] ? qsTr("Public") : qsTr("Private"); font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: acard.modelData["public"] ? "globe-20" : "lock-closed-20-filled"; size: 12; color: page.th.text }
+                        Text { text: acard.modelData["public"] ? qsTr("Public") : qsTr("Private"); font.family: page.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: page.th.text }
                     }
-                    Text { x: 12.7; width: 254.7; y: 217; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; textFormat: Text.PlainText; text: acard.modelData.description || ""; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                    Text { x: 12.7; width: 254.7; y: 217; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; textFormat: Text.PlainText; text: acard.modelData.description || ""; font.family: page.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: page.th.text }
                 }
             }
         }
@@ -182,13 +185,13 @@ Rectangle {
     Item {
         visible: page.view === "group"
         x: left.width; width: parent.width - x; height: parent.height
-        Text { x: 32; y: 20; text: qsTr("Which Microsoft 365 group do you want to use?"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: theme.text }
+        Text { x: 32; y: 20; text: qsTr("Which Microsoft 365 group do you want to use?"); font.family: page.th.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: page.th.text }
         Row {
             x: 32; y: 47
-            Text { text: qsTr("This will permanently add Teams to your existing Microsoft 365 Group.") + " "; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+            Text { text: qsTr("This will permanently add Teams to your existing Microsoft 365 Group.") + " "; font.family: page.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: page.th.text }
             Text {
-                text: qsTr("Learn more"); font.family: theme.font; font.pixelSize: 14; font.underline: true; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                color: theme.brandForeground1
+                text: qsTr("Learn more"); font.family: page.th.font; font.pixelSize: 14; font.underline: true; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                color: page.th.brandForeground1
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: backend.openExternal("https://go.microsoft.com/fwlink/?linkid=2275168") }
                 Accessible.role: Accessible.Link; Accessible.name: qsTr("Learn more")
@@ -204,8 +207,8 @@ Rectangle {
         Column {
             visible: page.groupsLoaded && page.groups.length === 0
             y: 410.8; width: parent.width; spacing: 36
-            Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: qsTr("You need to own a group with fewer than %1 people to create a team from that group.").arg("10000"); font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; lineHeight: 25.7; lineHeightMode: Text.FixedHeight; color: theme.text }
-            Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("Please create a group first."); font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; lineHeight: 25.7; lineHeightMode: Text.FixedHeight; color: theme.text }
+            Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: qsTr("You need to own a group with fewer than %1 people to create a team from that group.").arg("10000"); font.family: page.th.font; font.pixelSize: 18; font.weight: Font.Bold; lineHeight: 25.7; lineHeightMode: Text.FixedHeight; color: page.th.text }
+            Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("Please create a group first."); font.family: page.th.font; font.pixelSize: 18; font.weight: Font.Bold; lineHeight: 25.7; lineHeightMode: Text.FixedHeight; color: page.th.text }
         }
         // Your groups (none in the test tenant; Teams' team cards).
         Flow {
@@ -220,9 +223,9 @@ Rectangle {
                     Accessible.name: modelData.name
                     onClicked: groupConfirm.start(modelData)
                     Avatar { x: 12.7; y: 12.7; size: 48; square: true; squareRadius: 4; name: gcard.modelData.name || "" }
-                    Text { x: 72.7; y: 12.7; width: 162.7; elide: Text.ElideRight; textFormat: Text.PlainText; text: gcard.modelData.name; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text }
-                    Text { x: 72.7; y: 33.7; width: 162.7; elide: Text.ElideRight; textFormat: Text.PlainText; text: gcard.modelData.mail; font.family: theme.font; font.pixelSize: 12; color: theme.text }
-                    Text { x: 12.7; y: 76.7; width: 234.7; maximumLineCount: 2; wrapMode: Text.Wrap; elide: Text.ElideRight; textFormat: Text.PlainText; text: gcard.modelData.description; font.family: theme.font; font.pixelSize: 12; color: theme.text }
+                    Text { x: 72.7; y: 12.7; width: 162.7; elide: Text.ElideRight; textFormat: Text.PlainText; text: gcard.modelData.name; font.family: page.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: page.th.text }
+                    Text { x: 72.7; y: 33.7; width: 162.7; elide: Text.ElideRight; textFormat: Text.PlainText; text: gcard.modelData.mail; font.family: page.th.font; font.pixelSize: 12; color: page.th.text }
+                    Text { x: 12.7; y: 76.7; width: 234.7; maximumLineCount: 2; wrapMode: Text.Wrap; elide: Text.ElideRight; textFormat: Text.PlainText; text: gcard.modelData.description; font.family: page.th.font; font.pixelSize: 12; color: page.th.text }
                 }
             }
         }
@@ -271,8 +274,8 @@ Rectangle {
         anchors.centerIn: Overlay.overlay
         modal: true; width: 600; height: 600; padding: 24
         closePolicy: Popup.CloseOnEscape
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
-        Overlay.modal: Rectangle { color: theme.pick(Qt.rgba(0, 0, 0, 0.4), Qt.rgba(0, 0, 0, 0.5)) }
+        background: FluentSurface { depth: 64; radius: 8; color: page.th.surface }
+        Overlay.modal: Rectangle { color: page.th.pick(Qt.rgba(0, 0, 0, 0.4), Qt.rgba(0, 0, 0, 0.5)) }
         readonly property var d: details || ({ channels: [], apps: [] })
         readonly property var rows: {
             // The apps' rows, laid out as Teams spaces them.
@@ -295,14 +298,14 @@ Rectangle {
             y: 0.7; width: 510.7; elide: Text.ElideRight
             textFormat: Text.PlainText
             text: templateDialog.template ? templateDialog.template.name : ""
-            font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; lineHeight: 28; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            font.family: page.th.font; font.pixelSize: 18; font.weight: Font.Bold; lineHeight: 28; lineHeightMode: Text.FixedHeight
+            color: page.th.text
         }
         Rectangle {
             id: hcFill2
             x: 518.7; width: 32; height: 31.3; radius: 4
-            color: tclose.hovered ? theme.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(hcFill2, theme.textStrong) }
+            color: tclose.hovered ? page.th.menuHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: page.th.onFill(hcFill2, page.th.textStrong) }
             HoverHandler { id: tclose; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: templateDialog.close() }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
@@ -311,17 +314,17 @@ Rectangle {
             y: 40; width: 550.7; wrapMode: Text.Wrap
             textFormat: Text.PlainText
             text: templateDialog.details ? templateDialog.details.description : (templateDialog.template ? templateDialog.template.description : "")
-            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            font.family: page.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+            color: page.th.text
         }
-        FluentIcon { visible: !!templateDialog.details; x: 10.3; y: 105; name: "channel-20-filled"; size: 20; color: theme.text }
-        Text { visible: !!templateDialog.details; x: 40; y: 105; textFormat: Text.PlainText; text: qsTr("%1 channels").arg((templateDialog.d.channels || []).length); font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+        FluentIcon { visible: !!templateDialog.details; x: 10.3; y: 105; name: "channel-20-filled"; size: 20; color: page.th.text }
+        Text { visible: !!templateDialog.details; x: 40; y: 105; textFormat: Text.PlainText; text: qsTr("%1 channels").arg((templateDialog.d.channels || []).length); font.family: page.th.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: page.th.text }
         Repeater {
             model: templateDialog.d.listed_channels || []
-            Text { required property var modelData; required property int index; x: 40; y: 151 + index * 20; width: 220; elide: Text.ElideRight; textFormat: Text.PlainText; text: modelData.displayName; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
+            Text { required property var modelData; required property int index; x: 40; y: 151 + index * 20; width: 220; elide: Text.ElideRight; textFormat: Text.PlainText; text: modelData.displayName; font.family: page.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: page.th.text }
         }
-        FluentIcon { visible: !!templateDialog.details; x: 278; y: 105; name: "apps-20-filled"; size: 20; color: theme.text }
-        Text { visible: !!templateDialog.details; x: 305.3; y: 105; textFormat: Text.PlainText; text: qsTr("%1 apps").arg(templateDialog.details ? templateDialog.details.app_ids.length : 0); font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+        FluentIcon { visible: !!templateDialog.details; x: 278; y: 105; name: "apps-20-filled"; size: 20; color: page.th.text }
+        Text { visible: !!templateDialog.details; x: 305.3; y: 105; textFormat: Text.PlainText; text: qsTr("%1 apps").arg(templateDialog.details ? templateDialog.details.app_ids.length : 0); font.family: page.th.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: page.th.text }
         Repeater {
             model: templateDialog.rows
             Item {
@@ -332,8 +335,8 @@ Rectangle {
                     id: hcFill3
                     visible: arow.modelData.expandable
                     x: 281.3; width: 24; height: 23.3; radius: 4
-                    color: foldHover.hovered ? theme.menuHover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: templateDialog.folded[arow.modelData.app.id] ? "chevron-right-16" : "chevron-down-16"; size: 14; color: theme.onFill(hcFill3, theme.textStrong) }
+                    color: foldHover.hovered ? page.th.menuHover : "transparent"
+                    FluentIcon { anchors.centerIn: parent; name: templateDialog.folded[arow.modelData.app.id] ? "chevron-right-16" : "chevron-down-16"; size: 14; color: page.th.onFill(hcFill3, page.th.textStrong) }
                     HoverHandler { id: foldHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { const f = Object.assign({}, templateDialog.folded); f[arow.modelData.app.id] = !f[arow.modelData.app.id]; templateDialog.folded = f } }
                     Accessible.role: Accessible.Button
@@ -341,18 +344,18 @@ Rectangle {
                 }
                 Image { x: 305.3; width: 20; height: 20; source: { backend.emoticonsVersion; return backend.appPicture(arow.modelData.app.icon || "") }
                     asynchronous: true; sourceSize: Qt.size(40, 40); fillMode: Image.PreserveAspectFit }
-                Text { x: 339.3; y: arow.modelData.expandable ? 7.4 : 4; textFormat: Text.PlainText; text: arow.modelData.app.name; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
+                Text { x: 339.3; y: arow.modelData.expandable ? 7.4 : 4; textFormat: Text.PlainText; text: arow.modelData.app.name; font.family: page.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: page.th.text }
                 Repeater {
                     model: arow.modelData.items
-                    Text { required property var modelData; required property int index; x: 339.3; y: 30.7 + index * 24; textFormat: Text.PlainText; text: modelData; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
+                    Text { required property var modelData; required property int index; x: 339.3; y: 30.7 + index * 24; textFormat: Text.PlainText; text: modelData; font.family: page.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: page.th.text }
                 }
             }
         }
         Rectangle {
             id: hcFill4
             anchors.right: parent.right; y: 520; width: 135.9; height: 31.3; radius: 4
-            color: !templateDialog.details ? theme.bgDisabled : useHover.hovered ? theme.brandHover : theme.brandFill
-            Text { anchors.centerIn: parent; text: qsTr("Use this template"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill4, templateDialog.details ? theme.textOnBrand : theme.disabled) }
+            color: !templateDialog.details ? page.th.bgDisabled : useHover.hovered ? page.th.brandHover : page.th.brandFill
+            Text { anchors.centerIn: parent; text: qsTr("Use this template"); font.family: page.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: page.th.onFill(hcFill4, templateDialog.details ? page.th.textOnBrand : page.th.disabled) }
             HoverHandler { id: useHover; enabled: !!templateDialog.details; cursorShape: Qt.PointingHandCursor }
             TapHandler {
                 enabled: !!templateDialog.details

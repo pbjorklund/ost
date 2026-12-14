@@ -621,6 +621,17 @@ jobs:
           if grep -E -i 'error while loading shared libraries|cannot open shared object|Cannot load library|Could not (load|find) the Qt platform plugin|module "[^"]*" is not installed|plugin cannot be loaded|failed to load component' "$log"; then
             echo "::error::the Flatpak's ost-desktop is missing a library, plugin or QML module"; exit 1
           fi
+          # A local page in Qt WebEngine, with script run in it (ost-desktop
+          # --check-web, TASK-0794): its helper process and resources work.
+          set +e
+          timeout -k 5 120 flatpak run --user --command=ost-desktop \
+            --env=QT_QPA_PLATFORM=offscreen --env=QTWEBENGINE_DISABLE_SANDBOX=1 --env=BROWSER=/bin/true \
+            --no-talk-name=org.freedesktop.portal.Desktop "$app" --check-web >"$T/check-web.log" 2>&1
+          status=$?
+          set -e
+          echo "== the Flatpak's ost-desktop --check-web: exit $status"
+          grep 'check-web:' "$T/check-web.log" || cat "$T/check-web.log"
+          [ "$status" = 0 ] || { echo "::error::the Flatpak's ost-desktop can't show a page in Qt WebEngine (--check-web: exit $status)"; exit 1; }
       - if: steps.has.outputs.yes == 'true' && always()
         name: Uninstall the bundle
         run: flatpak uninstall --user --noninteractive io.github.RandyNorthrup.ost || true

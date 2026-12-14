@@ -29,6 +29,7 @@ pub(super) fn own_threads(in_call: bool, thread: impl FnOnce() -> String) -> Vec
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

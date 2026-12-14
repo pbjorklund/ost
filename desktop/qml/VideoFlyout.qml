@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls
@@ -25,6 +26,8 @@ import com.ost.desktop
 // 240 wide) — and "More avatar settings" (14 px, a 32 px row).
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// The call's camera is on (the preview is then the call's own video).
     property bool cameraOn: false
     signal moreVideoSettings()
@@ -42,7 +45,7 @@ Popup {
     width: 359.3
     height: col.implicitHeight + 27.4
     padding: 0
-    background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+    background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
 
     property var cameras: []
     property string current: ""
@@ -86,13 +89,13 @@ Popup {
         Rectangle {
             visible: root.avatarOn
             width: 326; height: visible ? 180 : 0; topLeftRadius: 4; topRightRadius: 4
-            color: theme.pick("#F0F0F0", "#1F1F1F", "#000000")
+            color: root.th.pick("#F0F0F0", "#1F1F1F", "#000000")
             Rectangle {
                 id: offButton
                 anchors.horizontalCenter: parent.horizontalCenter; y: 42.5
                 width: offText.implicitWidth + 24; height: 25; radius: 4
-                color: offHover.hovered ? theme.rowHover : parent.color; border.color: theme.stroke
-                Text { id: offText; anchors.centerIn: parent; text: qsTr("Turn off Avatars"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(offButton, theme.text) }
+                color: offHover.hovered ? root.th.rowHover : parent.color; border.color: root.th.stroke
+                Text { id: offText; anchors.centerIn: parent; text: qsTr("Turn off Avatars"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(offButton, root.th.text) }
                 HoverHandler { id: offHover; cursorShape: Qt.PointingHandCursor }
                 // Teams: your video off, then your camera back.
                 TapHandler { onTapped: { root.turnOffVideo(); videoEffects.setAvatarCamera(false); root.close() } }
@@ -104,8 +107,8 @@ Popup {
                 width: 240; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
                 text: qsTr("This removes your avatars from view, and starts video preview. \u2060Your video preview is only visible to you.")
-                font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
-                color: theme.textSecondary
+                font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold
+                color: root.th.textSecondary
             }
         }
         Item {
@@ -114,8 +117,8 @@ Popup {
             Text {
                 y: 8; height: 32; verticalAlignment: Text.AlignVCenter
                 text: qsTr("More avatar settings")
-                font.family: theme.font; font.pixelSize: 14
-                color: masHover.hovered ? theme.text : theme.textStrong
+                font.family: root.th.font; font.pixelSize: 14
+                color: masHover.hovered ? root.th.text : root.th.textStrong
                 HoverHandler { id: masHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { root.close(); root.moreAvatarSettings() } }
                 Accessible.role: Accessible.Button
@@ -125,7 +128,7 @@ Popup {
         Rectangle {
             visible: !root.avatarOn
             width: 326; height: visible ? 180 : 0; radius: 4
-            color: theme.pane
+            color: root.th.pane
             clip: true
             VideoFrame {
                 id: preview
@@ -139,8 +142,8 @@ Popup {
                 visible: !preview.visible
                 anchors.centerIn: parent
                 text: root.tab === "avatars" ? (videoEffects.avatarId ? "" : qsTr("Select an avatar")) : root.cameras.length === 0 ? qsTr("No camera is connected") : qsTr("Starting camera...")
-                font.family: theme.font; font.pixelSize: 14
-                color: theme.textSecondary
+                font.family: root.th.font; font.pixelSize: 14
+                color: root.th.textSecondary
             }
         }
         // Teams' tabs (32 high) when it has avatars.
@@ -159,13 +162,13 @@ Popup {
                         x: 6; y: 6; height: 20; verticalAlignment: Text.AlignVCenter
                         textFormat: Text.PlainText
                         text: ftb.modelData.t
-                        font.family: theme.font; font.pixelSize: 14; font.weight: ftb.chosen ? Font.DemiBold : Font.Normal
-                        color: ftb.chosen || ftbHover.hovered ? theme.text : theme.textStrong
+                        font.family: root.th.font; font.pixelSize: 14; font.weight: ftb.chosen ? Font.DemiBold : Font.Normal
+                        color: ftb.chosen || ftbHover.hovered ? root.th.text : root.th.textStrong
                     }
                     Rectangle {
                         visible: ftb.chosen || ftbHover.hovered
                         x: 6; y: 28; width: ftbText.implicitWidth; height: 3; radius: 1.5
-                        color: ftb.chosen ? theme.brand : theme.strokeHover
+                        color: ftb.chosen ? root.th.brand : root.th.strokeHover
                     }
                     HoverHandler { id: ftbHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.tab = ftb.modelData.k }
@@ -194,14 +197,14 @@ Popup {
             }
             BusyIndicator { visible: !avatarHost.listed; running: visible; anchors.horizontalCenter: parent.horizontalCenter; height: visible ? 40 : 0 }
             Item { width: 326; height: 10 }
-            Rectangle { width: 326; height: 1 / Screen.devicePixelRatio; color: theme.divider }
+            Rectangle { width: 326; height: 1 / Screen.devicePixelRatio; color: root.th.divider }
             Item {
                 width: 326; height: 32
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     text: qsTr("More avatar settings")
-                    font.family: theme.font; font.pixelSize: 14
-                    color: mas2Hover.hovered ? theme.text : theme.textStrong
+                    font.family: root.th.font; font.pixelSize: 14
+                    color: mas2Hover.hovered ? root.th.text : root.th.textStrong
                     HoverHandler { id: mas2Hover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { root.close(); root.moreAvatarSettings() } }
                     Accessible.role: Accessible.Button
@@ -212,9 +215,9 @@ Popup {
             Rectangle {
                 id: turnOn
                 x: 3; width: 320; height: 32; radius: 4
-                color: onHover.hovered ? theme.brandHover : theme.brandFill
+                color: onHover.hovered ? root.th.brandHover : root.th.brandFill
                 opacity: videoEffects.avatarId ? 1 : 0.5
-                Text { anchors.centerIn: parent; text: qsTr("Turn on avatars"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(turnOn, "white") }
+                Text { anchors.centerIn: parent; text: qsTr("Turn on avatars"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(turnOn, "white") }
                 HoverHandler { id: onHover; cursorShape: Qt.PointingHandCursor }
                 // Teams: the avatar becomes the camera, your video goes on
                 // with it, and the flyout closes.
@@ -239,8 +242,8 @@ Popup {
         Text {
             width: 326; height: 16; verticalAlignment: Text.AlignVCenter
             text: qsTr("Camera")
-            font.family: theme.font; font.pixelSize: 12
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 12
+            color: root.th.text
         }
         Repeater {
             model: root.cameras
@@ -249,14 +252,14 @@ Popup {
                 required property var modelData
                 readonly property bool chosen: root.current === modelData.path
                 width: 326; height: 34.3
-                FluentIcon { x: 4; anchors.verticalCenter: parent.verticalCenter; name: row.chosen ? "radio-on-20" : "radio-off-20"; size: 20; color: row.chosen ? theme.brand : theme.textSecondary }
+                FluentIcon { x: 4; anchors.verticalCenter: parent.verticalCenter; name: row.chosen ? "radio-on-20" : "radio-off-20"; size: 20; color: row.chosen ? root.th.brand : root.th.textSecondary }
                 Text {
                     x: 26; anchors.verticalCenter: parent.verticalCenter; width: 300
                     elide: Text.ElideRight
                     textFormat: Text.PlainText
                     text: row.modelData.name
-                    font.family: theme.font; font.pixelSize: 14
-                    color: row.chosen ? theme.text : theme.textSecondary
+                    font.family: root.th.font; font.pixelSize: 14
+                    color: row.chosen ? root.th.text : root.th.textSecondary
                 }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler {
@@ -274,13 +277,13 @@ Popup {
             }
         }
         Item { width: 326; height: 10 }
-        Rectangle { width: 326; height: 1 / Screen.devicePixelRatio; color: theme.divider }
+        Rectangle { width: 326; height: 1 / Screen.devicePixelRatio; color: root.th.divider }
         Item { width: 326; height: 10 }
         Text {
             width: 326; height: 16; verticalAlignment: Text.AlignVCenter
             text: qsTr("Backgrounds")
-            font.family: theme.font; font.pixelSize: 12
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 12
+            color: root.th.text
         }
         Item { width: 326; height: 10 }
         Row {
@@ -315,7 +318,7 @@ Popup {
             }
         }
         Item { width: 326; height: 10 }
-        Rectangle { width: 326; height: 1 / Screen.devicePixelRatio; color: theme.divider }
+        Rectangle { width: 326; height: 1 / Screen.devicePixelRatio; color: root.th.divider }
         Item { width: 326; height: 10.6 }
         FlyoutSwitch {
             label: qsTr("Adjust brightness")
@@ -328,15 +331,15 @@ Popup {
             onToggled: videoEffects.setSoftFocus(!checked)
         }
         Item { width: 326; height: 10 }
-        Rectangle { width: 326; height: 1 / Screen.devicePixelRatio; color: theme.divider }
+        Rectangle { width: 326; height: 1 / Screen.devicePixelRatio; color: root.th.divider }
         Item { width: 326; height: 8.7 }
         Item {
             width: 326; height: 32
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("More video effects and settings")
-                font.family: theme.font; font.pixelSize: 14
-                color: mvHover.hovered ? theme.text : theme.textStrong
+                font.family: root.th.font; font.pixelSize: 14
+                color: mvHover.hovered ? root.th.text : root.th.textStrong
             }
             HoverHandler { id: mvHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: { root.close(); root.moreVideoSettings() } }
@@ -358,19 +361,19 @@ Popup {
             y: 8.7; height: 18.7; verticalAlignment: Text.AlignVCenter
             textFormat: Text.PlainText
             text: fs.label
-            font.family: theme.font; font.pixelSize: 14
-            color: theme.textStrong
+            font.family: root.th.font; font.pixelSize: 14
+            color: root.th.textStrong
         }
         Rectangle {
             x: 286; y: 8; width: 40; height: 20; radius: 10
-            color: fs.checked ? (swHover.hovered ? theme.brandHover : theme.checkedFill) : "transparent"
-            border.color: fs.checked ? "transparent" : theme.textSecondary
+            color: fs.checked ? (swHover.hovered ? root.th.brandHover : root.th.checkedFill) : "transparent"
+            border.color: fs.checked ? "transparent" : root.th.textSecondary
             border.width: 0.67
             Rectangle {
                 width: 14.4; height: 14.4; radius: 7.2
                 anchors.verticalCenter: parent.verticalCenter
                 x: (fs.checked ? 20.67 : 0.67) + 9 - 7.2
-                color: fs.checked ? theme.hc("white", "#1AEBFF") : theme.textSecondary
+                color: fs.checked ? root.th.hc("white", "#1AEBFF") : root.th.textSecondary
             }
             HoverHandler { id: swHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: fs.toggled() }

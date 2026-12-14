@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 
@@ -25,6 +26,8 @@ import QtQuick.Controls
 //   for meeting audio."
 Item {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// call_phone_json, parsed.
     property var phone: ({})
     /// "callMe", "dialIn" or "" (Teams' dialogContentState), chosen on open.
@@ -90,7 +93,7 @@ Item {
     // The overlay closes the dialog on a click outside (closeOnOutsideClick).
     Rectangle {
         anchors.fill: parent
-        color: theme.pick(Qt.rgba(37 / 255, 36 / 255, 36 / 255, 0.75), Qt.rgba(0, 0, 0, 0.5), Qt.rgba(0, 0, 0, 0.75))
+        color: root.th.pick(Qt.rgba(37 / 255, 36 / 255, 36 / 255, 0.75), Qt.rgba(0, 0, 0, 0.5), Qt.rgba(0, 0, 0, 0.75))
         TapHandler { onTapped: root.close() }
     }
     FluentSurface {
@@ -99,7 +102,7 @@ Item {
         height: content.implicitHeight + 27 + 32
         anchors.centerIn: parent
         radius: 8
-        color: theme.surface
+        color: root.th.surface
         depth: 64
         TapHandler {}
         Column {
@@ -110,17 +113,17 @@ Item {
                 Text {
                     textFormat: Text.PlainText
                     text: root.header
-                    font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold
+                    font.family: root.th.font; font.pixelSize: 18; font.weight: Font.Bold
                     lineHeight: 25.7; lineHeightMode: Text.FixedHeight
-                    color: theme.text
+                    color: root.th.text
                     Accessible.role: Accessible.Heading
                     Accessible.name: text
                 }
                 Rectangle {
                     id: hcFill1
                     x: parent.width + 32 - 24 - 32; y: -3; width: 32; height: 32; radius: 4
-                    color: closeHover.hovered ? theme.menuHover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 14; color: theme.onFill(hcFill1, theme.text) }
+                    color: closeHover.hovered ? root.th.menuHover : "transparent"
+                    FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 14; color: root.th.onFill(hcFill1, root.th.text) }
                     HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.close() }
                     ToolTip.visible: closeHover.hovered
@@ -137,9 +140,9 @@ Item {
                 textFormat: Text.PlainText
                 text: root.subheader
                 wrapMode: Text.Wrap
-                font.family: theme.font; font.pixelSize: 12
+                font.family: root.th.font; font.pixelSize: 12
                 lineHeight: 16; lineHeightMode: Text.FixedHeight
-                color: root.failed && root.view === "callMe" ? theme.redForeground1 : theme.text
+                color: root.failed && root.view === "callMe" ? root.th.redForeground1 : root.th.text
                 Accessible.role: Accessible.StaticText
                 Accessible.name: text
             }
@@ -152,14 +155,14 @@ Item {
                 Item { width: 1; height: 20 }
                 Rectangle {
                     width: parent.width; height: 32; radius: 4
-                    color: theme.inputFilled
-                    border.width: theme.highContrast ? 1 : 0; border.color: theme.stroke
+                    color: root.th.inputFilled
+                    border.width: root.th.highContrast ? 1 : 0; border.color: root.th.stroke
                     TextInput {
                         id: numberBox
                         x: 12; width: parent.width - 24 - (root.failed ? 24 : 0)
                         anchors.verticalCenter: parent.verticalCenter
-                        font.family: theme.font; font.pixelSize: 14
-                        color: theme.text
+                        font.family: root.th.font; font.pixelSize: 14
+                        color: root.th.text
                         selectByMouse: true
                         clip: true
                         // Teams formats the number once the box loses focus.
@@ -170,7 +173,7 @@ Item {
                             visible: !parent.text && !parent.preeditText
                             text: qsTr("Enter phone number")
                             font: parent.font
-                            color: theme.textSecondary
+                            color: root.th.textSecondary
                         }
                         Accessible.role: Accessible.EditableText
                         Accessible.name: qsTr("Enter phone number")
@@ -179,13 +182,13 @@ Item {
                         visible: root.failed
                         anchors.right: parent.right; anchors.rightMargin: 10
                         anchors.verticalCenter: parent.verticalCenter
-                        name: "error-circle-20-filled"; size: 16; color: theme.redForeground1
+                        name: "error-circle-20-filled"; size: 16; color: root.th.redForeground1
                     }
                     // Fluent's focused input: a 2 px brand line under it.
                     Rectangle {
                         visible: numberBox.activeFocus
                         anchors.bottom: parent.bottom; width: parent.width; height: 2
-                        color: theme.brand
+                        color: root.th.brand
                         bottomLeftRadius: 4; bottomRightRadius: 4
                     }
                 }
@@ -194,12 +197,12 @@ Item {
                     id: callMeButton
                     readonly property bool usable: JSON.parse(callBackend.phoneNumberCheck(numberBox.text)).enabled
                     width: parent.width; height: 32; radius: 4
-                    color: !usable ? theme.bgDisabled : cmHover.hovered ? theme.brandHover : theme.brandFill
+                    color: !usable ? root.th.bgDisabled : cmHover.hovered ? root.th.brandHover : root.th.brandFill
                     Text {
                         anchors.centerIn: parent
                         text: qsTr("Call me")
-                        font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                        color: callMeButton.usable ? theme.onFill(callMeButton, theme.textOnBrand) : theme.disabled
+                        font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                        color: callMeButton.usable ? root.th.onFill(callMeButton, root.th.textOnBrand) : root.th.disabled
                     }
                     HoverHandler { id: cmHover; cursorShape: callMeButton.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
                     TapHandler { enabled: callMeButton.usable; onTapped: root.callMe() }
@@ -213,25 +216,26 @@ Item {
                     Item { width: 1; height: 16 }
                     Text {
                         text: qsTr("Favorites")
-                        font.family: theme.font; font.pixelSize: 12
+                        font.family: root.th.font; font.pixelSize: 12
                         lineHeight: 16; lineHeightMode: Text.FixedHeight
-                        color: theme.text
+                        color: root.th.text
                     }
                     Item { width: 1; height: 8 }
                     Repeater {
                         model: root.favorites
                         Rectangle {
+                            id: numberRow
                             required property string modelData
                             width: parent.width; height: 48; radius: 4
-                            color: favHover.hovered ? theme.menuHover : "transparent"
-                            Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: modelData }
+                            color: favHover.hovered ? root.th.menuHover : "transparent"
+                            Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: numberRow.modelData }
                             Column {
                                 x: 52; anchors.verticalCenter: parent.verticalCenter
-                                Text { textFormat: Text.PlainText; text: modelData; font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                                Text { text: qsTr("Other"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                                Text { textFormat: Text.PlainText; text: numberRow.modelData; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+                                Text { text: qsTr("Other"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
                             }
                             HoverHandler { id: favHover; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: { numberBox.text = modelData; root.callMe() } }
+                            TapHandler { onTapped: { numberBox.text = numberRow.modelData; root.callMe() } }
                             Accessible.role: Accessible.Button
                             Accessible.name: modelData
                         }
@@ -251,10 +255,10 @@ Item {
                     Text {
                         textFormat: Text.PlainText
                         text: root.dial ? root.dial.toll : ""
-                        font.family: theme.font; font.pixelSize: 14
+                        font.family: root.th.font; font.pixelSize: 14
                         lineHeight: 20; lineHeightMode: Text.FixedHeight
                         font.underline: tollHover.hovered
-                        color: theme.brandLink
+                        color: root.th.brandLink
                         HoverHandler { id: tollHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: backend.openExternal("tel:" + root.dial.toll) }
                         Accessible.role: Accessible.Link
@@ -262,9 +266,9 @@ Item {
                     }
                     Text {
                         text: qsTr(" (Toll)")
-                        font.family: theme.font; font.pixelSize: 14
+                        font.family: root.th.font; font.pixelSize: 14
                         lineHeight: 20; lineHeightMode: Text.FixedHeight
-                        color: theme.text
+                        color: root.th.text
                     }
                 }
                 Row {
@@ -272,10 +276,10 @@ Item {
                     Text {
                         textFormat: Text.PlainText
                         text: root.dial ? root.dial.tollFree : ""
-                        font.family: theme.font; font.pixelSize: 14
+                        font.family: root.th.font; font.pixelSize: 14
                         lineHeight: 20; lineHeightMode: Text.FixedHeight
                         font.underline: tollFreeHover.hovered
-                        color: theme.brandLink
+                        color: root.th.brandLink
                         HoverHandler { id: tollFreeHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: backend.openExternal("tel:" + root.dial.tollFree) }
                         Accessible.role: Accessible.Link
@@ -283,18 +287,18 @@ Item {
                     }
                     Text {
                         text: qsTr(" (Toll-Free)")
-                        font.family: theme.font; font.pixelSize: 14
+                        font.family: root.th.font; font.pixelSize: 14
                         lineHeight: 20; lineHeightMode: Text.FixedHeight
-                        color: theme.text
+                        color: root.th.text
                     }
                 }
                 Text {
                     visible: !!root.dial && root.dial.localNumbersUrl.length > 0
                     text: qsTr("Get local numbers")
-                    font.family: theme.font; font.pixelSize: 14
+                    font.family: root.th.font; font.pixelSize: 14
                     lineHeight: 20; lineHeightMode: Text.FixedHeight
                     font.underline: localHover.hovered
-                    color: theme.brandLink
+                    color: root.th.brandLink
                     HoverHandler { id: localHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: backend.openExternal(root.dial.localNumbersUrl) }
                     Accessible.role: Accessible.Link
@@ -304,9 +308,9 @@ Item {
                     visible: !!root.dial
                     textFormat: Text.PlainText
                     text: root.dial ? root.dial.conferenceText : ""
-                    font.family: theme.font; font.pixelSize: 14
+                    font.family: root.th.font; font.pixelSize: 14
                     lineHeight: 20; lineHeightMode: Text.FixedHeight
-                    color: theme.text
+                    color: root.th.text
                 }
                 // Teams keeps the dial-in block at least 122 tall
                 // (hasDialInMinHeight) with the button 75 in.
@@ -327,22 +331,22 @@ Item {
                 Item { width: 1; height: 20 }
                 Rectangle {
                     width: parent.width; height: 48; radius: 4
-                    color: theme.pane
+                    color: root.th.pane
                     Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: root.phone.number || "" }
                     Text {
                         x: 52; anchors.verticalCenter: parent.verticalCenter
                         textFormat: Text.PlainText
                         text: root.phone.number || ""
-                        font.family: theme.font; font.pixelSize: 14
-                        color: theme.text
+                        font.family: root.th.font; font.pixelSize: 14
+                        color: root.th.text
                     }
                     Text {
                         visible: root.calling
                         anchors.right: parent.right; anchors.rightMargin: 12
                         anchors.verticalCenter: parent.verticalCenter
                         text: qsTr("Calling...")
-                        font.family: theme.font; font.pixelSize: 12
-                        color: theme.text
+                        font.family: root.th.font; font.pixelSize: 12
+                        color: root.th.text
                     }
                     Rectangle {
                         id: hcFill2
@@ -350,9 +354,9 @@ Item {
                         anchors.right: parent.right; anchors.rightMargin: 8
                         anchors.verticalCenter: parent.verticalCenter
                         width: discText.implicitWidth + 24; height: 32; radius: 4
-                        color: discHover.hovered ? theme.menuHover : theme.surface
-                        border.color: theme.stroke; border.width: 1
-                        Text { id: discText; anchors.centerIn: parent; text: qsTr("Disconnect"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, theme.text) }
+                        color: discHover.hovered ? root.th.menuHover : root.th.surface
+                        border.color: root.th.stroke; border.width: 1
+                        Text { id: discText; anchors.centerIn: parent; text: qsTr("Disconnect"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill2, root.th.text) }
                         HoverHandler { id: discHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: { callBackend.disconnectPhoneAudio(); root.close() } }
                         Accessible.role: Accessible.Button
@@ -375,9 +379,9 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             text: lb.label
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
             font.underline: true
-            color: lbHover.hovered ? theme.text : theme.textStrong
+            color: lbHover.hovered ? root.th.text : root.th.textStrong
         }
         HoverHandler { id: lbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: lb.clicked() }

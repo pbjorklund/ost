@@ -415,6 +415,7 @@ pub async fn prepare(_cache_dir: &Path) -> anyhow::Result<()> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

@@ -123,6 +123,7 @@ fn instance_socket_in(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod instance_socket_tests {
     use super::instance_socket_in;
     use std::os::unix::fs::PermissionsExt;
@@ -1332,6 +1333,7 @@ mod calendar_logic;
 pub(crate) mod calling;
 #[path = "backend_calling_logic.rs"]
 mod calling_logic;
+use calling_logic::ReofferStep;
 #[path = "backend_chat.rs"]
 mod chat;
 #[path = "backend_chat_logic.rs"]
@@ -1605,6 +1607,15 @@ struct MoveUndo {
 struct CallSlot {
     ringing: Option<IncomingCall>,
     active: Option<ActiveCall>,
+    /// The call accepted here while its answer is out (its id, "" when it
+    /// has none). Teams' window is up from the accept (connecting), so
+    /// another device taking the call first ends it on "Call was answered
+    /// by <name>" (raced on testpc2 2026-12-12: Teams desktop's accept
+    /// lost to OST's, and OST's answer got a 412 when Teams' won).
+    answering: Option<String>,
+    /// That loss's end came: the answer's failure (its 412) is the loss's,
+    /// not an error to show.
+    answer_lost: bool,
     outgoing: Option<OutgoingCall>,
     /// The meeting we're moving out of (to a breakout room or back): its
     /// media is off, and it is left once the next meeting answers.
@@ -1623,6 +1634,10 @@ struct CallSlot {
     /// The callback tags of the calls we moved out of: their events
     /// (their conversation ending as we leave) are theirs.
     left_tags: Vec<String>,
+    /// The call shown is being transferred blind (not to voicemail, no
+    /// ring back): its acceptance ends it for us, as Teams' BlindTransfer
+    /// resolves on transferAcceptance; others wait for the completion.
+    blind_transfer_out: bool,
     /// rosterUpdates that came while a meeting was still joining (no call
     /// here yet), with when and their call's callback tag: our own mute in
     /// those of the joined call is applied once the join shows
@@ -1728,21 +1743,68 @@ impl CallSlot {
         self.left_tags.extend(tag.map(str::to_string));
     }
 
+    /// The mute the window shows for the call shown (answered, else
+    /// placed), which a call that takes over from it carries on.
+    fn shown_mute(&self) -> bool {
+        carried_mute(
+            self.active.as_ref().map(|c| c.is_muted()),
+            self.outgoing.as_ref().map(|c| c.is_muted()),
+        )
+    }
+
+    /// The call a transfer to us placed takes over (`take_transfer`): the
+    /// answered call we leave is superseded (it ends on its own, and its
+    /// late events aren't the new call's), the placed one's events are left
+    /// behind; the mute to carry over, as the window showed it.
+    fn transfer_hand_over(&mut self) -> bool {
+        let muted = self.shown_mute();
+        if let Some(c) = self.active.take() {
+            self.supersede_answered(c.call_tag());
+        }
+        if let Some(old) = self.outgoing.take() {
+            self.left_tags.push(old.call_tag().to_string());
+        }
+        muted
+    }
+
     /// The call shown is over for us (parked, transferred away): gone, its
     /// late events (its callback tag, placed or answered: TASK-0661) not
-    /// those of a held call that comes back.
-    fn drop_shown(&mut self) {
-        if let Some(c) = self.active.take() {
+    /// those of a held call that comes back. Returns it, to be left
+    /// ([`leave_dropped`]): the service doesn't end it for us.
+    fn drop_shown(&mut self) -> Dropped {
+        self.blind_transfer_out = false;
+        // A held call comes back in its place (call waiting): the leaving
+        // call's media, ended later off the lock, mustn't take the shared
+        // echo canceller and send estimate with it.
+        let restoring = self.waiting_held.is_some();
+        let active = self.active.take();
+        if let Some(c) = &active {
             self.left_tags.extend(c.call_tag().map(str::to_string));
+            if restoring {
+                c.supersede_media();
+            }
         }
-        if let Some(c) = self.outgoing.take() {
+        let outgoing = self.outgoing.take();
+        if let Some(c) = &outgoing {
             self.left_tags.push(c.call_tag().to_string());
+            if restoring {
+                c.supersede_media();
+            }
         }
+        Dropped { active, outgoing }
     }
 
     /// Whether an event (by its callback tag) is a call's we left.
     fn is_left_call_event(&self, tag: Option<&str>) -> bool {
         tag.is_some_and(|t| self.left_tags.iter().any(|l| l == t))
+    }
+
+    /// Whether an end is the call's whose answer is out (by its id, when
+    /// both have one).
+    fn ends_answering(&self, call_id: Option<&str>) -> bool {
+        self.answering
+            .as_deref()
+            .is_some_and(|a| a.is_empty() || call_id.is_none_or(|id| id == a))
     }
 
     fn ends_unanswered_call(&self, call_id: Option<&str>, tagged: bool) -> bool {
@@ -2558,124 +2620,6 @@ async fn stop_screen() -> anyhow::Result<()> {
     })
     .await
     .context("The call has ended")?
-}
-
-/// Teams' reply to a re-offer of ours (camera or screen). Returns false
-/// when it isn't one (some other mediaAnswer), so the event is handled as
-/// before.
-async fn reoffer_reply(
-    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
-    reply: anyhow::Result<teams_cli::calling::incoming::ReofferAnswer>,
-) -> bool {
-    let generation = call_generation();
-    // The answer is taken by the call whose re-offer waits, at once (a
-    // token refresh for its acknowledgement is awaited only after, and the
-    // acknowledgement goes to that call only).
-    let mut guard = call_slot().lock().await;
-    let slot = &mut *guard;
-    let pending = slot.share_pending.take();
-    let Some(mut call) = MediaCall::of(slot).filter(|c| c.reoffer_pending()) else {
-        slot.share_pending = pending;
-        return false;
-    };
-    let answered = media_call_id(&call);
-    // The answer's acknowledgement link: acknowledged once the slot is let go.
-    let mut ack = None;
-    let outcome = match reply {
-        Ok(answer) => {
-            ack = answer.ack.clone();
-            call.take_reoffer_answer(&answer.sdp)
-        }
-        Err(e) => {
-            call.cancel_reoffer();
-            Err(e)
-        }
-    };
-    // What the UI shows afterwards: (camera, sharing), when they change.
-    // A camera that didn't start counts as Teams counts a busy camera.
-    let mut camera_start = false;
-    let result: anyhow::Result<(Option<bool>, Option<bool>)> = match (outcome, pending) {
-        (Ok((Reoffer::Share(true), true)), Some((capture, frames))) => call
-            .start_share(capture, frames)
-            .map(|()| (None, Some(true))),
-        (Ok((Reoffer::Share(true), _)), _) => {
-            Err(anyhow::anyhow!("The call didn't take your screen"))
-        }
-        (Ok((Reoffer::Share(false), _)), _) => Ok((None, Some(false))),
-        (Ok((Reoffer::Camera(true), true)), _) => {
-            camera_start = true;
-            call.set_camera(true).map(|()| (Some(true), None))
-        }
-        (Ok((Reoffer::Camera(true), false)), _) => {
-            Err(anyhow::anyhow!("The call didn't take your camera"))
-        }
-        (Ok((Reoffer::Camera(false), _)), _) => Ok((Some(false), None)),
-        (Ok((Reoffer::Unmixed(on), taken)), _) => {
-            tracing::info!(
-                asked = on,
-                taken,
-                "spatial audio: meeting audio renegotiated"
-            );
-            Ok((None, None))
-        }
-        (Err(e), _) => Err(e),
-    };
-    // A meeting is told what our camera and sharing lines now do, as Teams
-    // does, so its roster shows them and others can ask for them.
-    drop(guard);
-    // The window shows it at once, for this call only (the call shown may
-    // change while the acknowledgement is out).
-    match result {
-        Ok((camera, sharing)) => {
-            tracing::info!(?camera, ?sharing, "media changed");
-            let _ = qt.queue(move |mut this| {
-                if call_generation() != generation {
-                    return;
-                }
-                if let Some(c) = camera {
-                    this.as_mut().show_call_camera(c);
-                }
-                if let Some(s) = sharing {
-                    calling::set_call_sharing(s);
-                }
-            });
-            if sharing == Some(true) {
-                spawn_share_watch(qt.clone());
-            }
-        }
-        Err(e) if camera_start => {
-            let _ = qt.queue(move |mut this| {
-                if call_generation() == generation {
-                    this.as_mut().camera_start_failed(&e);
-                }
-            });
-        }
-        Err(e) => {
-            tracing::warn!("re-offer: {}", short_error(&e));
-            let _ = qt.queue(move |_| {
-                if call_generation() != generation {
-                    return;
-                }
-                calling::set_call_sharing(false);
-                core_status(QString::from(short_error(&e).as_str()));
-            });
-        }
-    }
-    if let Some(link) = ack {
-        let auth = answered_call_auth().await;
-        let ack = MediaCall::of(&mut *call_slot().lock().await)
-            .filter(|c| answered.is_some() && media_call_id(c) == answered)
-            .map(|c| c.acknowledge_answer_request(&auth, &link));
-        match ack {
-            Some(ack) => {
-                if let Err(e) = ack.await {
-                    tracing::warn!("re-offer: {}", short_error(&e));
-                }
-            }
-            None => tracing::info!("re-offer: the call changed before its answer was acknowledged"),
-        }
-    }
-    true
 }
 
 /// Share turns (Share, Stop sharing, a share that stopped by itself): they
@@ -3972,6 +3916,37 @@ async fn answered_call_auth() -> Option<anyhow::Result<CallAuth>> {
     }
 }
 
+/// A call taken out of the slot that's over for us ([`CallSlot::drop_shown`]).
+#[must_use]
+struct Dropped {
+    active: Option<ActiveCall>,
+    outgoing: Option<OutgoingCall>,
+}
+
+/// Leave the calls `dropped` holds (their hangup), off the call lock: a
+/// parked or transferred-away call that we don't leave stays live on the
+/// service (Teams leaves it once its park or transfer resolves).
+fn leave_dropped(dropped: Dropped) {
+    let Dropped { active, outgoing } = dropped;
+    if active.is_none() && outgoing.is_none() {
+        return;
+    }
+    runtime().spawn(async move {
+        if let Some(call) = outgoing
+            && let Err(e) = call.hang_up().await
+        {
+            tracing::warn!("leaving the call handed over: {}", short_error(&e));
+        }
+        if let Some(call) = active
+            && let Ok(auth) = CallAuth::load().await
+            && let Err(e) = auth.hang_up(call).await
+        {
+            tracing::warn!("leaving the call handed over: {}", short_error(&e));
+        }
+        tracing::info!("left the call handed over");
+    });
+}
+
 fn call_slot() -> &'static CallSlotLock {
     static SLOT: OnceLock<CallSlotLock> = OnceLock::new();
     SLOT.get_or_init(Default::default)
@@ -4762,121 +4737,6 @@ fn carried_mute(active: Option<bool>, outgoing: Option<bool>) -> bool {
     active.or(outgoing).unwrap_or(false)
 }
 
-async fn take_transfer(
-    qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
-    request: teams_cli::calling::incoming::TransferRequest,
-) {
-    let auth = match CallAuth::load().await {
-        Ok(a) => a,
-        Err(e) => {
-            tracing::warn!("transfer: {}", short_error(&e));
-            return;
-        }
-    };
-    let my_oid = teams_cli::config::Config::load()
-        .ok()
-        .and_then(|c| c.object_id())
-        .unwrap_or_default();
-    let target_oid = teams_cli::identity::work_object_id(&request.target_mri)
-        .unwrap_or_default()
-        .to_string();
-    let chat = outgoing::one_to_one_chat_id(&my_oid, &target_oid).unwrap_or_default();
-    let extras = teams_cli::calling::signaling::CallExtras {
-        transferor: Some(request.transferor.clone()),
-        transfer_context: request.transfer_context.clone(),
-        unpark_code: None,
-        voicemail: None,
-        personal_attendant: false,
-    };
-    let tag = outgoing::new_call_tag();
-    let (_cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
-    let result =
-        outgoing::place_transfer_call(&chat, &request.target_mri, &extras, &tag, cancel_rx).await;
-    match result {
-        Ok(call) => {
-            // The call we're transferred from: its mute goes with us (Teams
-            // keeps it; the window keeps showing it). First, before
-            // anything else waits, as it is now; again at the hand-over
-            // below, where a change made meanwhile counts.
-            let muted = {
-                let slot = call_slot().lock().await;
-                carried_mute(
-                    slot.active.as_ref().map(|c| c.is_muted()),
-                    slot.outgoing.as_ref().map(|c| c.is_muted()),
-                )
-            };
-            call.set_muted(muted);
-            tracing::info!(muted, "transferred call connected");
-            if let Some(link) = &request.acceptance_link
-                && let Err(e) =
-                    teams_cli::calling::incoming::answer_transfer_request(&auth, link, None).await
-            {
-                tracing::warn!("transfer acceptance: {}", short_error(&e));
-            }
-            if let Some(link) = &request.completion_link
-                && let Err(e) =
-                    teams_cli::calling::incoming::answer_transfer_request(&auth, link, Some(0))
-                        .await
-            {
-                tracing::warn!("transfer completion: {}", short_error(&e));
-            }
-            let e2ee = call.is_e2ee();
-            let e2ee_numbers = call.e2ee_numbers().join(" ");
-            let answered_by = call.answered_by().map(str::to_string);
-            let mut slot = call_slot().lock().await;
-            // The mute at the hand-over (the old call's, which the window
-            // controlled until now), and the conversation told when muted.
-            let muted = carried_mute(
-                slot.active.as_ref().map(|c| c.is_muted()),
-                slot.outgoing.as_ref().map(|c| c.is_muted()),
-            );
-            let tell = call.take_over_mute(muted);
-            // The call we leave ends on its own; its events aren't ours.
-            if let Some(c) = slot.active.take() {
-                slot.supersede_answered(c.call_tag());
-            }
-            // Nothing of a share in it carries over to the new call.
-            shared_call_gone(&qt);
-            if let Some(old) = slot.outgoing.take() {
-                slot.left_tags.push(old.call_tag().to_string());
-            }
-            slot.outgoing = Some(call);
-            // The window shows it, queued while the slot is still ours: a
-            // mute change made from here on (toggle_mute works on the slot,
-            // then queues its own update) comes after this one, never
-            // under it.
-            let _ = qt.queue(move |_| calling::set_call_muted(muted));
-            drop(slot);
-            if let Err(e) = tell.await {
-                tracing::warn!("transferred call's mute state: {}", short_error(&e));
-            }
-            // Teams' request may not name the target: then who answered.
-            let name = Some(request.target_name.clone())
-                .filter(|n| !n.trim().is_empty())
-                .or_else(|| answered_by.clone())
-                .unwrap_or_default();
-            let mri = request.target_mri.clone();
-            let _ = qt.queue(move |_| {
-                calling::set_call_continues(true);
-                calling::set_call_held(false);
-                calling::set_call_held_by_peer(false);
-                calling::set_call_e2ee(e2ee);
-                calling::set_call_e2ee_numbers(QString::from(e2ee_numbers.as_str()));
-                calling::set_call_peer(QString::from(name.as_str()));
-                calling::set_call_peer_id(QString::from(mri.as_str()));
-            });
-        }
-        Err(e) => {
-            tracing::warn!("transferred call failed: {}", short_error(&e));
-            if let Some(link) = &request.completion_link {
-                let _ =
-                    teams_cli::calling::incoming::answer_transfer_request(&auth, link, Some(500))
-                        .await;
-            }
-        }
-    }
-}
-
 /// What [`qobject::Backend::place_and_show`] places.
 enum Placement {
     /// A 1:1 call in this chat.
@@ -5104,6 +4964,7 @@ pub(crate) enum FactsLookup {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod superseded_call_tests {
     use super::*;
 
@@ -5133,27 +4994,69 @@ mod superseded_call_tests {
         slot.supersede_answered(None);
         assert!(slot.superseded_untagged && slot.left_tags.is_empty());
     }
+
+    /// A transfer's hand-over with nothing shown (the call we were in ended
+    /// meanwhile): unmuted, nothing superseded or left behind.
+    #[test]
+    fn a_transfer_with_no_call_left_hands_over_nothing() {
+        let mut slot = CallSlot::default();
+        assert!(!slot.transfer_hand_over());
+        assert!(!slot.superseded_untagged && slot.left_tags.is_empty());
+        assert!(slot.active.is_none() && slot.outgoing.is_none());
+    }
+
+    /// A park or transfer that took the call shown hands it back to be
+    /// left (Teams leaves it once the park or transfer resolves); with no
+    /// call shown there's nothing to leave, and nothing is spawned.
+    #[test]
+    fn a_handed_over_call_comes_back_to_be_left() {
+        let mut slot = CallSlot::default();
+        let dropped = slot.drop_shown();
+        assert!(dropped.active.is_none() && dropped.outgoing.is_none());
+        assert!(slot.left_tags.is_empty());
+        leave_dropped(dropped);
+    }
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod answering_tests {
+    use super::*;
+
+    #[test]
+    fn an_end_while_our_answer_is_out_is_that_calls() {
+        let mut slot = CallSlot::default();
+        assert!(!slot.ends_answering(Some("c1")));
+        assert!(!slot.ends_answering(None));
+        slot.answering = Some("c1".into());
+        assert!(slot.ends_answering(Some("c1")));
+        assert!(slot.ends_answering(None));
+        assert!(!slot.ends_answering(Some("c2")));
+        // An answer to an invitation with no call id takes any end.
+        slot.answering = Some(String::new());
+        assert!(slot.ends_answering(Some("c2")));
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod unanswered_while_busy_tests {
     use super::*;
 
     #[test]
     fn a_call_ringing_while_busy_ends_without_ending_ours() {
+        // (The placing call's cancel is process-wide, and busy() reads it:
+        // one test at a time, from the first look.)
+        let _serial = CANCEL_PLACING_TESTS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let mut slot = CallSlot::default();
         assert!(!slot.busy());
         // Placing a call, or in a meeting (a placed call): busy.
         let (cancel, _rx) = tokio::sync::oneshot::channel();
-        {
-            // (The placing call's cancel is process-wide: one test at a time.)
-            let _serial = CANCEL_PLACING_TESTS
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            let placing = set_cancel_placing(cancel);
-            assert!(slot.busy());
-            clear_cancel_placing(placing);
-        }
+        let placing = set_cancel_placing(cancel);
+        assert!(slot.busy());
+        clear_cancel_placing(placing);
         slot.note_unanswered(Some("second".into()));
         slot.note_unanswered(Some("second".into()));
         assert_eq!(slot.unanswered_while_busy.len(), 1);
@@ -5200,6 +5103,7 @@ mod unanswered_while_busy_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod media_gate_key_tests {
     use super::*;
 
@@ -5241,6 +5145,7 @@ async fn ka_plan_slot(wait: std::time::Duration) -> Option<tokio::sync::Semaphor
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod ka_plan_slot_tests {
     use super::*;
 
@@ -6505,6 +6410,29 @@ fn notify_prefs(
     }
 }
 
+/// The chat list's name for a chat, or the teams list's for a channel, for
+/// one opened without its name (from a notification, a call or a link):
+/// without it the conversation shows no header or compose box (TASK-0785).
+/// None when neither list has it.
+fn listed_chat_name(
+    chats: &[serde_json::Value],
+    teams: &serde_json::Value,
+    id: &str,
+) -> Option<String> {
+    let channels = teams
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|t| t["channels"].as_array().into_iter().flatten());
+    chats
+        .iter()
+        .chain(channels)
+        .find(|c| c["id"].as_str() == Some(id))
+        .and_then(|c| c["name"].as_str())
+        .filter(|n| !n.is_empty())
+        .map(str::to_string)
+}
+
 /// Whether you muted the chat (the chat list's `muted`).
 fn chat_muted(chats: &[serde_json::Value], id: &str) -> bool {
     chats
@@ -6694,6 +6622,7 @@ pub(crate) fn typing_goes_to(chat_id: &str, members: usize) -> bool {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod typing_gate_tests {
     use super::typing_goes_to;
 
@@ -7389,6 +7318,7 @@ impl ReadMarks {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod read_marks_tests {
     use super::ReadMarks;
 
@@ -7488,6 +7418,7 @@ impl UnreadChats {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod stale_answer_tests {
     use super::*;
 
@@ -7540,6 +7471,7 @@ mod stale_answer_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod unread_chats_tests {
     use super::*;
 
@@ -7803,6 +7735,7 @@ fn picture_source(url: &str) -> PictureSource {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod picture_source_tests {
     use super::{PictureSource, picture_source};
 
@@ -8134,6 +8067,7 @@ fn keep_shown_on_disk(owner: String, chat_id: &str) {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod pushed_messages_tests {
     use super::*;
     use api::messages::MessageView;
@@ -9286,6 +9220,7 @@ fn write_kept_chat_list(path: &std::path::Path, me: &str, chats_json: &str) {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod kept_chat_list_tests {
     use super::*;
 
@@ -9681,6 +9616,7 @@ fn language_display(code: &str) -> Option<(String, String)> {
 /// through their FFI (docs/security/unsafe-audit.md; under ASan/UBSan in
 /// the sanitizer job).
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod native_helper_tests {
     use super::*;
 
@@ -10001,6 +9937,7 @@ fn loaded_thread(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod kept_timelines_tests {
     use super::*;
 
@@ -10508,6 +10445,50 @@ fn shared_call_gone(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>) {
             calling::set_call_sharing(false);
         }
     });
+}
+
+/// Teams' "Call was answered by <name>" end screen ("… elsewhere" with no
+/// name; not for meetings).
+fn show_answered_elsewhere(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, name: String) {
+    tracing::info!(named = !name.is_empty(), "the call was answered elsewhere");
+    let _ = qt.queue(move |_| {
+        if calling::call_meeting() {
+            return;
+        }
+        calling::set_call_answered_by(QString::from(name.trim()));
+        // (a repeat of the last reason still shows its screen)
+        calling::set_call_end_reason(QString::default());
+        calling::set_call_end_reason(QString::from("acceptedElsewhere"));
+    });
+}
+
+/// How long an answer refused as already taken waits for the call's end
+/// saying who took it (it came 3 ms before the 412 on testpc2).
+const ANSWER_LOST_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// After our answer failed: whether another device took the call first
+/// (its end came, or comes within ANSWER_LOST_WAIT when the answer was
+/// refused as taken). Either way the answer is no longer out.
+async fn answer_lost(refused_as_taken: bool) -> bool {
+    let wait = if refused_as_taken {
+        ANSWER_LOST_WAIT
+    } else {
+        std::time::Duration::ZERO
+    };
+    let until = std::time::Instant::now() + wait;
+    loop {
+        {
+            let mut slot = call_slot().lock().await;
+            if std::mem::take(&mut slot.answer_lost) {
+                return true;
+            }
+            if std::time::Instant::now() >= until {
+                slot.answering = None;
+                return false;
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
 }
 
 async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, json: &str) {
@@ -11805,7 +11786,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         return;
     }
     if let Some(reply) = teams_cli::calling::incoming::reoffer_reply(json)
-        && reoffer_reply(qt, reply).await
+        && calling::reoffer_reply(qt, reply).await
     {
         return;
     }
@@ -11863,7 +11844,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     if let Some(code) = teams_cli::calling::incoming::park_pickup_code(json) {
         tracing::info!("call parked");
         let mut slot = call_slot().lock().await;
-        slot.drop_shown();
+        // Teams leaves it once parked (CallParkService: handleCallParkSuccess,
+        // then leaveCall), so its leg isn't left open on the service.
+        leave_dropped(slot.drop_shown());
         shared_call_gone(qt);
         // A call answered over another: back to the held one, the code
         // said in the status line.
@@ -11890,16 +11873,34 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             park = request.park_type.is_some(),
             "transfer requested of us"
         );
-        runtime().spawn(take_transfer(qt.clone(), request));
+        runtime().spawn(calling::take_transfer(qt.clone(), request));
         return;
     }
-    if let Some(outcome) = teams_cli::calling::incoming::transfer_outcome(json) {
+    // A blind transfer is done once it's accepted (Teams' BlindTransfer
+    // resolves on transferAcceptance; a completion may never come); others
+    // wait for the completion.
+    let outcome = match teams_cli::calling::incoming::transfer_outcome(json) {
+        Some(outcome) => Some(outcome),
+        None if teams_cli::calling::incoming::transfer_accepted(json) => {
+            if !call_slot().lock().await.blind_transfer_out {
+                tracing::info!("transfer accepted; its completion ends it");
+                return;
+            }
+            Some(Ok(()))
+        }
+        None => None,
+    };
+    if let Some(outcome) = outcome {
         match outcome {
             Ok(()) => {
-                // They took the call: ours is over.
+                // They took the call: ours is over. Teams leaves it once the
+                // transfer resolves (its transferCall: callingService.leaveCall
+                // after the transfer's promise; the one transferred only
+                // signals the completion), else it stays live on the service
+                // for both sides ("in a call on another device").
                 tracing::info!("call transferred");
                 let mut slot = call_slot().lock().await;
-                slot.drop_shown();
+                leave_dropped(slot.drop_shown());
                 shared_call_gone(qt);
                 // A consult transfer replaced the consult call: it is over.
                 slot.consult_state = Default::default();
@@ -11932,6 +11933,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 tracing::info!(%phrase, "transfer failed");
                 {
                     let mut slot = call_slot().lock().await;
+                    // (no longer out: a later transfer's acceptance isn't this one's)
+                    slot.blind_transfer_out = false;
                     let (next, _) = slot
                         .consult_state
                         .step(teams_cli::calling::consult::Event::Failed);
@@ -12041,10 +12044,51 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         ) {
             return;
         }
+        // The call we took was answered on another device, or by someone
+        // else on its line: Teams' end screen says so ("Call was answered
+        // by <name>", else "Call was answered elsewhere"; calling-app's
+        // CallAcceptedElsewhere, ECS enableCallAcceptedElsewhereCallEndScreen,
+        // on; not for meetings). A call still ringing only loses its toast.
+        let elsewhere = || {
+            api::ecs::setting("calling", "enableCallAcceptedElsewhereCallEndScreen")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(true)
+                .then(|| {
+                    serde_json::from_str::<serde_json::Value>(json)
+                        .ok()
+                        .and_then(|v| teams_cli::calling::call_toast::answered_elsewhere_end(&v))
+                })
+                .flatten()
+                .map(|(mri, name)| {
+                    Some(name)
+                        .filter(|n| !n.trim().is_empty())
+                        .or_else(|| api::messages::cached_name(&mri))
+                        .unwrap_or_default()
+                })
+        };
+        // Taken while our answer was still out (accepted here, connecting):
+        // our accept lost the race. (Its answer's 412 is this loss's. A
+        // waiting call accepted over a call goes back to that call as
+        // before.)
+        if slot.waiting_held.is_none()
+            && slot.ends_answering(ended_id.as_deref())
+            && let Some(name) = elsewhere()
+        {
+            slot.answering = None;
+            slot.answer_lost = true;
+            drop(slot);
+            tracing::info!("our answer lost to another device's");
+            show_answered_elsewhere(qt, name);
+            let _ = qt.queue(|mut this| this.as_mut().end_call_ui());
+            return;
+        }
         if slot.ends_unanswered_call(ended_id.as_deref(), json.contains("\"callTag\"")) {
             tracing::info!("a call that rang while we were busy ended");
             return;
         }
+        // (Shown below only when the window ends: not when a held call or
+        // the consult call carries on in it.)
+        let answered_elsewhere = slot.active.is_some().then(elsewhere).flatten();
         // Denied, not let in, or removed: Teams keeps the window on its
         // retry screen saying so.
         if let Some(r) = teams_cli::calling::incoming::end_reason(json) {
@@ -12130,6 +12174,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             teams_cli::calling::hid_telephony::push_notification(
                 teams_cli::calling::hid_telephony::AspEvent::MissedCall,
             );
+        }
+        if was_active && let Some(name) = answered_elsewhere {
+            show_answered_elsewhere(qt, name);
         }
         if was_ringing || was_active {
             tracing::info!(was_ringing, was_active, "call ended by the other side");
@@ -12377,6 +12424,7 @@ fn meeting_mute_turn(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod meeting_mute_turn_tests {
     use super::{MeetingMuteTurn, meeting_mute_turn};
 
@@ -13117,6 +13165,7 @@ async fn cached_image(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod image_cache_id_tests {
     use super::image_cache_id_ok;
 
@@ -14106,6 +14155,7 @@ fn browser_file_link(url: &str) -> bool {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod desktop_hand_off_tests {
     use super::*;
     use std::path::Path;
@@ -14445,6 +14495,7 @@ struct FilesText {
 mod backend_qobject;
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod draft_tests {
     use super::*;
 
@@ -14585,6 +14636,7 @@ mod draft_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod window_scheduled_tests {
     use super::*;
 
@@ -14677,6 +14729,7 @@ mod window_scheduled_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod settings_cache_tests {
     use super::*;
 
@@ -14885,6 +14938,7 @@ mod settings_cache_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod presence_watch_tests {
     use super::*;
 
@@ -14908,6 +14962,7 @@ mod presence_watch_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod notify_body_tests {
     use super::*;
 
@@ -14925,6 +14980,7 @@ mod notify_body_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod toast_tests {
     use super::*;
 
@@ -15053,9 +15109,11 @@ mod toast_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::{
-        channel_keeps_tombstones, chat_muted, is_post_thread, photo_target, should_notify,
+        channel_keeps_tombstones, chat_muted, is_post_thread, listed_chat_name, photo_target,
+        should_notify,
     };
     use serde_json::json;
     use teams_cli::api::directory::PhotoOwner;
@@ -15111,6 +15169,35 @@ mod tests {
         ];
         assert!(chat_muted(&chats, "19:a@thread.v2"));
         assert!(!chat_muted(&chats, "19:b@thread.v2"));
+    }
+
+    #[test]
+    fn a_chat_opened_without_its_name_takes_the_lists() {
+        // (TASK-0785: a chat opened from a call or a notification with no
+        // name showed its messages under "Select a chat to start messaging",
+        // with no header or compose box.)
+        let chats = vec![
+            json!({"id": "19:a@thread.v2", "name": "OST Test 1"}),
+            json!({"id": "19:b@thread.v2", "name": ""}),
+        ];
+        // (Channels aren't in the chat list: the teams list names them.)
+        let teams = json!([{"name": "OST Test Team", "channels": [
+            {"id": "19:general@thread.tacv2", "name": "General"}
+        ]}]);
+        assert_eq!(
+            listed_chat_name(&chats, &teams, "19:a@thread.v2").as_deref(),
+            Some("OST Test 1")
+        );
+        assert_eq!(
+            listed_chat_name(&chats, &teams, "19:general@thread.tacv2").as_deref(),
+            Some("General")
+        );
+        assert_eq!(listed_chat_name(&chats, &teams, "19:b@thread.v2"), None);
+        assert_eq!(listed_chat_name(&chats, &teams, "19:c@thread.v2"), None);
+        assert_eq!(
+            listed_chat_name(&chats, &json!(null), "19:general@thread.tacv2"),
+            None
+        );
     }
 
     #[test]
@@ -15259,6 +15346,7 @@ fn zone_from_path(p: &str) -> Option<String> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod time_zone_tests {
     #[test]
     fn zone_names_come_from_the_zoneinfo_link() {
@@ -15296,6 +15384,7 @@ fn is_low_end(cores: usize, mem_kb: u64) -> bool {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod low_end_tests {
     #[test]
     fn small_machines_are_low_end() {
@@ -15336,6 +15425,7 @@ fn mark_all_targets(app_type: &str, unread: &[String], channels: &HashSet<String
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod mark_all_tests {
     use std::collections::HashSet;
     #[test]
@@ -15377,6 +15467,7 @@ mod mark_all_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod chat_copilot_gate_tests {
     // Open Copilot in chat, meeting chat and channel-thread headers: shown
     // for a Copilot licence; without one only where Teams' unlicensed flags
@@ -15715,6 +15806,7 @@ fn channel_agent_prompt() -> String {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod share_border_tests {
     use serde_json::json;
 
@@ -15738,6 +15830,7 @@ mod share_border_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod channel_action_outcome_tests {
     use serde_json::json;
 
@@ -15825,6 +15918,7 @@ mod channel_action_outcome_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod dial_pad_tests {
     // Teams' dial pad dials the typed text with formatting taken out.
     #[test]
@@ -15839,6 +15933,7 @@ mod dial_pad_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod web_storage_tests {
     use super::*;
 
@@ -15927,6 +16022,7 @@ mod web_storage_tests {
 
 /// The call slot as the Qt thread sees it (review C-1/B2, TASK-0489).
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod call_slot_tests {
     use super::*;
 
@@ -16064,3 +16160,7 @@ pub(crate) fn incoming_toast_json(call: &IncomingCall) -> String {
 #[cfg(test)]
 #[path = "backend_small_helpers_tests.rs"]
 mod small_helpers_tests;
+
+#[cfg(test)]
+#[path = "backend_interpreter_net_tests.rs"]
+mod interpreter_net_tests;

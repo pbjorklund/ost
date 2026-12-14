@@ -520,6 +520,7 @@ pub fn report_details(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
 
     #[test]

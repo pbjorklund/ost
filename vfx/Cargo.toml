@@ -10,3 +10,8 @@ publish = false
 anyhow = "1"
 rustfft = "6"
 tract-onnx = "0.23"
+
+[lints.rust]
+# `ost_coverage`: set by the coverage workflow only (test code is left out
+# of the measurement with `coverage(off)`; docs/testing/coverage.md).
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(ost_coverage)"] }

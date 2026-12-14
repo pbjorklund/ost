@@ -268,6 +268,7 @@ pub async fn meeting_search(query: &str, anchor: &str) -> Result<Vec<MeetingHit>
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

@@ -1524,9 +1524,13 @@ checkboxes are 16 px in 32 boxes (8 down), labels 14/20 at 71 (6 down), rows
   teams/find?keywords=…&accessType=All&enableKeywordSearch=false&top=100`
   on Enter (none: "We didn't find any matches", Create a new team); join
   `POST {mt}/beta/teams/joinRequest/{group}`; join with a code `POST {mt}/
-  beta/teams/joinByCode?restrictJoinToPublicTeam=false` with the code as a
+  beta/teams/joinByCode?restrictJoinToPublicTeam=true` with the code as a
   JSON string (error: "Couldn't join this team with that code. Double-check
-  the code or try another one."). Team cards (picture, name, Private /
+  the code or try another one."). The service refuses `=false` since late
+  2026 (400 InvalidArgument; Teams web sends `true`, 2026-12-13): a public
+  team's code joins it and Teams opens its first channel; a private team's
+  code shows the team (picture, name, members, privacy, description) with
+  Join, which sends a request. Team cards (picture, name, Private /
   Public, people, description, Join team on hover) are from Teams' code; no
   joinable team exists here.
 - Teams' template icons clip shapes with `<clipPath><use/></clipPath>`;

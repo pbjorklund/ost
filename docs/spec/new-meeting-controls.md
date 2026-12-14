@@ -97,6 +97,26 @@ Raise is not on the bar: with `showRaiseHandInReactionMenu` it is in
 React's menu. (Bold: what Teams showed in the measured meeting, or what OST
 shows.)
 
+### Hoisting (Teams 26304, testpc1, 2026-12-12)
+
+- A grid item with a `hoistingBehaviour` comes onto the bar for the rest of
+  the call: **WhenActive** once it is on (Captions, Rooms' panel, RTT,
+  Facilitator, Meeting notes, Shared, Insights, app tabs), **WhenClicked**
+  once clicked (Timer, Whiteboard), **WhenNotified** once clicked or badged
+  (Notes, MeetingDetailsButton). Teams keeps the list for the session
+  (`setCallingControlsSessionSettings`).
+- Place: `hoistControl` + `positionAsLastInGroup`, last in the group the
+  grid section names as its `placeholderGroup` ("secondary"): just before
+  More, with no divider (the overflowAndHoisting group draws one only with
+  more than one item). Measured: `… Copilot Controls Captions Notes More`,
+  in the order used; the item leaves the grid, and Captions stays on the bar
+  after captions are turned off.
+- A pinned or unpinned control isn't hoisted; a new call starts with none.
+- Whiteboard isn't in the grid live (`enableWhiteboardButtonInUbar` off), so
+  it never hoists.
+- OST reads the behaviours from the layout config (`ubar::hoisting`); the
+  call window keeps the call's hoisted list (`hoistedControls`).
+
 ### Measured bar (Meet now, organizer, 1280 wide; window 856 the same set)
 
 `[shield][AI][00:55]   [Mic ▾][Camera ▾][Share] | [React][Chat][People][Copilot][Controls][More]   [Leave ▾]`

@@ -484,6 +484,7 @@ pub fn next_free(view: &str, start: jiff::Timestamp) -> Option<jiff::Timestamp> 
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

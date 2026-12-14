@@ -413,6 +413,7 @@ fn redirect_keeps_https(was_https: bool, scheme: &str) -> bool {
 /// policy, the timeouts) but resolve every host to the test's local HTTPS
 /// server and trust only its certificate authority.
 #[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(ost_coverage, coverage(off))]
 pub(crate) mod test_route {
     use std::cell::RefCell;
     use std::net::SocketAddr;
@@ -435,6 +436,11 @@ pub(crate) mod test_route {
         ROUTE.with(|r| *r.borrow_mut() = route);
     }
 
+    /// This thread's test server, if one is set.
+    pub(crate) fn addr() -> Option<SocketAddr> {
+        ROUTE.with(|r| r.borrow().as_ref().map(|(a, _)| *a))
+    }
+
     /// `builder` pointed at this thread's test server, if one is set.
     pub(crate) fn client(builder: reqwest::ClientBuilder) -> Option<reqwest::Client> {
         let (addr, ca) = ROUTE.with(|r| r.borrow().clone())?;
@@ -451,6 +457,7 @@ pub(crate) mod test_route {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

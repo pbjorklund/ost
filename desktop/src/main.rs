@@ -1,5 +1,8 @@
 //! OST desktop: a native Qt 6 / QML client on the OST engine.
 
+// Coverage runs (.github/workflows/coverage.yml) set `ost_coverage` and
+// leave test code out of the measurement with `coverage(off)`.
+#![cfg_attr(ost_coverage, feature(coverage_attribute))]
 // Memory safety (docs/security/unsafe-audit.md): every unsafe operation
 // sits in its own `unsafe {}` with a `// SAFETY:` comment saying why it is
 // sound, also inside an `unsafe fn`.
@@ -33,6 +36,8 @@ mod net_state;
 mod notify_bus;
 mod open_timing;
 mod presence_watch;
+#[cfg(test)]
+mod qml_cache_key;
 mod rich_text;
 mod room_ble;
 mod room_host;
@@ -164,6 +169,7 @@ pub unsafe extern "C" fn ost_sanitize_pasted_html(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod paste_tests {
     fn sanitized(html: &str, cap: usize) -> (usize, String) {
         let c = std::ffi::CString::new(html).unwrap();
@@ -211,6 +217,7 @@ mod paste_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod net_guard_tests {
     fn verdict(url: &str) -> i32 {
         let c = std::ffi::CString::new(url).unwrap();
@@ -410,6 +417,149 @@ fn prepare_private_folders() {
     }
 }
 
+/// The QML disk cache in a folder of this build's own, named by its QML and
+/// JS sources (TASK-0766). Qt names a unit it compiles at run time (the
+/// qml/*.mjs modules) by its qrc path and checks it only by the resource's
+/// time stamp, so builds whose resources carry the same stamp would run
+/// each other's compiled code; in its own folder a build only reads what
+/// its own sources compiled to. Other builds' folders are removed a minute
+/// after start ([`remove_other_qml_caches`]), off the start-up path. A
+/// QML_DISK_CACHE_PATH set from outside (the test harness, measurements)
+/// is kept. Called first in `main`, before any other thread.
+fn use_own_qml_cache() {
+    let key = env!("OST_QML_SOURCES_KEY");
+    let root = backend::cache_base().join("qmlcache");
+    // One set from outside is kept; one an OST process chose (inherited when
+    // a restart execs a replaced binary) is chosen again for this build.
+    if let Some(set) = std::env::var_os("QML_DISK_CACHE_PATH").filter(|v| !v.is_empty())
+        && !is_own_qml_cache(&root, std::path::Path::new(&set))
+    {
+        return;
+    }
+    let dir = root.join(key);
+    if let Err(e) = teams_cli::private_fs::create_private_dir(&dir) {
+        eprintln!(
+            "ost-desktop: couldn't make {} private: {e}; QML's disk cache is off",
+            dir.display()
+        );
+        // No folder of its own: no disk cache at all rather than a shared
+        // or inherited one.
+        // SAFETY: as below.
+        unsafe { std::env::set_var("QML_DISABLE_DISK_CACHE", "1") };
+        return;
+    }
+    // SAFETY: called first thing in `main` (after prepare_private_folders),
+    // before any other thread exists to read the environment.
+    unsafe { std::env::set_var("QML_DISK_CACHE_PATH", &dir) };
+}
+
+/// Whether `dir` is a folder [`use_own_qml_cache`] chooses: a key folder
+/// under `root` (16 hex digits), any build's.
+fn is_own_qml_cache(root: &std::path::Path, dir: &std::path::Path) -> bool {
+    dir.parent() == Some(root)
+        && dir
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.len() == 16 && n.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// Remove other builds' QML cache folders (see [`use_own_qml_cache`]), on a
+/// thread of its own a minute after start, when the window is up: nothing
+/// on the start-up path waits for it.
+fn remove_other_qml_caches() {
+    if std::env::var_os("QML_DISK_CACHE_PATH")
+        .is_none_or(|d| !std::path::Path::new(&d).ends_with(env!("OST_QML_SOURCES_KEY")))
+    {
+        return;
+    }
+    let spawned = std::thread::Builder::new()
+        .name("qml-cache-sweep".into())
+        .spawn(|| {
+            std::thread::sleep(std::time::Duration::from_secs(60));
+            let key = env!("OST_QML_SOURCES_KEY");
+            let Ok(entries) = std::fs::read_dir(backend::cache_base().join("qmlcache")) else {
+                return;
+            };
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                let other = name.to_str().is_some_and(|n| {
+                    n != key && n.len() == key.len() && n.bytes().all(|b| b.is_ascii_hexdigit())
+                });
+                if other {
+                    let _ = std::fs::remove_dir_all(entry.path());
+                }
+            }
+        });
+    if let Err(e) = spawned {
+        tracing::warn!("QML cache sweep not started: {e}");
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod qml_cache_key_tests {
+    use crate::qml_cache_key::{key, sources};
+
+    /// The compiled-in key is the one the sources on disk give: build.rs
+    /// reran for every edit, so a changed .mjs gets a folder of its own.
+    #[test]
+    fn the_compiled_in_key_is_the_one_of_the_sources() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("qml");
+        let files = sources(&dir).expect("read qml/");
+        assert!(
+            files.iter().any(|(p, _)| p.ends_with(".mjs")),
+            "the .mjs modules are part of the key"
+        );
+        assert_eq!(key(&files), env!("OST_QML_SOURCES_KEY"));
+    }
+
+    /// A folder an earlier OST process chose (a restart into a replaced
+    /// binary inherits it) is recognised and chosen again; one set from
+    /// outside isn't.
+    #[test]
+    fn an_inherited_key_folder_is_chosen_again() {
+        let root = std::path::Path::new("/home/u/.cache/ost/qmlcache");
+        assert!(crate::is_own_qml_cache(
+            root,
+            &root.join("0123456789abcdef")
+        ));
+        assert!(!crate::is_own_qml_cache(
+            root,
+            std::path::Path::new("/tmp/measure-qml")
+        ));
+        assert!(!crate::is_own_qml_cache(root, &root.join("notakey")));
+        assert!(!crate::is_own_qml_cache(
+            root,
+            &root.join("0123456789abcdef").join("x")
+        ));
+    }
+
+    /// A changed file, a renamed one or a moved byte gives another key.
+    #[test]
+    fn any_change_to_the_sources_gives_another_key() {
+        let base = vec![
+            ("a.mjs".to_string(), b"export const x = 1".to_vec()),
+            ("b.qml".to_string(), b"Item {}".to_vec()),
+        ];
+        let edited = vec![
+            ("a.mjs".to_string(), b"export const x = 2".to_vec()),
+            base[1].clone(),
+        ];
+        let renamed = vec![("c.mjs".to_string(), base[0].1.clone()), base[1].clone()];
+        // The same bytes split differently between path and content.
+        let shifted = vec![
+            ("a.mjsx".to_string(), b"port const x = 1".to_vec()),
+            base[1].clone(),
+        ];
+        let k = key(&base);
+        assert_eq!(k, key(&base.clone()));
+        for other in [&edited, &renamed, &shifted] {
+            assert_ne!(k, key(other));
+        }
+        assert_eq!(k.len(), 16);
+    }
+}
+
 /// The log grows to this size before the older part moves to
 /// `previous_log_path`: across sessions with extended diagnostics, and
 /// within one session either way (teams_cli::log_file).
@@ -601,6 +751,8 @@ Options:
                    Let Microsoft offer other sign-in methods in OST
       --print-policy  Show the organization's policy in force
                    (/etc/ost/policy.json) and exit
+      --check-web  Load a local page in Qt WebEngine and exit: 0 if it
+                   works (for checking an installed package)
 
 Environment:
   OST_PROFILE=<name>   Use another signed-in account's profile, side by side
@@ -630,6 +782,12 @@ const QT_OPTIONS: &[(&str, bool)] = &[
 /// application in background" then keeps the window in the tray.
 const AUTOSTART_FLAG: &str = "--autostart";
 
+/// The packaging checks' flag (TASK-0794): a local page in Qt WebEngine and a
+/// script run in it (src/check_web.qml), then exit 0, or 1 when it fails.
+/// Without it, a package missing Qt WebEngine's helper process, resources or
+/// locales starts fine and aborts only at its first web page.
+const CHECK_WEB_FLAG: &str = "--check-web";
+
 /// Why a build without the test harness won't start with these arguments
 /// (None: it will). Only OST's own options,
 /// Qt's and one Teams link are taken; the harness's flags and positional
@@ -649,7 +807,8 @@ fn release_argument_error(args: &[String]) -> Option<String> {
             | "--room"
             | "--print-policy"
             | "--sign-in-without-passkeys"
-            | AUTOSTART_FLAG => {}
+            | AUTOSTART_FLAG
+            | CHECK_WEB_FLAG => {}
             _ if teams_link::parse(a).is_some() && links == 0 => links += 1,
             _ => match QT_OPTIONS.iter().find(|(o, _)| *o == a) {
                 Some((_, true)) if i + 1 < args.len() => i += 1,
@@ -727,6 +886,14 @@ fn print_and_exit_for(arg: Option<&str>) -> bool {
     true
 }
 
+/// --check-web's page (src/check_web.qml) in place of Main.qml (TASK-0794).
+fn load_check_web(engine: core::pin::Pin<&mut QQmlApplicationEngine>) {
+    engine.load_data(
+        &cxx_qt_lib::QByteArray::from(include_str!("check_web.qml")),
+        &QUrl::from("qrc:/qt/qml/com/ost/desktop/qml/CheckWeb.qml"),
+    );
+}
+
 /// The Teams link among the arguments (the desktop entry's `%u`).
 fn link_argument(args: &[String]) -> Option<&str> {
     args.iter()
@@ -793,11 +960,16 @@ fn main() {
     }
     // The allocator's limits, before any thread exists (TASK-0492).
     mem_trim::tune();
+    // Sign-in errors in the desktop app's words: it signs in in its own
+    // window, so they don't say "Run 'teams-cli login'" (TASK-0737).
+    teams_cli::api::client::use_desktop_wording();
     prepare_private_folders();
+    use_own_qml_cache();
     if print_and_exit_for(std::env::args().nth(1).as_deref()) {
         return;
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let check_web = args.iter().any(|a| a == CHECK_WEB_FLAG);
     // Release builds: the test harness's flags aren't there to take.
     #[cfg(not(feature = "test-harness"))]
     if let Some(arg) = release_argument_error(&args) {
@@ -954,7 +1126,10 @@ fn main() {
     QGuiApplication::set_desktop_file_name(&QString::from("io.github.RandyNorthrup.ost"));
     // An OST without an installed desktop entry (a tarball, an AppImage, a
     // build folder) writes its own, or the taskbar shows no unread badge.
-    launcher_badge::register_desktop_entry();
+    // (Not for --check-web, which only checks Qt WebEngine.)
+    if !check_web {
+        launcher_badge::register_desktop_entry();
+    }
     // The cache's pictures, previews and videos are trimmed to a size cap
     // now and then, least recently used first.
     teams_cli::api::disk_cache::spawn_sweeper();
@@ -972,6 +1147,7 @@ fn main() {
             || a.starts_with("--video-item-")
             || a.starts_with("--net-guard-test")
             || a == "--glue-test"
+            || a == CHECK_WEB_FLAG
     }) {
         backend::prefetch_overview();
     }
@@ -1078,14 +1254,29 @@ fn main() {
                 &cxx_qt_lib::QByteArray::from(include_str!("glue_test.qml")),
                 &QUrl::from("qrc:/qt/qml/com/ost/desktop/qml/GlueTest.qml"),
             );
+        } else if check_web {
+            load_check_web(engine.as_mut());
         } else {
             engine.load(&QUrl::from("qrc:/qt/qml/com/ost/desktop/qml/Main.qml"));
         }
         #[cfg(not(feature = "test-harness"))]
-        engine.load(&QUrl::from("qrc:/qt/qml/com/ost/desktop/qml/Main.qml"));
+        if check_web {
+            load_check_web(engine.as_mut());
+        } else {
+            engine.load(&QUrl::from("qrc:/qt/qml/com/ost/desktop/qml/Main.qml"));
+        }
     }
     // (The harness tests' QML ends with its own status.)
+    remove_other_qml_caches();
     let _qml_status = app.as_mut().map(|app| app.exec()).unwrap_or(0);
+    // --check-web: its page's verdict is the exit status.
+    if check_web {
+        drop(engine);
+        drop(app);
+        let _ = std::io::Write::flush(&mut std::io::stdout());
+        // SAFETY: as exit_without_static_teardown, with the check's status.
+        unsafe { libc::_exit(_qml_status) };
+    }
     #[cfg(feature = "test-harness")]
     if let Some(run) = guard_test {
         let status = net_guard_test::finish(run, _qml_status);
@@ -1196,6 +1387,7 @@ fn exit_without_static_teardown() -> ! {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -1236,10 +1428,33 @@ mod tests {
     /// (also while the instance is still starting); a launch never removes
     /// the socket of an instance that holds the lock, and a socket left by
     /// a crash (no lock holder) is replaced.
+    ///
+    /// Checked in a process of its own. A process another test starts
+    /// (the plan sandbox's, a helper's) holds a copy of every descriptor
+    /// from its fork to its exec, so a listener or lock this test has just
+    /// dropped can still be open there: a launch then reaches the
+    /// "stopped" instance, or finds the "freed" lock busy (1 run in 10 of
+    /// the whole binary at --test-threads=16 on a test PC).
     #[test]
     fn launches_hand_over_under_the_instance_lock() {
         use std::io::Read;
         use std::time::Duration;
+        const ALONE: &str = "OST_INSTANCE_LOCK_TEST_ALONE";
+        const NAME: &str = "tests::launches_hand_over_under_the_instance_lock";
+        if std::env::var_os(ALONE).is_none() {
+            let out = std::process::Command::new(std::env::current_exe().expect("the test binary"))
+                .args(["--exact", NAME, "--test-threads=1"])
+                .env(ALONE, "1")
+                .output()
+                .expect("the check's own process");
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            assert!(
+                out.status.success() && stdout.contains("1 passed"),
+                "{stdout}{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            return;
+        }
         let dir = std::env::temp_dir().join(format!("ost-sock-claim-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -1293,6 +1508,7 @@ mod tests {
             &["--print-policy"],
             &["--sign-in-without-passkeys"],
             &["--autostart"],
+            &["--check-web"],
             &["-V"],
             &["-platform", "xcb"],
             &["-session", "1234_5678", "-reverse"],

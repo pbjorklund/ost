@@ -29,6 +29,8 @@ import QtQuick.Controls.Basic
 // endSlotWidth).
 Rectangle {
     id: pane
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property string teamId: ""
     property string channelId: ""
     /// The team's members ({mri, name, mail}, the roster's order): the
@@ -39,7 +41,7 @@ Rectangle {
     signal openMeeting(var meeting)
     /// Edit (your own meeting): its form.
     signal editMeeting(var meeting)
-    color: theme.surface
+    color: pane.th.surface
 
     property string dateKey: ""          // today | yesterday | week | month | custom
     property date customFrom: new Date()
@@ -157,27 +159,27 @@ Rectangle {
     function timeText(m) {
         const s = new Date(m.start), e = new Date(m.end)
         if (isNaN(s) || isNaN(e)) return ""
-        return qsTr("%1 %2 - %3").arg(Qt.formatDate(s, "dddd")).arg(theme.time(s)).arg(theme.time(e))
+        return qsTr("%1 %2 - %3").arg(Qt.formatDate(s, "dddd")).arg(pane.th.time(s)).arg(pane.th.time(e))
     }
 
-    Rectangle { z: 3; width: 0.67; height: parent.height; color: theme.pick("#E0E0E0", "#3D3D3D", "#000000") }
+    Rectangle { z: 3; width: 0.67; height: parent.height; color: pane.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
 
     Text {
         x: 20; y: 16; height: 28; verticalAlignment: Text.AlignVCenter
         text: qsTr("Meetings")
-        font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.textStrong
+        font.family: pane.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: pane.th.textStrong
     }
     Rectangle {
         id: closeButton
         x: pane.width - 48; y: 14; width: 32; height: 32; radius: 4
-        color: closeHover.hovered ? theme.hover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(closeButton, theme.textStrong) }
+        color: closeHover.hovered ? pane.th.hover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: pane.th.onFill(closeButton, pane.th.textStrong) }
         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: pane.closed() }
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Close Meetings")
     }
-    Rectangle { y: 61; width: parent.width; height: 1; color: theme.divider }
+    Rectangle { y: 61; width: parent.width; height: 1; color: pane.th.divider }
 
     // Teams' filter pills (search-filter-pill; Teams on the web, OST Test 2,
     // 2026-11-27): 24 tall, round; off #E8EBFA with the name (12/16) 12 in,
@@ -197,14 +199,14 @@ Rectangle {
         readonly property real faceWidth: person ? 32 : active ? 12 + choiceText.implicitWidth + 6 : 12 + offText.implicitWidth + 3 + 12 + 11
         height: 24; radius: 12
         width: faceWidth + (active ? 18 : 0)
-        color: active ? (pillHover.hovered || clearHover.hovered ? theme.brandHover : theme.brand)
-                      : pillHover.hovered ? theme.pick("#DCE0FA", "#3D3E66", "#1AEBFF") : theme.pick("#E8EBFA", "#2F2F4A", "#000000")
-        readonly property color ink: active ? "#FFFFFF" : theme.textStrong
+        color: active ? (pillHover.hovered || clearHover.hovered ? pane.th.brandHover : pane.th.brand)
+                      : pillHover.hovered ? pane.th.pick("#DCE0FA", "#3D3E66", "#1AEBFF") : pane.th.pick("#E8EBFA", "#2F2F4A", "#000000")
+        readonly property color ink: active ? "#FFFFFF" : pane.th.textStrong
         Item {
             width: pill.faceWidth; height: parent.height
-            Text { id: offText; visible: !pill.active; x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pill.label; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(pill, pill.ink) }
-            FluentIcon { visible: !pill.active; x: 12 + offText.implicitWidth + 3; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.onFill(pill, pill.ink) }
-            Text { id: choiceText; visible: !!pill.choice && !pill.person; x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pill.choice; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.onFill(pill, pill.ink) }
+            Text { id: offText; visible: !pill.active; x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pill.label; font.family: pane.th.font; font.pixelSize: 12; color: pane.th.onFill(pill, pill.ink) }
+            FluentIcon { visible: !pill.active; x: 12 + offText.implicitWidth + 3; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: pane.th.onFill(pill, pill.ink) }
+            Text { id: choiceText; visible: !!pill.choice && !pill.person; x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pill.choice; font.family: pane.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: pane.th.onFill(pill, pill.ink) }
             Avatar { visible: !!pill.person; x: 2; anchors.verticalCenter: parent.verticalCenter; size: 20; name: pill.person ? pill.person.name : ""; photoId: pill.person ? pill.person.mri : "" }
             HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: pill.clicked() }
@@ -214,7 +216,7 @@ Rectangle {
         Item {
             visible: pill.active
             x: pill.faceWidth; width: 18; height: parent.height
-            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "dismiss-12"; size: 12; color: theme.onFill(pill, pill.ink) }
+            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "dismiss-12"; size: 12; color: pane.th.onFill(pill, pill.ink) }
             HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: pill.cleared() }
             Accessible.role: Accessible.Button
@@ -266,7 +268,7 @@ Rectangle {
             fromDate = pane.dateKey === "custom" ? pane.customFrom : new Date()
             toDate = pane.dateKey === "custom" ? pane.customTo : new Date()
         }
-        background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+        background: FluentSurface { depth: 16; radius: 4; color: pane.th.surface }
         // What it shows, made when it first opens (TASK-0492).
         Loader {
             id: datePopInside
@@ -284,9 +286,9 @@ Rectangle {
                             required property string modelData
                             readonly property bool chosen: pane.dateKey === modelData
                             width: parent.width; height: 32
-                            color: presetHover.hovered || chosen ? theme.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
-                            Text { x: 16; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pane.dateNames[preset.modelData]; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(preset, theme.textStrong) }
-                            FluentIcon { visible: preset.chosen; x: parent.width - 22 - 20; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-20"; size: 20; color: theme.onFill(preset, theme.textStrong) }
+                            color: presetHover.hovered || chosen ? pane.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
+                            Text { x: 16; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pane.dateNames[preset.modelData]; font.family: pane.th.font; font.pixelSize: 14; color: pane.th.onFill(preset, pane.th.textStrong) }
+                            FluentIcon { visible: preset.chosen; x: parent.width - 22 - 20; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-20"; size: 20; color: pane.th.onFill(preset, pane.th.textStrong) }
                             HoverHandler { id: presetHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: { pane.dateKey = preset.chosen ? "" : preset.modelData; datePop.close() } }
                             Accessible.role: Accessible.ListItem
@@ -295,8 +297,8 @@ Rectangle {
                         }
                     }
                 }
-                Rectangle { x: 1; y: 145; width: parent.width - 2; height: 1; color: theme.divider }
-                Text { x: 16; y: 163; text: qsTr("From"); font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
+                Rectangle { x: 1; y: 145; width: parent.width - 2; height: 1; color: pane.th.divider }
+                Text { x: 16; y: 163; text: qsTr("From"); font.family: pane.th.font; font.pixelSize: 12; color: pane.th.textStrong }
                 DatePickerField {
                     x: 16; y: 182; width: 222
                     filled: true; format: "dddd, MMMM d, yyyy"; iconSize: 16; iconRight: 6
@@ -304,7 +306,7 @@ Rectangle {
                     date: datePop.fromDate; maxDate: datePop.toDate
                     onPicked: d => { datePop.fromDate = d; datePop.fromSet = true }
                 }
-                Text { x: 16; y: 226; text: qsTr("To"); font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
+                Text { x: 16; y: 226; text: qsTr("To"); font.family: pane.th.font; font.pixelSize: 12; color: pane.th.textStrong }
                 DatePickerField {
                     x: 16; y: 245; width: 222
                     filled: true; format: "dddd, MMMM d, yyyy"; iconSize: 16; iconRight: 6
@@ -315,8 +317,8 @@ Rectangle {
                     id: clearButton
                     x: 76; y: 289; width: 58; height: 32; radius: 4
                     readonly property bool usable: datePop.fromSet || !!pane.dateKey
-                    color: usable && clearHover2.hovered ? theme.hover : "transparent"
-                    Text { anchors.centerIn: parent; text: qsTr("Clear"); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(clearButton, parent.usable ? theme.brand : theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
+                    color: usable && clearHover2.hovered ? pane.th.hover : "transparent"
+                    Text { anchors.centerIn: parent; text: qsTr("Clear"); font.family: pane.th.font; font.pixelSize: 14; color: pane.th.onFill(clearButton, parent.usable ? pane.th.brand : pane.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
                     HoverHandler { id: clearHover2; cursorShape: parent.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
                     TapHandler { enabled: parent.usable; onTapped: { datePop.fromSet = false; datePop.toDate = new Date(); pane.dateKey = ""; datePop.close() } }
                     Accessible.role: Accessible.Button
@@ -326,8 +328,8 @@ Rectangle {
                     id: applyButton
                     x: 142; y: 289; width: 96; height: 32; radius: 4
                     readonly property bool usable: datePop.changed
-                    color: usable ? (applyHover.hovered ? theme.brandHover : theme.brandFill) : theme.pick("#F0F0F0", "#2E2E2E", "#000000")
-                    Text { anchors.centerIn: parent; text: qsTr("Apply"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(applyButton, parent.usable ? "#FFFFFF" : theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
+                    color: usable ? (applyHover.hovered ? pane.th.brandHover : pane.th.brandFill) : pane.th.pick("#F0F0F0", "#2E2E2E", "#000000")
+                    Text { anchors.centerIn: parent; text: qsTr("Apply"); font.family: pane.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: pane.th.onFill(applyButton, parent.usable ? "#FFFFFF" : pane.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
                     HoverHandler { id: applyHover; cursorShape: parent.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
                     TapHandler {
                         enabled: parent.usable
@@ -365,23 +367,23 @@ Rectangle {
             } catch (e) { return [] }
         }
         function pick(p) { pane.organizer = { mri: p.mri, name: p.name }; close() }
-        background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+        background: FluentSurface { depth: 16; radius: 4; color: pane.th.surface }
         Rectangle {
             x: 12.7; y: 16.7; width: 230; height: 33.3; radius: 4
-            color: theme.pick("#F5F5F5", "#141414", "#000000")
-            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: who.activeFocus ? 2 : 0.67; color: who.activeFocus ? theme.brand : theme.textSecondary }
+            color: pane.th.pick("#F5F5F5", "#141414", "#000000")
+            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: who.activeFocus ? 2 : 0.67; color: who.activeFocus ? pane.th.brand : pane.th.textSecondary }
             TextInput {
                 id: who
                 x: 14.6; width: parent.width - 26
                 anchors.verticalCenter: parent.verticalCenter
-                font.family: theme.font; font.pixelSize: 14; color: theme.text
+                font.family: pane.th.font; font.pixelSize: 14; color: pane.th.text
                 clip: true
                 onTextChanged: { personList.currentIndex = 0; if (text.trim()) whoTimer.restart() }
                 Keys.onReturnPressed: if (organizerPop.people.length) organizerPop.pick(organizerPop.people[Math.max(0, personList.currentIndex)])
                 Keys.onDownPressed: personList.currentIndex = Math.min(personList.currentIndex + 1, organizerPop.people.length - 1)
                 Keys.onUpPressed: personList.currentIndex = Math.max(personList.currentIndex - 1, 0)
                 Keys.onEscapePressed: organizerPop.close()
-                Text { visible: !who.text; text: qsTr("Filter by person"); font: who.font; color: theme.textSecondary }
+                Text { visible: !who.text; text: qsTr("Filter by person"); font: who.font; color: pane.th.textSecondary }
                 Accessible.role: Accessible.EditableText
                 Accessible.name: qsTr("Filter by person")
             }
@@ -401,19 +403,19 @@ Rectangle {
                     required property int index
                     readonly property bool me: String(modelData.mri || "").toLowerCase() === String(backend.userMri || "").toLowerCase()
                     width: 222; height: 50; radius: 4
-                    color: personHover.hovered || (personList.currentIndex === index && who.text.trim() !== "") ? theme.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
+                    color: personHover.hovered || (personList.currentIndex === index && who.text.trim() !== "") ? pane.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
                     Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: personRow.modelData.name || ""; photoId: personRow.modelData.mri || "" }
                     Text {
                         x: 60; y: 7; width: parent.width - 68
                         textFormat: Text.StyledText; elide: Text.ElideRight
                         text: personRow.me ? ("%1 " + qsTr("(You)", "autosuggest:k9m83y7y2")).arg(pane.boldPrefix(personRow.modelData.name || "", who.text)) : pane.boldPrefix(personRow.modelData.name || "", who.text)
-                        font.family: theme.font; font.pixelSize: 14; color: theme.onFill(personRow, theme.textStrong)
+                        font.family: pane.th.font; font.pixelSize: 14; color: pane.th.onFill(personRow, pane.th.textStrong)
                     }
                     Text {
                         x: 60; y: 27.5; width: parent.width - 68
                         textFormat: Text.StyledText; elide: Text.ElideRight
                         text: pane.boldPrefix(personRow.modelData.mail || "", who.text)
-                        font.family: theme.font; font.pixelSize: 12; color: theme.onFill(personRow, theme.textSecondary)
+                        font.family: pane.th.font; font.pixelSize: 12; color: pane.th.onFill(personRow, pane.th.textSecondary)
                     }
                     HoverHandler { id: personHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: organizerPop.pick(personRow.modelData) }
@@ -425,11 +427,11 @@ Rectangle {
     // The typed start of each word in bold.
     function boldPrefix(t, q) {
         q = String(q || "").trim()
-        if (!q) return theme.esc(t)
+        if (!q) return pane.th.esc(t)
         const re = new RegExp("(^|[\\s.@-])(" + q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")", "gi")
-        return theme.escMarked(t, re, "$1<b>$2</b>")
+        return pane.th.escMarked(t, re, "$1<b>$2</b>")
     }
-    Rectangle { y: 61 + 45; width: parent.width; height: 1; color: theme.divider }
+    Rectangle { y: 61 + 45; width: parent.width; height: 1; color: pane.th.divider }
 
     ListView {
         id: list
@@ -451,13 +453,13 @@ Rectangle {
                 x: 12; y: 8; height: 17
                 textFormat: Text.PlainText
                 text: row.modelData.heading || ""
-                font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
+                font.family: pane.th.font; font.pixelSize: 12; color: pane.th.textSecondary
             }
             Item {
                 visible: row.now
                 anchors.fill: parent
-                Rectangle { y: 0; width: 12; height: 12; radius: 6; color: "transparent"; border.width: 2; border.color: theme.brand }
-                Rectangle { x: 12; y: 5; width: parent.width - 12; height: 2; color: theme.brand }
+                Rectangle { y: 0; width: 12; height: 12; radius: 6; color: "transparent"; border.width: 2; border.color: pane.th.brand }
+                Rectangle { x: 12; y: 5; width: parent.width - 12; height: 2; color: pane.th.brand }
                 Accessible.role: Accessible.Separator
                 Accessible.name: qsTr("Now")
             }
@@ -466,27 +468,27 @@ Rectangle {
                 visible: !row.heading && !row.now
                 anchors.fill: parent
                 readonly property var m: row.modelData
-                Rectangle { anchors.fill: parent; color: cardHover.hovered ? theme.rowHover : "transparent" }
+                Rectangle { anchors.fill: parent; color: cardHover.hovered ? pane.th.rowHover : "transparent" }
                 HoverHandler { id: cardHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: pane.openMeeting(pane.withOrganizer(card.m)) }
                 Rectangle {
                     x: 17; y: 15; width: 40; height: 40; radius: 4
-                    color: "transparent"; border.width: 1; border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF")
-                    Text { anchors.horizontalCenter: parent.horizontalCenter; y: 1; height: 22; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: card.m.start ? new Date(card.m.start).getDate() : ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.textStrong }
-                    Text { anchors.horizontalCenter: parent.horizontalCenter; y: 23; textFormat: Text.PlainText; text: card.m.start ? Qt.formatDate(new Date(card.m.start), "MMM").toUpperCase() : ""; font.family: theme.font; font.pixelSize: 10; color: theme.textSecondary }
+                    color: "transparent"; border.width: 1; border.color: pane.th.pick("#D1D1D1", "#666666", "#FFFFFF")
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; y: 1; height: 22; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: card.m.start ? new Date(card.m.start).getDate() : ""; font.family: pane.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: pane.th.textStrong }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; y: 23; textFormat: Text.PlainText; text: card.m.start ? Qt.formatDate(new Date(card.m.start), "MMM").toUpperCase() : ""; font.family: pane.th.font; font.pixelSize: 10; color: pane.th.textSecondary }
                 }
                 Text {
                     x: 73; y: 13; width: (editButton.visible ? editButton.x : chatButton.visible ? chatButton.x : moreButton.x) - 8 - 73; elide: Text.ElideRight
                     textFormat: Text.PlainText
                     text: card.m.cancelled ? qsTr("Canceled: %1").arg(card.m.subject || qsTr("Untitled event")) : (card.m.subject || qsTr("Untitled event"))
-                    font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.textStrong
+                    font.family: pane.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: pane.th.textStrong
                     font.strikeout: !!card.m.cancelled
                 }
                 Column {
                     x: 73; y: 37; spacing: 6
-                    Text { textFormat: Text.PlainText; text: pane.timeText(card.m); font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
-                    Text { visible: !!card.m.location; width: card.width - 73 - 20; elide: Text.ElideRight; textFormat: Text.PlainText; text: card.m.location || ""; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
-                    Text { visible: !!text; textFormat: Text.PlainText; text: pane.invitedBy(card.m); font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+                    Text { textFormat: Text.PlainText; text: pane.timeText(card.m); font.family: pane.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: pane.th.textSecondary }
+                    Text { visible: !!card.m.location; width: card.width - 73 - 20; elide: Text.ElideRight; textFormat: Text.PlainText; text: card.m.location || ""; font.family: pane.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: pane.th.textSecondary }
+                    Text { visible: !!text; textFormat: Text.PlainText; text: pane.invitedBy(card.m); font.family: pane.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: pane.th.textSecondary }
                 }
                 // Your own meeting: Edit (calv2-edit-button, 65 x 24,
                 // outlined, Edit 16 at 11 and "Edit" 12/16 semibold at 33),
@@ -495,10 +497,10 @@ Rectangle {
                     id: editButton
                     visible: pane.isMine(card.m) && !card.m.cancelled
                     x: chatButton.x - 8 - width; y: 13; width: 65; height: 24; radius: 4
-                    color: editHover.hovered ? theme.hover : theme.surface
-                    border.width: 1; border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF")
-                    FluentIcon { x: 11; anchors.verticalCenter: parent.verticalCenter; name: "edit-20"; size: 16; color: theme.onFill(editButton, theme.textStrong) }
-                    Text { x: 33; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Edit"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.onFill(editButton, theme.textStrong) }
+                    color: editHover.hovered ? pane.th.hover : pane.th.surface
+                    border.width: 1; border.color: pane.th.pick("#D1D1D1", "#666666", "#FFFFFF")
+                    FluentIcon { x: 11; anchors.verticalCenter: parent.verticalCenter; name: "edit-20"; size: 16; color: pane.th.onFill(editButton, pane.th.textStrong) }
+                    Text { x: 33; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Edit"); font.family: pane.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: pane.th.onFill(editButton, pane.th.textStrong) }
                     HoverHandler { id: editHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: pane.editMeeting(pane.withOrganizer(card.m)) }
                     Accessible.role: Accessible.Button
@@ -508,9 +510,9 @@ Rectangle {
                     id: chatButton
                     visible: !!card.m.join_url
                     x: moreButton.x - 8 - width; y: 13; width: 24; height: 24; radius: 4
-                    color: chatHover.hovered ? theme.hover : theme.surface
-                    border.width: 1; border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF")
-                    FluentIcon { anchors.centerIn: parent; name: "chat-20"; size: 16; color: theme.onFill(chatButton, theme.textStrong) }
+                    color: chatHover.hovered ? pane.th.hover : pane.th.surface
+                    border.width: 1; border.color: pane.th.pick("#D1D1D1", "#666666", "#FFFFFF")
+                    FluentIcon { anchors.centerIn: parent; name: "chat-20"; size: 16; color: pane.th.onFill(chatButton, pane.th.textStrong) }
                     HoverHandler { id: chatHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: pane.openChat(card.m) }
                     ToolTip.visible: chatHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Chat with participants")
@@ -526,8 +528,8 @@ Rectangle {
                     readonly property var items: !!card.m.join_url && !card.m.cancelled ? [{ key: "copy", label: qsTr("Copy link"), icon: "link-20" }] : []
                     visible: items.length > 0
                     x: card.width - 17 - width; y: 13; width: 32; height: 25; radius: 4
-                    color: moreHover.hovered || moreMenu.opened ? theme.hover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 16; color: theme.onFill(moreButton, theme.textStrong) }
+                    color: moreHover.hovered || moreMenu.opened ? pane.th.hover : "transparent"
+                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 16; color: pane.th.onFill(moreButton, pane.th.textStrong) }
                     HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: moreMenu.open() }
                     ToolTip.visible: moreHover.hovered && !moreMenu.opened; ToolTip.delay: 500; ToolTip.text: qsTr("More options")
@@ -542,7 +544,7 @@ Rectangle {
                         onPicked: i => { if (moreButton.items[i].key === "copy") pane.copyLink(card.m) }
                     }
                 }
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.pick("#F0F0F0", "#2E2E2E", "#FFFFFF") }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: pane.th.pick("#F0F0F0", "#2E2E2E", "#FFFFFF") }
                 Accessible.role: Accessible.ListItem
                 Accessible.name: (card.m.subject || "") + ", " + pane.timeText(card.m)
             }
@@ -558,14 +560,14 @@ Rectangle {
             asynchronous: true
             anchors.horizontalCenter: parent.horizontalCenter
             width: 220; height: 220; sourceSize: Qt.size(440, 440)
-            source: visible ? "../assets/illustrations/calendar-clock-" + (theme.dark || theme.highContrast ? "d" : "l") + "-standard.svg" : ""
+            source: visible ? "../assets/illustrations/calendar-clock-" + (pane.th.dark || pane.th.highContrast ? "d" : "l") + "-standard.svg" : ""
         }
         Item { width: 1; height: 10 }
         Text {
             width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
             text: pane.failed ? qsTr("Something went wrong") : qsTr("Could not find meetings")
             lineHeight: 25.7; lineHeightMode: Text.FixedHeight
-            font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; color: theme.textStrong
+            font.family: pane.th.font; font.pixelSize: 18; font.weight: Font.Bold; color: pane.th.textStrong
         }
         Item { width: 1; height: 10 }
         Text {
@@ -573,7 +575,7 @@ Rectangle {
             width: 208; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
             text: qsTr("Could not find meetings in this channel")
             lineHeight: 16; lineHeightMode: Text.FixedHeight
-            font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
+            font.family: pane.th.font; font.pixelSize: 12; color: pane.th.textSecondary
         }
     }
     BusyIndicator { visible: pane.loading && pane.meetings.length === 0; running: visible; anchors.centerIn: parent; width: 32; height: 32 }
@@ -585,9 +587,9 @@ Rectangle {
         Row {
             anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
             spacing: 8
-            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Send feedback"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
-            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "thumb-like-16"; size: 16; color: theme.textSecondary; Accessible.role: Accessible.Button; Accessible.name: qsTr("This was helpful") }
-            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "thumb-dislike-16"; size: 16; color: theme.textSecondary; Accessible.role: Accessible.Button; Accessible.name: qsTr("Didn't help") }
+            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Send feedback"); font.family: pane.th.font; font.pixelSize: 12; color: pane.th.textSecondary }
+            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "thumb-like-16"; size: 16; color: pane.th.textSecondary; Accessible.role: Accessible.Button; Accessible.name: qsTr("This was helpful") }
+            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "thumb-dislike-16"; size: 16; color: pane.th.textSecondary; Accessible.role: Accessible.Button; Accessible.name: qsTr("Didn't help") }
         }
     }
 

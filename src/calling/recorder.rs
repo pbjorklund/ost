@@ -461,6 +461,7 @@ pub fn command_url(json: &Value) -> Option<String> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

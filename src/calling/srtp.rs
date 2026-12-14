@@ -275,6 +275,7 @@ impl StreamMap {
     }
 
     #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
     fn get(&self, ssrc: u32) -> Option<&SrtpContext> {
         self.streams.get(&ssrc).map(|(c, _)| c)
     }
@@ -1298,6 +1299,7 @@ fn compute_srtcp_auth_tag(auth_key: &[u8; 20], authenticated_portion: &[u8]) -> 
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
 
     /// libsrtp's AEAD_AES_256_GCM output for the same keys and packets

@@ -477,6 +477,7 @@ impl TeamsLink {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -833,3 +834,7 @@ mod tests {
 #[cfg(test)]
 #[path = "teams_link_json_tests.rs"]
 mod json_tests;
+
+#[cfg(test)]
+#[path = "teams_link_validators_tests.rs"]
+mod validators_tests;

@@ -115,6 +115,7 @@ pub async fn privacy_statement_url(client: &TeamsClient) -> String {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     #[test]
     fn short_names_as_teams() {
@@ -604,6 +605,7 @@ fn cookie_pairs<'a>(set: impl Iterator<Item = &'a str>) -> String {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod group_picture_tests {
     use super::*;
 

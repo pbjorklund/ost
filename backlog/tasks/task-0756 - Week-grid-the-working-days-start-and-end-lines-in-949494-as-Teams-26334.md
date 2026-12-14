@@ -1,0 +1,25 @@
+---
+id: TASK-0756
+title: 'Week grid: the working day''s start and end lines in #949494, as Teams 26334'
+status: To Do
+assignee: []
+created_date: '2026-12-12T08:17:00Z'
+labels:
+  - calendar
+  - week-view
+  - day-view
+dependencies: []
+priority: low
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Teams 26334 draws the hour lines where your working hours start and end (8 AM and 5 PM for ost-test2) in #949494 on work days that haven't passed; every other hour line is #D1D1D1 and a past day's are all #D1D1D1. OST draws them all #D1D1D1. Measured 2026-12-12 07:59-08:13 UTC (2026-12-12 23:59-00:13 PT): Teams desktop 26334 on testpc2 (WebView2 over CDP; its calendar is Outlook's hosted calendar) as ost-test2, main window 1600 x 852 (the calendar frame 1532 x 804 at 68, 48; x and y below in the frame unless marked), with OST Test 3's invitations "OST audit invite ..." on Dec 15-18; OST fix build 8bf3472d in testpc2 WSL as ost-test2. Screenshots t2_* (Teams) kept by the calendar agent.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 The working hours' start and end lines are #949494 on work days from today on, as Teams
+- [ ] #2 Compared side by side with Teams desktop 26334 in Light, Dark and High contrast (Teams' theme only through teams_theme.sh), screenshots in the notes
+<!-- AC:END -->

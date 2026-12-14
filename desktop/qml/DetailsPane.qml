@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -8,6 +9,8 @@ import QtQuick.Controls.Basic
 // Comments, the bell, the comment box, the dated groups) and More details.
 Rectangle {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// The item (a drive item from the list) and its loaded details.
     property var item: null
     /// With nothing selected, the folder shown ({name, drive_id, item_id}):
@@ -20,11 +23,11 @@ Rectangle {
     /// The list's FileActions: the menu, share dialog and Manage access.
     property var actions: null
     signal dismissed()
-    color: theme.pick("#FAFAFA", "#1F1F1F", "#000000")
-    readonly property color ink: theme.pick("#616161", "#D6D6D6", "#FFFFFF")
-    readonly property color strong: theme.pick("#424242", "#D6D6D6")
-    readonly property color brand: theme.pick("#5B5FC7", "#7F85F5")
-    readonly property color card: theme.surface
+    color: root.th.pick("#FAFAFA", "#1F1F1F", "#000000")
+    readonly property color ink: root.th.pick("#616161", "#D6D6D6", "#FFFFFF")
+    readonly property color strong: root.th.pick("#424242", "#D6D6D6")
+    readonly property color brand: root.th.pick("#5B5FC7", "#7F85F5")
+    readonly property color card: root.th.surface
     readonly property string tag: "dp" + Math.floor(Math.random() * 1e9) + ":"
     property bool commentsOnly: false
     readonly property var feed: !info ? [] : (info.details.activities || []).filter(a => !commentsOnly || a.kind === "comment")
@@ -61,8 +64,8 @@ Rectangle {
                 root.info = err ? null : JSON.parse(result)
                 if (root.info) root.notify = root.info.details.notify
             } else if (kind === "comment") {
-                sending = false
-                if (err) commentError = err
+                root.sending = false
+                if (err) root.commentError = err
                 else { commentBox.text = ""; root.load() }
             } else if (kind === "delete_comment") {
                 if (err) root.commentError = err
@@ -120,7 +123,7 @@ Rectangle {
                     textFormat: Text.PlainText
                     text: root.item ? root.item.name : root.folder ? root.folder.name : ""
                     elide: Text.ElideRight
-                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill1, root.ink)
+                    font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill1, root.ink)
                     Accessible.role: Accessible.Heading
                     Accessible.name: text
                 }
@@ -128,8 +131,8 @@ Rectangle {
                     id: optionsButton
                     visible: !root.folderMode
                     x: parent.width - 16 - 24 - 8 - 32; y: 15.67; width: 32; height: 31.33; radius: 4
-                    color: oph.hovered ? theme.menuHover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: theme.onFill(optionsButton, root.strong) }
+                    color: oph.hovered ? root.th.menuHover : "transparent"
+                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(optionsButton, root.strong) }
                     HoverHandler { id: oph; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: if (root.actions && root.item) root.actions.popup(root.item, optionsButton, 0, optionsButton.height) }
                     Accessible.role: Accessible.Button
@@ -138,8 +141,8 @@ Rectangle {
                 Rectangle {
                     id: hcFill2
                     x: parent.width - 16 - 24; y: 19.33; width: 24; height: 24; radius: 4
-                    color: dsh.hovered ? theme.menuHover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: theme.onFill(hcFill2, root.ink) }
+                    color: dsh.hovered ? root.th.menuHover : "transparent"
+                    FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.onFill(hcFill2, root.ink) }
                     HoverHandler { id: dsh; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.dismissed() }
                     Accessible.role: Accessible.Button
@@ -163,13 +166,13 @@ Rectangle {
                 id: hcFill3
                 visible: !root.folderMode
                 width: parent.width; height: 114.67; radius: 4; color: root.card
-                Text { x: 16; y: 16; text: qsTr("Has access"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, root.ink); Accessible.role: Accessible.Heading; Accessible.name: text }
+                Text { x: 16; y: 16; text: qsTr("Has access"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill3, root.ink); Accessible.role: Accessible.Heading; Accessible.name: text }
                 Row {
                     x: 16; y: 42.67; spacing: 8
                     Rectangle {
                         id: hcFill4
                         width: 32; height: 32; radius: 16; color: root.brand
-                        FluentIcon { anchors.centerIn: parent; name: "person-add-20"; size: 20; color: theme.onFill(hcFill4, "white") }
+                        FluentIcon { anchors.centerIn: parent; name: "person-add-20"; size: 20; color: root.th.onFill(hcFill4, "white") }
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: if (root.actions && root.item) { root.actions.item = root.item; root.actions.act("Share") } }
                         Accessible.role: Accessible.Button
@@ -185,8 +188,8 @@ Rectangle {
                     }
                     Rectangle {
                         visible: !!root.info && root.info.links
-                        width: 32; height: 32; radius: 16; color: theme.pick("#D7D4D4", "#5C5C5C", "#000000")
-                        FluentIcon { anchors.centerIn: parent; name: "link-20"; size: 20; color: theme.pick("#444241", "#E0E0E0", "#FFFFFF") }
+                        width: 32; height: 32; radius: 16; color: root.th.pick("#D7D4D4", "#5C5C5C", "#000000")
+                        FluentIcon { anchors.centerIn: parent; name: "link-20"; size: 20; color: root.th.pick("#444241", "#E0E0E0", "#FFFFFF") }
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.manage() }
                         Accessible.role: Accessible.Button
@@ -196,7 +199,7 @@ Rectangle {
                 Text {
                     x: 16; y: 82.67
                     text: qsTr("Manage access")
-                    font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill3, theme.pick("#3D3E66", "#C5C7FA", "#FFFF00"))
+                    font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(hcFill3, root.th.pick("#3D3E66", "#C5C7FA", "#FFFF00"))
                     font.underline: mah.hovered
                     HoverHandler { id: mah; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.manage() }
@@ -217,7 +220,7 @@ Rectangle {
                         visible: root.folderMode
                         height: 32; verticalAlignment: Text.AlignVCenter
                         text: qsTr("Activity")
-                        font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.onFill(hcFill5, root.ink)
+                        font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.onFill(hcFill5, root.ink)
                         Accessible.role: Accessible.Heading
                         Accessible.name: text
                     }
@@ -228,8 +231,8 @@ Rectangle {
                             width: 94.1; height: 32
                             Row {
                                 x: 4; anchors.verticalCenter: parent.verticalCenter; spacing: 8
-                                Text { text: root.commentsOnly ? qsTr("Comments") : qsTr("All activity"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill5, root.brand) }
-                                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.onFill(hcFill5, root.brand) }
+                                Text { text: root.commentsOnly ? qsTr("Comments") : qsTr("All activity"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill5, root.brand) }
+                                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: root.th.onFill(hcFill5, root.brand) }
                             }
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: viewMenu.open() }
@@ -246,8 +249,8 @@ Rectangle {
                         Rectangle {
                             id: hcFill6
                             width: 32; height: 31.33; radius: 4
-                            color: bh.hovered ? theme.menuHover : "transparent"
-                            FluentIcon { anchors.centerIn: parent; name: root.notify ? "alert-20" : "alert-off-20"; size: 20; color: theme.onFill(hcFill6, root.brand) }
+                            color: bh.hovered ? root.th.menuHover : "transparent"
+                            FluentIcon { anchors.centerIn: parent; name: root.notify ? "alert-20" : "alert-off-20"; size: 20; color: root.th.onFill(hcFill6, root.brand) }
                             HoverHandler { id: bh; cursorShape: Qt.PointingHandCursor }
                             TapHandler {
                                 onTapped: {
@@ -266,37 +269,37 @@ Rectangle {
                         width: parent.width; bottomPadding: 4; wrapMode: Text.Wrap
                         textFormat: Text.PlainText
                         text: root.notifyError
-                        font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill5, theme.danger)
+                        font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(hcFill5, root.th.danger)
                     }
                     Item { width: 1; height: 8 }
                     // The comment box: 272 x 32, Cancel and Submit comment.
                     Rectangle {
                         visible: !root.commentsDisabled && !root.folderMode
                         width: parent.width; height: 32; radius: 4
-                        color: theme.surface
-                        border.width: 0.67; border.color: commentBox.activeFocus ? root.brand : theme.pick("#D1D1D1", "#666666", "#FFFFFF")
+                        color: root.th.surface
+                        border.width: 0.67; border.color: commentBox.activeFocus ? root.brand : root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
                         TextInput {
                             id: commentBox
                             x: 8; width: parent.width - 8 - 74; anchors.verticalCenter: parent.verticalCenter
-                            font.family: theme.font; font.pixelSize: 14; color: root.ink; clip: true
+                            font.family: root.th.font; font.pixelSize: 14; color: root.ink; clip: true
                             maximumLength: 2000
                             onTextChanged: root.commentError = text.length >= 2000 ? qsTr("Maximum character limit exceeded") : ""
                             Keys.onReturnPressed: root.send()
-                            Text { visible: !commentBox.text; text: qsTr("Add a comment"); color: theme.textTertiary; font: commentBox.font }
+                            Text { visible: !commentBox.text; text: qsTr("Add a comment"); color: root.th.textTertiary; font: commentBox.font }
                             Accessible.name: qsTr("Comment input")
                         }
                         Row {
                             anchors.right: parent.right; anchors.rightMargin: 10; height: 32
                             Rectangle {
                                 width: 32; height: 32; radius: 4; color: "transparent"
-                                FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: theme.pick("#7F85F5", "#7F85F5", "#FFFFFF") }
+                                FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.pick("#7F85F5", "#7F85F5", "#FFFFFF") }
                                 TapHandler { onTapped: { commentBox.text = ""; root.commentError = "" } }
                                 Accessible.role: Accessible.Button
                                 Accessible.name: qsTr("Cancel")
                             }
                             Rectangle {
                                 width: 32; height: 32; radius: 4; color: "transparent"
-                                FluentIcon { anchors.centerIn: parent; name: "send-16"; size: 16; color: commentBox.text.trim() ? root.brand : theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F") }
+                                FluentIcon { anchors.centerIn: parent; name: "send-16"; size: 16; color: commentBox.text.trim() ? root.brand : root.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") }
                                 HoverHandler { cursorShape: commentBox.text.trim() ? Qt.PointingHandCursor : Qt.ArrowCursor }
                                 TapHandler { onTapped: root.send() }
                                 Accessible.role: Accessible.Button
@@ -309,7 +312,7 @@ Rectangle {
                         width: parent.width; topPadding: 4; wrapMode: Text.Wrap
                         textFormat: Text.PlainText
                         text: root.commentError
-                        font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill5, theme.danger)
+                        font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(hcFill5, root.th.danger)
                     }
                     Item { width: 1; height: 16 }
                     // The activities, by date group: a 12/600 heading, then
@@ -317,6 +320,7 @@ Rectangle {
                     Repeater {
                         model: root.feed
                         Column {
+                            id: activityRow
                             required property var modelData
                             required property int index
                             readonly property bool first: index === 0 || root.feed[index - 1].group !== modelData.group
@@ -326,7 +330,7 @@ Rectangle {
                             Text {
                                 visible: parent.first
                                 height: 24; textFormat: Text.PlainText; text: parent.modelData.group
-                                font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.onFill(hcFill5, root.strong)
+                                font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.onFill(hcFill5, root.strong)
                                 Accessible.role: Accessible.Heading
                                 Accessible.name: text
                             }
@@ -338,13 +342,13 @@ Rectangle {
                             Rectangle {
                                 visible: !!parent.modelData.comment_id && root.editingId === parent.modelData.comment_id
                                 width: parent.width; height: visible ? Math.max(68, editText.contentHeight + 12 + 36) : 0
-                                radius: 2; color: theme.surface
+                                radius: 2; color: root.th.surface
                                 border.width: 2; border.color: root.brand
                                 TextEdit {
                                     id: editText
                                     x: 8; y: 6; width: parent.width - 16
                                     wrapMode: TextEdit.Wrap; selectByMouse: true
-                                    font.family: theme.font; font.pixelSize: 14; color: root.ink
+                                    font.family: root.th.font; font.pixelSize: 14; color: root.ink
                                     Keys.onEscapePressed: root.editingId = ""
                                     Accessible.role: Accessible.EditableText
                                     Accessible.name: qsTr("Comment input")
@@ -353,8 +357,8 @@ Rectangle {
                                     anchors.right: parent.right; anchors.rightMargin: 6; anchors.bottom: parent.bottom; anchors.bottomMargin: 6
                                     Rectangle {
                                         id: hcFill7
-                                        width: 32; height: 32; radius: 4; color: ech.hovered ? theme.menuHover : "transparent"
-                                        FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: theme.onFill(hcFill7, root.brand) }
+                                        width: 32; height: 32; radius: 4; color: ech.hovered ? root.th.menuHover : "transparent"
+                                        FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.onFill(hcFill7, root.brand) }
                                         HoverHandler { id: ech; cursorShape: Qt.PointingHandCursor }
                                         TapHandler { onTapped: root.editingId = "" }
                                         ToolTip.visible: ech.hovered; ToolTip.text: qsTr("Cancel"); ToolTip.delay: 300
@@ -363,8 +367,8 @@ Rectangle {
                                     }
                                     Rectangle {
                                         id: hcFill8
-                                        width: 32; height: 32; radius: 4; color: esh.hovered ? theme.menuHover : "transparent"
-                                        FluentIcon { anchors.centerIn: parent; name: "send-16"; size: 16; color: theme.onFill(hcFill8, editText.text.trim() ? root.brand : theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
+                                        width: 32; height: 32; radius: 4; color: esh.hovered ? root.th.menuHover : "transparent"
+                                        FluentIcon { anchors.centerIn: parent; name: "send-16"; size: 16; color: root.th.onFill(hcFill8, editText.text.trim() ? root.brand : root.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
                                         HoverHandler { id: esh; cursorShape: Qt.PointingHandCursor }
                                         TapHandler { onTapped: root.sendEdit(root.editingId, editText.text) }
                                         Accessible.role: Accessible.Button
@@ -378,22 +382,22 @@ Rectangle {
                                 visible: !!parent.modelData.comment_id && root.editingId !== parent.modelData.comment_id
                                 readonly property var c: parent.modelData
                                 width: parent.width; height: visible ? cText.y + cText.height + 6 + 18 + 14 : 0
-                                radius: 4; color: theme.pick("#FAFAFA", "#292929", "#000000")
+                                radius: 4; color: root.th.pick("#FAFAFA", "#292929", "#000000")
                                 Avatar { x: 16; y: 22; size: 32; name: ccard.c.mine ? root.myName : (ccard.c.author || ""); photoId: root.info && root.info.oids ? (root.info.oids[(ccard.c.author_email || "").toLowerCase()] || "") : "" }
-                                Text { x: 64; y: 14; width: parent.width - 64 - 40; height: 16; elide: Text.ElideRight; textFormat: Text.PlainText; text: ccard.c.author || ""; font.family: theme.font; font.pixelSize: 12; color: root.strong }
+                                Text { x: 64; y: 14; width: parent.width - 64 - 40; height: 16; elide: Text.ElideRight; textFormat: Text.PlainText; text: ccard.c.author || ""; font.family: root.th.font; font.pixelSize: 12; color: root.strong }
                                 Text {
                                     id: cText
                                     x: 64; y: 30 + 4; width: parent.width - 64 - 16
                                     wrapMode: Text.Wrap; textFormat: Text.StyledText
                                     text: ccard.c.text
-                                    font.family: theme.font; font.pixelSize: 12; color: root.ink
+                                    font.family: root.th.font; font.pixelSize: 12; color: root.ink
                                 }
                                 Text {
                                     x: 64; y: cText.y + cText.height + 6 + 2
                                     // OneDrive's "{0} • Edited".
                                     textFormat: Text.PlainText
                                     text: ccard.c.edited ? qsTr("%1 \u2022 Edited").arg(ccard.c.time) : ccard.c.time
-                                    font.family: theme.font; font.pixelSize: 10; color: root.strong
+                                    font.family: root.th.font; font.pixelSize: 10; color: root.strong
                                     HoverHandler { id: ctth }
                                     ToolTip.visible: ctth.hovered
                                     ToolTip.text: ccard.c.tip
@@ -403,8 +407,8 @@ Rectangle {
                                     id: hcFill9
                                     visible: ccard.c.mine
                                     x: parent.width - 38; y: 6; width: 32; height: 32; radius: 4
-                                    color: cah.hovered ? theme.menuHover : "transparent"
-                                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-16"; size: 16; color: theme.onFill(hcFill9, root.brand) }
+                                    color: cah.hovered ? root.th.menuHover : "transparent"
+                                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-16"; size: 16; color: root.th.onFill(hcFill9, root.brand) }
                                     HoverHandler { id: cah; cursorShape: Qt.PointingHandCursor }
                                     TapHandler { onTapped: cmenu.open() }
                                     Accessible.role: Accessible.Button
@@ -433,15 +437,15 @@ Rectangle {
                                     required property var modelData
                                     x: 8; width: actCol.width - 16; height: rText.y + rText.height + 2 + 18 + 8
                                     Avatar { x: 24; y: 16; size: 32; name: parent.modelData.mine ? root.myName : parent.modelData.author; photoId: root.info && root.info.oids ? (root.info.oids[(parent.modelData.author_email || "").toLowerCase()] || "") : "" }
-                                    Text { x: 72; y: 8; width: parent.width - 72 - 8; height: 16; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.modelData.author + " replied"; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill5, root.strong) }
+                                    Text { x: 72; y: 8; width: parent.width - 72 - 8; height: 16; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.modelData.author + " replied"; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(hcFill5, root.strong) }
                                     Text {
                                         id: rText
                                         x: 72; y: 24 + 4; width: parent.width - 72 - 8
                                         wrapMode: Text.Wrap; textFormat: Text.StyledText
                                         text: parent.modelData.text
-                                        font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill5, root.ink)
+                                        font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(hcFill5, root.ink)
                                     }
-                                    Text { x: 72; y: rText.y + rText.height + 4; textFormat: Text.PlainText; text: parent.modelData.edited ? qsTr("%1 \u2022 Edited").arg(parent.modelData.time) : parent.modelData.time; font.family: theme.font; font.pixelSize: 10; color: theme.onFill(hcFill5, root.strong) }
+                                    Text { x: 72; y: rText.y + rText.height + 4; textFormat: Text.PlainText; text: parent.modelData.edited ? qsTr("%1 \u2022 Edited").arg(parent.modelData.time) : parent.modelData.time; font.family: root.th.font; font.pixelSize: 10; color: root.th.onFill(hcFill5, root.strong) }
                                     Accessible.role: Accessible.ListItem
                                     Accessible.name: qsTr("%1 replied: %2 %3").arg(modelData.author).arg(modelData.text).arg(modelData.time)
                                 }
@@ -449,28 +453,29 @@ Rectangle {
                             // The Reply box under each comment: 256 x 32 on
                             // white, padding 8; Cancel and Submit comment.
                             Item {
+                                id: replyRow
                                 visible: !!parent.modelData.comment_id && root.editingId !== parent.modelData.comment_id && !root.commentsDisabled
                                 width: parent.width; height: visible ? 48 : 0
                                 readonly property string cid: parent.modelData.comment_id || ""
                                 Rectangle {
                                     x: 8; y: 8; width: 256; height: 32; radius: 4
-                                    color: theme.surface
-                                    border.width: 0.67; border.color: replyBox.activeFocus ? root.brand : theme.pick("#D1D1D1", "#666666", "#FFFFFF")
+                                    color: root.th.surface
+                                    border.width: 0.67; border.color: replyBox.activeFocus ? root.brand : root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
                                     TextInput {
                                         id: replyBox
                                         x: 12; width: parent.width - 12 - 72; anchors.verticalCenter: parent.verticalCenter
                                         clip: true; maximumLength: 2000
-                                        font.family: theme.font; font.pixelSize: 14; color: root.ink
-                                        Text { visible: !replyBox.text; text: qsTr("Reply"); color: theme.textTertiary; font: replyBox.font }
-                                        Keys.onReturnPressed: if (root.sendReply(parent.parent.cid, text)) text = ""
+                                        font.family: root.th.font; font.pixelSize: 14; color: root.ink
+                                        Text { visible: !replyBox.text; text: qsTr("Reply"); color: root.th.textTertiary; font: replyBox.font }
+                                        Keys.onReturnPressed: if (root.sendReply(replyRow.cid, text)) text = ""
                                         Accessible.role: Accessible.EditableText
                                         Accessible.name: qsTr("Comment input")
                                     }
                                     Rectangle {
                                         id: hcFill10
                                         x: parent.width - 72; anchors.verticalCenter: parent.verticalCenter; width: 32; height: 32; radius: 4
-                                        color: rch.hovered ? theme.menuHover : "transparent"
-                                        FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: theme.onFill(hcFill10, root.brand) }
+                                        color: rch.hovered ? root.th.menuHover : "transparent"
+                                        FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.onFill(hcFill10, root.brand) }
                                         HoverHandler { id: rch; cursorShape: Qt.PointingHandCursor }
                                         TapHandler { onTapped: replyBox.text = "" }
                                         Accessible.role: Accessible.Button
@@ -479,10 +484,10 @@ Rectangle {
                                     Rectangle {
                                         id: hcFill11
                                         x: parent.width - 36; anchors.verticalCenter: parent.verticalCenter; width: 32; height: 32; radius: 4
-                                        color: rsh.hovered ? theme.menuHover : "transparent"
-                                        FluentIcon { anchors.centerIn: parent; name: "send-16"; size: 16; color: theme.onFill(hcFill11, replyBox.text.trim() ? root.brand : theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
+                                        color: rsh.hovered ? root.th.menuHover : "transparent"
+                                        FluentIcon { anchors.centerIn: parent; name: "send-16"; size: 16; color: root.th.onFill(hcFill11, replyBox.text.trim() ? root.brand : root.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
                                         HoverHandler { id: rsh; cursorShape: replyBox.text.trim() ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                                        TapHandler { onTapped: if (root.sendReply(parent.parent.parent.cid, replyBox.text)) replyBox.text = "" }
+                                        TapHandler { onTapped: if (root.sendReply(replyRow.cid, replyBox.text)) replyBox.text = "" }
                                         Accessible.role: Accessible.Button
                                         Accessible.name: qsTr("Submit comment")
                                     }
@@ -491,24 +496,24 @@ Rectangle {
                             Rectangle {
                                 visible: !parent.modelData.comment_id
                                 width: parent.width; height: visible ? actText.height + timeText.height + 28 + 2 : 0
-                                radius: 4; color: theme.pick("#FAFAFA", "#292929", "#000000")
-                                FluentIcon { x: 24; y: (parent.height - 16) / 2; size: 16; color: root.brand; name: root.activityIcon(parent.parent.modelData.kind) }
+                                radius: 4; color: root.th.pick("#FAFAFA", "#292929", "#000000")
+                                FluentIcon { x: 24; y: (parent.height - 16) / 2; size: 16; color: root.brand; name: root.activityIcon(activityRow.modelData.kind) }
                                 Text {
                                     id: actText
                                     x: 64; y: 14; width: parent.width - 64 - 16
                                     wrapMode: Text.Wrap; textFormat: Text.StyledText
-                                    text: parent.parent.modelData.text
-                                    font.family: theme.font; font.pixelSize: 12; color: root.ink
+                                    text: activityRow.modelData.text
+                                    font.family: root.th.font; font.pixelSize: 12; color: root.ink
                                 }
                                 Text {
                                     id: timeText
                                     x: 64; y: actText.y + actText.height + 2
                                     textFormat: Text.PlainText
-                                    text: parent.parent.modelData.time
-                                    font.family: theme.font; font.pixelSize: 10; color: root.strong
+                                    text: activityRow.modelData.time
+                                    font.family: root.th.font; font.pixelSize: 10; color: root.strong
                                     HoverHandler { id: tth }
                                     ToolTip.visible: tth.hovered
-                                    ToolTip.text: parent.parent.modelData.tip
+                                    ToolTip.text: activityRow.modelData.tip
                                     ToolTip.delay: 500
                                 }
                                 Accessible.role: Accessible.ListItem
@@ -520,7 +525,7 @@ Rectangle {
                     Text {
                         visible: !!root.info && root.feed.length === 0 && root.commentsOnly
                         text: qsTr("This item has no comments.")
-                        font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill5, root.ink)
+                        font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(hcFill5, root.ink)
                     }
                 }
             }
@@ -542,18 +547,19 @@ Rectangle {
                             { label: qsTr("Size"), value: root.item && !root.item.is_folder ? root.size(root.item.size) : "" }
                         ].filter(r => !!r.value)
                         Column {
+                            id: detailRow
                             required property var modelData
                             width: detCol.width
                             Row {
-                                height: modelData.copy ? 31.33 : 20
+                                height: detailRow.modelData.copy ? 31.33 : 20
                                 spacing: 0
-                                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: modelData.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill12, root.strong) }
+                                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: detailRow.modelData.label; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill12, root.strong) }
                                 Rectangle {
                                     id: hcFill13
-                                    visible: !!modelData.copy
+                                    visible: !!detailRow.modelData.copy
                                     width: 32; height: 31.33; radius: 4
-                                    color: cph.hovered ? theme.menuHover : "transparent"
-                                    FluentIcon { anchors.centerIn: parent; name: "copy-20"; size: 20; color: theme.onFill(hcFill13, root.strong) }
+                                    color: cph.hovered ? root.th.menuHover : "transparent"
+                                    FluentIcon { anchors.centerIn: parent; name: "copy-20"; size: 20; color: root.th.onFill(hcFill13, root.strong) }
                                     HoverHandler { id: cph; cursorShape: Qt.PointingHandCursor }
                                     TapHandler { onTapped: if (root.actions) root.actions.copy(root.info.direct_url || (root.item ? root.item.web_url : "")) }
                                     Accessible.role: Accessible.Button
@@ -563,8 +569,8 @@ Rectangle {
                             Text {
                                 width: parent.width; wrapMode: Text.Wrap
                                 textFormat: Text.PlainText
-                                text: modelData.value
-                                font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(hcFill12, root.ink)
+                                text: detailRow.modelData.value
+                                font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.onFill(hcFill12, root.ink)
                             }
                         }
                     }
@@ -579,7 +585,7 @@ Rectangle {
         horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
         textFormat: Text.PlainText
         text: root.error
-        font.family: theme.font; font.pixelSize: 14; color: theme.danger
+        font.family: root.th.font; font.pixelSize: 14; color: root.th.danger
     }
 
     // OneDrive's "Delete comment" question: Yes / Cancel.
@@ -591,25 +597,25 @@ Rectangle {
         modal: true; focus: true; padding: 24
         width: 440
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+        background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         contentItem: Column {
             spacing: 20
-            Text { text: qsTr("Delete comment"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.ink; Accessible.role: Accessible.Heading; Accessible.name: text }
-            Text { width: 392; wrapMode: Text.Wrap; text: qsTr("Do you want to delete this comment?"); font.family: theme.font; font.pixelSize: 14; color: root.ink }
+            Text { text: qsTr("Delete comment"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.ink; Accessible.role: Accessible.Heading; Accessible.name: text }
+            Text { width: 392; wrapMode: Text.Wrap; text: qsTr("Do you want to delete this comment?"); font.family: root.th.font; font.pixelSize: 14; color: root.ink }
             Row {
                 anchors.right: parent.right; spacing: 8
                 Rectangle {
                     id: hcFill14
-                    width: 80; height: 32; radius: 4; color: dyh.hovered ? theme.brandHover : theme.brandFill
-                    Text { anchors.centerIn: parent; text: qsTr("Yes"); color: theme.onFill(hcFill14, "white"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
+                    width: 80; height: 32; radius: 4; color: dyh.hovered ? root.th.brandHover : root.th.brandFill
+                    Text { anchors.centerIn: parent; text: qsTr("Yes"); color: root.th.onFill(hcFill14, "white"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold }
                     HoverHandler { id: dyh; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { deleteComment.close(); filesBackend.driveAction(root.tag + "delete_comment", JSON.stringify(root.item), JSON.stringify({ id: deleteComment.target })) } }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Yes")
                 }
                 Rectangle {
-                    width: 80; height: 32; radius: 4; color: theme.surface; border.width: 0.67; border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF")
-                    Text { anchors.centerIn: parent; text: qsTr("Cancel"); color: root.ink; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
+                    width: 80; height: 32; radius: 4; color: root.th.surface; border.width: 0.67; border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
+                    Text { anchors.centerIn: parent; text: qsTr("Cancel"); color: root.ink; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: deleteComment.close() }
                     Accessible.role: Accessible.Button

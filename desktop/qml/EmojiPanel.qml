@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -17,6 +18,8 @@ import QtQuick.Controls.Basic
 // Picking an emoticon emits picked(key, on) and done().
 Item {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property string messageId
     // Our reactions on the message (pills with mine set).
     property var mine: []
@@ -102,22 +105,22 @@ Item {
     // Search (256.7 wide without the customize button; across for an icon).
     Rectangle {
         x: 16; y: 16; width: root.iconPick ? root.width - 32 : root.customizing ? 256.7 : 242; height: 32; radius: 4
-        color: theme.inputFilled; border.color: theme.transparentStroke
+        color: root.th.inputFilled; border.color: root.th.transparentStroke
         TextInput {
             id: search
             x: 10; width: parent.width - 10 - 32; anchors.verticalCenter: parent.verticalCenter
-            font.family: theme.font; font.pixelSize: theme.base; color: theme.text
+            font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text
             clip: true
             onTextChanged: root.query = text
             Text {
                 visible: !search.text
                 text: qsTr("Find something fun")
-                font: search.font; color: theme.textSecondary
+                font: search.font; color: root.th.textSecondary
             }
             Accessible.role: Accessible.EditableText
             Accessible.name: qsTr("Search for emoji, GIFs or stickers")
         }
-        FluentIcon { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; name: "search-20"; size: 20; color: theme.textSecondary }
+        FluentIcon { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; name: "search-20"; size: 20; color: root.th.textSecondary }
     }
 
     // Customize default reactions (customize-reactions-trigger): 32 x 32 at
@@ -126,14 +129,14 @@ Item {
         visible: !root.customizing && !root.iconPick
         x: 269.7; y: 15.7; width: 32; height: 32; radius: 4
         color: "transparent"
-        FluentIcon { anchors.centerIn: parent; size: 20; name: custHover.hovered ? "emoji-edit-20-filled" : "emoji-edit-20"; color: custHover.hovered ? theme.brand : theme.textStrong }
+        FluentIcon { anchors.centerIn: parent; size: 20; name: custHover.hovered ? "emoji-edit-20-filled" : "emoji-edit-20"; color: custHover.hovered ? root.th.brand : root.th.textStrong }
         HoverHandler { id: custHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: { root.done(); root.customize() } }
         ToolTip {
             visible: custHover.hovered; delay: 500
             y: parent.height + 4; padding: 8
             background: FluentSurface { depth: 16; radius: 4 }
-            contentItem: Text { text: qsTr("Customize default reactions"); font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+            contentItem: Text { text: qsTr("Customize default reactions"); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text }
         }
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Customize default reactions")
@@ -170,14 +173,14 @@ Item {
                     lineHeight: 20; lineHeightMode: Text.FixedHeight
                     // Without creation rights Teams says it found nothing.
                     text: chatBackend.customEmojiCanAdd ? qsTr("Add your own emoji that everyone in your org can use.") : qsTr("We didn't find any matches.")
-                    font.family: theme.font; font.pixelSize: theme.base; color: theme.text
+                    font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text
                 }
                 Rectangle {
                     id: hcFill1
                     visible: chatBackend.customEmojiCanAdd
                     x: 33.5; y: 110; width: 220; height: 32; radius: 4
-                    color: addHover.hovered ? theme.brandHover : theme.brandFill
-                    Text { anchors.centerIn: parent; text: qsTr("Add emoji"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.onFill(hcFill1, "white") }
+                    color: addHover.hovered ? root.th.brandHover : root.th.brandFill
+                    Text { anchors.centerIn: parent; text: qsTr("Add emoji"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.onFill(hcFill1, "white") }
                     HoverHandler { id: addHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.addCustomEmoji() }
                     Accessible.role: Accessible.Button
@@ -189,7 +192,7 @@ Item {
                 x: 16; y: section.topGap; height: 20; verticalAlignment: Text.AlignVCenter
                 textFormat: Text.PlainText
                 text: section.modelData.title
-                font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.Medium; color: theme.text
+                font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.Medium; color: root.th.text
                 Accessible.role: Accessible.Heading
             }
             Grid {
@@ -203,15 +206,15 @@ Item {
                         readonly property bool addCell: modelData.addCell === true
                         readonly property string shownId: addCell ? "" : root.shown(modelData)
                         width: 46; height: 46; radius: 4
-                        color: cellHover.hovered || (tonePicker.opened && tonePicker.emoticon === modelData && tonePicker.cell === cell) ? theme.menuHover : "transparent"
+                        color: cellHover.hovered || (tonePicker.opened && tonePicker.emoticon === modelData && tonePicker.cell === cell) ? root.th.menuHover : "transparent"
                         Emoticon { visible: !cell.addCell; x: 8; y: 8; key: cell.shownId; named: "medium"; size: 30 }
                         // Teams' add entry point (custom-emoji-upload-entrypoint): a 30 px
                         // button with AddRegular, margin 8, tooltip "Add emoji".
-                        FluentIcon { visible: cell.addCell; anchors.centerIn: parent; name: "add-20"; size: 20; color: theme.onFill(cell, cellHover.hovered ? theme.brand : theme.textStrong) }
+                        FluentIcon { visible: cell.addCell; anchors.centerIn: parent; name: "add-20"; size: 20; color: root.th.onFill(cell, cellHover.hovered ? root.th.brand : root.th.textStrong) }
                         Rectangle {
                             visible: cell.modelData.diverse === true
                             x: 40.3; y: 0.6; width: 5; height: 5; radius: 2.5
-                            color: theme.hc("#B9B9B9", "#000000")
+                            color: root.th.hc("#B9B9B9", "#000000")
                         }
                         HoverHandler { id: cellHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: cell.addCell ? root.addCustomEmoji() : root.choose(cell.shownId) }
@@ -227,7 +230,7 @@ Item {
                             contentItem: Text {
                                 textFormat: Text.PlainText
                                 text: cell.addCell ? qsTr("Add emoji") : cell.modelData.custom ? qsTr("%1\nShortcut: %2").arg(cell.modelData.description).arg(":" + cell.modelData.description + ":") : cell.modelData.description
-                                font.family: theme.font; font.pixelSize: theme.small; color: theme.text
+                                font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text
                             }
                         }
                         Accessible.role: Accessible.MenuItem
@@ -245,7 +248,7 @@ Item {
         customTarget = e
         const p = cell.mapToItem(root, px, py)
         const who = e.creator_name || ""
-        const when = e.created_on > 0 ? theme.date(new Date(e.created_on)) : ""
+        const when = e.created_on > 0 ? root.th.date(new Date(e.created_on)) : ""
         // Delete only where the policy allows it (Teams also for tenant admins).
         const del = chatBackend.customEmojiCanDelete ? [{ key: "delete", label: qsTr("Delete emoji for org."), icon: "delete-20" }] : []
         const info = who && when ? [{ label: qsTr("Created by %1 on %2").arg(who).arg(when), enabled: false }] : []
@@ -266,18 +269,18 @@ Item {
         // title 20/28 semibold, the buttons 16 under it.
         width: 600; padding: 24.67
         anchors.centerIn: parent
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
-        Overlay.modal: Rectangle { color: theme.hc("#66000000", "#000000") }
+        background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
+        Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#000000") }
         contentItem: Column {
             spacing: 16
-            Text { width: 550.66; wrapMode: Text.Wrap; text: qsTr("Are you sure you want to delete it?"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight; color: theme.text; Accessible.role: Accessible.Heading }
+            Text { width: 550.66; wrapMode: Text.Wrap; text: qsTr("Are you sure you want to delete it?"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight; color: root.th.text; Accessible.role: Accessible.Heading }
             Row {
                 anchors.right: parent.right; spacing: 8
                 Rectangle {
                     id: hcFill2
                     width: 96; height: 31.3; radius: 4
-                    color: dcHover.hovered ? theme.menuHover : theme.surface; border.color: theme.stroke
-                    Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, theme.text) }
+                    color: dcHover.hovered ? root.th.menuHover : root.th.surface; border.color: root.th.stroke
+                    Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(hcFill2, root.th.text) }
                     HoverHandler { id: dcHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: deleteDialog.close() }
                     Accessible.role: Accessible.Button
@@ -286,8 +289,8 @@ Item {
                 Rectangle {
                     id: hcFill3
                     width: 96; height: 31.3; radius: 4
-                    color: ddHover.hovered ? theme.brandHover : theme.brandFill
-                    Text { anchors.centerIn: parent; text: qsTr("Delete"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, "white") }
+                    color: ddHover.hovered ? root.th.brandHover : root.th.brandFill
+                    Text { anchors.centerIn: parent; text: qsTr("Delete"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(hcFill3, "white") }
                     HoverHandler { id: ddHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { if (root.customTarget) chatBackend.deleteCustomEmoji(root.customTarget.id); deleteDialog.close() } }
                     Accessible.role: Accessible.Button
@@ -308,7 +311,7 @@ Item {
         property Item cell: null
         width: 309.3; height: 79.3; padding: 0
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-        background: FluentSurface { depth: 8; radius: 4; color: theme.surface }
+        background: FluentSurface { depth: 8; radius: 4; color: root.th.surface }
         function openAt(c, e) {
             cell = c; emoticon = e
             const p = c.mapToItem(root, 0, 0)
@@ -325,7 +328,7 @@ Item {
                     required property int index
                     readonly property string toneId: tonePicker.emoticon ? (index === 0 ? tonePicker.emoticon.id : tonePicker.emoticon.id + "-tone" + index) : ""
                     width: 46; height: 46; radius: 4
-                    color: toneHover.hovered ? theme.menuHover : "transparent"
+                    color: toneHover.hovered ? root.th.menuHover : "transparent"
                     Emoticon { x: 8; y: 8; key: toneCell.toneId; named: "medium"; size: 30 }
                     HoverHandler { id: toneHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.choose(toneCell.toneId) }
@@ -336,7 +339,7 @@ Item {
         }
     }
 
-    Rectangle { x: 9; y: root.height - 52; width: 300; height: 1; color: theme.divider }
+    Rectangle { x: 9; y: root.height - 52; width: 300; height: 1; color: root.th.divider }
     Row {
         id: tabs
         property int current: 0
@@ -350,11 +353,11 @@ Item {
                 required property int index
                 readonly property bool selected: tabs.current === index
                 width: 27.3; height: 43.3; radius: 4
-                color: selected ? theme.pressed : "transparent"
+                color: selected ? root.th.pressed : "transparent"
                 CategoryIcon {
                     x: 3.6; y: 11.7
                     categoryId: tab.modelData.id
-                    color: tab.selected || tabHover.hovered ? theme.brand : theme.textSecondary
+                    color: tab.selected || tabHover.hovered ? root.th.brand : root.th.textSecondary
                 }
                 HoverHandler { id: tabHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { list.positionViewAtIndex(tab.index, ListView.Beginning); tabs.current = tab.index } }
@@ -362,7 +365,7 @@ Item {
                     visible: tabHover.hovered; delay: 500
                     y: -height - 4; padding: 8
                     background: FluentSurface { depth: 16; radius: 4 }
-                    contentItem: Text { textFormat: Text.PlainText; text: tab.modelData.tip || tab.modelData.title; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                    contentItem: Text { textFormat: Text.PlainText; text: tab.modelData.tip || tab.modelData.title; font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text }
                 }
                 Accessible.role: Accessible.PageTab
                 Accessible.name: modelData.tip || modelData.title

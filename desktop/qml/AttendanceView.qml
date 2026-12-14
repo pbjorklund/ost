@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 
@@ -29,7 +30,9 @@ import QtQuick.Controls
 //   the meetings with more attendees than that and picks the first.
 Rectangle {
     id: root
-    color: theme.surface
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
+    color: root.th.surface
     /// The meeting chat's thread (or the channel), its organizer's object
     /// id and a channel meeting's post id ("" for a meeting chat).
     property string thread
@@ -50,7 +53,7 @@ Rectangle {
     function load(call) { calendarBackend.loadAttendance(thread, organizer, message, call || "") }
     Component.onCompleted: if (thread && organizer) load(initialCall)
 
-    function time(iso) { return iso ? theme.time(new Date(iso)) : "" }
+    function time(iso) { return iso ? root.th.time(new Date(iso)) : "" }
     // "35m 1s", "1h 7m 42s": the parts that aren't zero (seconds when all are).
     function duration(sec) {
         const s = Math.max(0, Math.round(sec || 0))
@@ -78,14 +81,14 @@ Rectangle {
     }
     function pickerLabel(r) {
         if (!r) return ""
-        return theme.longDate(r.startTimeUtc) + " " + theme.time(r.startTimeUtc) + " - " + time(r.endTimeUtc)
+        return root.th.longDate(r.startTimeUtc) + " " + root.th.time(r.startTimeUtc) + " - " + time(r.endTimeUtc)
     }
     // The picker's rows: a day header, then that day's meetings.
     readonly property var pickerRows: {
         const rows = []
         let day = ""
         for (const r of reports) {
-            const d = theme.fmtDate(new Date(r.startTimeUtc), "MMMM d")
+            const d = root.th.fmtDate(new Date(r.startTimeUtc), "MMMM d")
             if (d !== day) { if (day) rows.push({ kind: "line" }); rows.push({ kind: "day", text: d }); day = d }
             rows.push({ kind: "meeting", report: r, text: time(r.startTimeUtc) + " - " + qsTr("%1 attendees").arg(r.attendeeCount) })
         }
@@ -102,7 +105,7 @@ Rectangle {
         visible: root.noData
         anchors.centerIn: parent
         Image { anchors.horizontalCenter: parent.horizontalCenter; width: 200; height: 200; sourceSize: Qt.size(400, 400); source: "../assets/illustrations/attendance-no-data.png" }
-        Text { anchors.horizontalCenter: parent.horizontalCenter; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Attendance info isn't available yet. Check again later"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+        Text { anchors.horizontalCenter: parent.horizontalCenter; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Attendance info isn't available yet. Check again later"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
     }
 
     // The toolbar.
@@ -110,23 +113,23 @@ Rectangle {
         id: bar
         visible: !root.noData
         width: parent.width; height: 48
-        color: theme.surface
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: Math.max(0.67, 1 / Screen.devicePixelRatio); color: theme.divider }
+        color: root.th.surface
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: Math.max(0.67, 1 / Screen.devicePixelRatio); color: root.th.divider }
         Rectangle {
             id: pickerBtn
             x: 12; y: 8.3
             width: pickLabel.implicitWidth + 12 + 8 + 20 + 10; height: 31.3; radius: 4
-            color: theme.pick("#F5F5F5", "#292929", "#000000")
+            color: root.th.pick("#F5F5F5", "#292929", "#000000")
             Text {
                 id: pickLabel
                 x: 12; anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
                 text: root.pickerLabel(root.current)
-                font.family: theme.font; font.pixelSize: 14
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: 14
+                color: root.th.text
             }
-            FluentIcon { anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: theme.textSecondary }
-            Rectangle { visible: picker.opened; anchors.bottom: parent.bottom; x: 0; width: parent.width; height: 2; color: theme.brand }
+            FluentIcon { anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: root.th.textSecondary }
+            Rectangle { visible: picker.opened; anchors.bottom: parent.bottom; x: 0; width: parent.width; height: 2; color: root.th.brand }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: picker.opened ? picker.close() : picker.open() }
             Accessible.role: Accessible.ComboBox
@@ -142,8 +145,8 @@ Rectangle {
                 id: moreRow
                 anchors.centerIn: parent
                 spacing: 6
-                FluentIcon { name: "filter-20"; size: 20; color: moreBtn.lit ? theme.brand : theme.textStrong; anchors.verticalCenter: parent.verticalCenter }
-                Text { text: qsTr("More"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: moreBtn.lit ? theme.brand : theme.textStrong; anchors.verticalCenter: parent.verticalCenter }
+                FluentIcon { name: "filter-20"; size: 20; color: moreBtn.lit ? root.th.brand : root.th.textStrong; anchors.verticalCenter: parent.verticalCenter }
+                Text { text: qsTr("More"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: moreBtn.lit ? root.th.brand : root.th.textStrong; anchors.verticalCenter: parent.verticalCenter }
             }
             HoverHandler { id: moreH; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: { filterBox.text = String(root.minAttendees); filterPop.open() } }
@@ -158,8 +161,8 @@ Rectangle {
             visible: root.current !== null
             Row {
                 x: 4; spacing: 0
-                FluentIcon { name: "arrow-download-20"; size: 20; color: dlH.hovered ? theme.brand : theme.text }
-                Text { leftPadding: 5; text: qsTr("Download"); font.family: theme.font; font.pixelSize: 14; color: dlH.hovered ? theme.brand : theme.text; height: 20; verticalAlignment: Text.AlignVCenter }
+                FluentIcon { name: "arrow-download-20"; size: 20; color: dlH.hovered ? root.th.brand : root.th.text }
+                Text { leftPadding: 5; text: qsTr("Download"); font.family: root.th.font; font.pixelSize: 14; color: dlH.hovered ? root.th.brand : root.th.text; height: 20; verticalAlignment: Text.AlignVCenter }
             }
             HoverHandler { id: dlH; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: calendarBackend.downloadAttendanceReport(root.thread, root.organizer, root.callId) }
@@ -185,11 +188,12 @@ Rectangle {
             Text {
                 visible: root.mine && !!root.att.error
                 text: qsTr("Attendance info isn't available yet. Check again later")
-                font.family: theme.font; font.pixelSize: 14
-                color: theme.textSecondary
+                font.family: root.th.font; font.pixelSize: 14
+                color: root.th.textSecondary
             }
             // The summary.
             Grid {
+                id: cardGrid
                 visible: root.report !== null
                 columns: 2; columnSpacing: 10; rowSpacing: 10
                 readonly property real cardW: (body.width - 10) / 2
@@ -202,22 +206,22 @@ Rectangle {
                     ] : []
                     Rectangle {
                         required property var modelData
-                        width: parent.cardW; height: 93.3; radius: 9
-                        color: theme.surface
-                        border.color: theme.divider; border.width: 0.67
+                        width: cardGrid.cardW; height: 93.3; radius: 9
+                        color: root.th.surface
+                        border.color: root.th.divider; border.width: 0.67
                         Text {
                             x: 24.7; y: 13.3
                             textFormat: Text.RichText
                             text: parent.modelData.value
-                            font.family: theme.font; font.pixelSize: 32; font.weight: Font.DemiBold
-                            color: theme.text
+                            font.family: root.th.font; font.pixelSize: 32; font.weight: Font.DemiBold
+                            color: root.th.text
                         }
                         Text {
                             x: 24.7; y: 54.7
                             textFormat: Text.PlainText
                             text: parent.modelData.label
-                            font.family: theme.font; font.pixelSize: 14
-                            color: theme.textStrong
+                            font.family: root.th.font; font.pixelSize: 14
+                            color: root.th.textStrong
                         }
                     }
                 }
@@ -226,9 +230,9 @@ Rectangle {
             Text {
                 visible: root.report !== null
                 text: qsTr("Participants")
-                font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold
+                font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold
                 lineHeight: 22; lineHeightMode: Text.FixedHeight
-                color: theme.text
+                color: root.th.text
                 Accessible.role: Accessible.Heading
                 Accessible.name: text
             }
@@ -241,8 +245,8 @@ Rectangle {
                 // Teams' table box is at least 320 tall.
                 height: Math.max(320, 16 + 32 + 0.67 + rows.height + 16)
                 radius: 8
-                color: theme.surface
-                border.color: theme.divider; border.width: 0.67
+                color: root.th.surface
+                border.color: root.th.divider; border.width: 0.67
                 readonly property real inner: width - 48
                 readonly property real nameW: inner * 276 / 788.7
                 readonly property real colW: (inner - nameW) / 4
@@ -257,12 +261,12 @@ Rectangle {
                         elide: Text.ElideRight
                         textFormat: Text.PlainText
                         text: modelData
-                        font.family: theme.font; font.pixelSize: 12
+                        font.family: root.th.font; font.pixelSize: 12
                         lineHeight: 16; lineHeightMode: Text.FixedHeight
-                        color: theme.textSecondary
+                        color: root.th.textSecondary
                     }
                 }
-                Rectangle { x: 0.67; y: 48; width: parent.width - 1.33; height: 0.67; color: theme.divider }
+                Rectangle { x: 0.67; y: 48; width: parent.width - 1.33; height: 0.67; color: root.th.divider }
                 Column {
                     id: rows
                     x: 0.67; y: 48.67
@@ -273,8 +277,8 @@ Rectangle {
                             id: prow
                             required property var modelData
                             width: rows.width; height: 50
-                            color: rowH.hovered ? theme.menuHover : "transparent"
-                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+                            color: rowH.hovered ? root.th.menuHover : "transparent"
+                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
                             Avatar {
                                 x: table.colX(0) - 0.67; y: 7.7
                                 size: 32; name: prow.modelData.displayName || ""
@@ -283,8 +287,8 @@ Rectangle {
                             Column {
                                 x: table.colX(0) - 0.67 + 42; y: 5.7
                                 width: table.nameW - 16 - 42
-                                Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: prow.modelData.displayName || ""; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(prow, theme.text) }
-                                Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: prow.modelData.emailAddress || prow.modelData.upn || ""; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.onFill(prow, theme.text) }
+                                Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: prow.modelData.displayName || ""; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.onFill(prow, root.th.text) }
+                                Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: prow.modelData.emailAddress || prow.modelData.upn || ""; font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.onFill(prow, root.th.text) }
                             }
                             Repeater {
                                 model: [root.time(prow.modelData.joinTime), root.time(prow.modelData.leaveTime), root.durationText(prow.modelData.durationInSeconds), prow.modelData.role || ""]
@@ -295,9 +299,9 @@ Rectangle {
                                     width: table.colW - 16; elide: Text.ElideRight
                                     textFormat: Text.PlainText
                                     text: modelData
-                                    font.family: theme.font; font.pixelSize: 14
+                                    font.family: root.th.font; font.pixelSize: 14
                                     lineHeight: 20; lineHeightMode: Text.FixedHeight
-                                    color: theme.onFill(prow, theme.text)
+                                    color: root.th.onFill(prow, root.th.text)
                                 }
                             }
                             HoverHandler { id: rowH }
@@ -318,7 +322,7 @@ Rectangle {
         width: pickerBtn.width
         height: Math.min(529.3, pickList.contentHeight + 8)
         padding: 4
-        background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+        background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
         ListView {
             id: pickList
             anchors.fill: parent
@@ -330,28 +334,28 @@ Rectangle {
                 required property var modelData
                 width: ListView.view.width
                 height: modelData.kind === "line" ? 2.7 : modelData.kind === "day" ? 34 : 34
-                Rectangle { visible: prow2.modelData.kind === "line"; y: 1; width: parent.width; height: 0.67; color: theme.divider }
+                Rectangle { visible: prow2.modelData.kind === "line"; y: 1; width: parent.width; height: 0.67; color: root.th.divider }
                 Text {
                     visible: prow2.modelData.kind === "day"
                     x: 6; y: 8
                     textFormat: Text.PlainText
                     text: prow2.modelData.text || ""
-                    font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
-                    color: theme.textSecondary
+                    font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold
+                    color: root.th.textSecondary
                 }
                 Rectangle {
                     id: hcFill1
                     visible: prow2.modelData.kind === "meeting"
                     width: parent.width; height: 32; radius: 4
-                    color: optH.hovered ? theme.menuHover : "transparent"
+                    color: optH.hovered ? root.th.menuHover : "transparent"
                     readonly property bool chosen: prow2.modelData.report ? prow2.modelData.report.callId === root.callId : false
-                    FluentIcon { visible: parent.chosen; x: 6; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-16"; size: 16; color: theme.onFill(hcFill1, theme.text) }
+                    FluentIcon { visible: parent.chosen; x: 6; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-16"; size: 16; color: root.th.onFill(hcFill1, root.th.text) }
                     Text {
                         x: 32; anchors.verticalCenter: parent.verticalCenter
                         textFormat: Text.PlainText
                         text: prow2.modelData.text || ""
-                        font.family: theme.font; font.pixelSize: 14
-                        color: theme.onFill(hcFill1, theme.text)
+                        font.family: root.th.font; font.pixelSize: 14
+                        color: root.th.onFill(hcFill1, root.th.text)
                     }
                     HoverHandler { id: optH; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { picker.close(); root.load(prow2.modelData.report.callId) } }
@@ -370,28 +374,28 @@ Rectangle {
         x: -16
         width: 247.9
         padding: 16
-        background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+        background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
         Column {
             width: parent.width
             spacing: 8
-            Text { text: qsTr("Number of participants"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
+            Text { text: qsTr("Number of participants"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.text }
             Row {
                 spacing: 9.9
                 height: 24
-                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Show greater than"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Show greater than"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                 Rectangle {
                     width: 91; height: 24; radius: 4
-                    color: theme.pick("#F5F5F5", "#292929", "#000000")
+                    color: root.th.pick("#F5F5F5", "#292929", "#000000")
                     TextInput {
                         id: filterBox
                         x: 8; width: parent.width - 16; height: parent.height
                         verticalAlignment: TextInput.AlignVCenter
-                        font.family: theme.font; font.pixelSize: 12; color: theme.text
+                        font.family: root.th.font; font.pixelSize: 12; color: root.th.text
                         validator: IntValidator { bottom: 0; top: 100000 }
                         selectByMouse: true
                         Keys.onUpPressed: text = String(Math.min(100000, (parseInt(text) || 0) + 1))
                         Keys.onDownPressed: text = String(Math.max(0, (parseInt(text) || 0) - 1))
-                        Keys.onReturnPressed: applyFilter()
+                        Keys.onReturnPressed: root.applyFilter()
                         Accessible.name: qsTr("Show greater than")
                     }
                 }
@@ -399,9 +403,9 @@ Rectangle {
             Rectangle {
                 id: hcFill2
                 width: parent.width; height: 31.3; radius: 4
-                color: applyH.hovered ? theme.menuHover : theme.surface
-                border.color: theme.stroke; border.width: 0.67
-                Text { anchors.centerIn: parent; text: qsTr("Apply"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, theme.text) }
+                color: applyH.hovered ? root.th.menuHover : root.th.surface
+                border.color: root.th.stroke; border.width: 0.67
+                Text { anchors.centerIn: parent; text: qsTr("Apply"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill2, root.th.text) }
                 HoverHandler { id: applyH; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.applyFilter() }
                 Accessible.role: Accessible.Button

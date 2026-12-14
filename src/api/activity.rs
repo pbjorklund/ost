@@ -323,9 +323,44 @@ impl ThreadFacts {
     }
 }
 
-/// A thread's facts, asked once per thread and session.
+/// A conversation's facts from what the teams and chat lists last read:
+/// a channel's team and name, or a chat's topic and backroom kind.
+pub fn listed_facts(id: &str) -> Option<ThreadFacts> {
+    if let Some((team, channel)) = super::teams::listed_channel(id) {
+        return Some(ThreadFacts {
+            topic: channel.clone(),
+            team,
+            channel,
+            backroom: String::new(),
+        });
+    }
+    // (A channel the chat list also had is named only from the teams list:
+    // its topic alone isn't its team and channel.)
+    if id.ends_with("@thread.tacv2") || id.ends_with("@thread.skype") {
+        return None;
+    }
+    let topic = super::chat::listed_chat_topic(id)?;
+    Some(ThreadFacts {
+        topic,
+        backroom: super::chat::backroom_of(id)
+            .map(|(kind, _)| kind)
+            .unwrap_or_default(),
+        ..Default::default()
+    })
+}
+
+/// A thread that didn't answer (throttled, the network) isn't asked again
+/// before this (TASK-0728: each refresh asked every one again).
+const THREAD_RETRY: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// A thread's facts, asked once per thread and session; one that didn't
+/// answer, again after [`THREAD_RETRY`] at the soonest.
 pub async fn thread_facts(client: &TeamsClient, id: &str) -> Option<ThreadFacts> {
     static KNOWN: std::sync::Mutex<Option<std::collections::HashMap<String, Option<ThreadFacts>>>> =
+        std::sync::Mutex::new(None);
+    // (What a thread that didn't answer gave meanwhile, and until when.)
+    type Retry = (std::time::Instant, Option<ThreadFacts>);
+    static RETRY_AT: std::sync::Mutex<Option<std::collections::HashMap<String, Retry>>> =
         std::sync::Mutex::new(None);
     if let Some(k) = KNOWN
         .lock()
@@ -334,6 +369,21 @@ pub async fn thread_facts(client: &TeamsClient, id: &str) -> Option<ThreadFacts>
         .and_then(|m| m.get(id).cloned())
     {
         return k;
+    }
+    // What the teams and chat lists already hold, as Teams names an
+    // activity's place from its own store: no thread read (TASK-0728;
+    // Teams desktop 26304 makes no per-item thread reads for Activity).
+    if let Some(known) = listed_facts(id) {
+        return Some(known);
+    }
+    if let Some((_, meanwhile)) = RETRY_AT
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|m| m.get(id))
+        .filter(|(at, _)| std::time::Instant::now() < *at)
+    {
+        return meanwhile.clone();
     }
     let base = client.chat_service_url();
     // The thread itself has a meeting chat's backroom facts; your
@@ -352,6 +402,18 @@ pub async fn thread_facts(client: &TeamsClient, id: &str) -> Option<ThreadFacts>
     .await;
     let thread = get(format!("{base}/v1/threads/{seg}?view=msnp24Equivalent")).await;
     let gone = |r: &Result<Option<serde_json::Value>, String>| matches!(r, Err(e) if e.contains("HTTP 404") || e.contains("HTTP 403"));
+    let failed_at = |meanwhile: Option<ThreadFacts>| {
+        // (Not before the service's own wait, when it throttled.)
+        let wait = THREAD_RETRY.max(super::client::chat_gate::remaining(&base));
+        RETRY_AT
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_or_insert_with(Default::default)
+            .insert(
+                id.to_string(),
+                (std::time::Instant::now() + wait, meanwhile),
+            );
+    };
     let facts = match (&conv, &thread) {
         (Ok(Some(c)), t) => {
             let mut f = ThreadFacts::from_props(&c["threadProperties"]);
@@ -366,8 +428,11 @@ pub async fn thread_facts(client: &TeamsClient, id: &str) -> Option<ThreadFacts>
         }
         (_, Ok(Some(t))) => Some(ThreadFacts::from_props(&t["properties"])),
         _ if gone(&conv) && gone(&thread) => None,
-        // (a network failure: nothing known, and asked again next time)
-        _ => return Some(ThreadFacts::default()),
+        // (a network failure: nothing known, asked again later)
+        _ => {
+            failed_at(Some(ThreadFacts::default()));
+            return Some(ThreadFacts::default());
+        }
     };
     // A meeting chat's backroom kind as the chat list worked it out, when
     // the thread itself didn't say.
@@ -380,10 +445,11 @@ pub async fn thread_facts(client: &TeamsClient, id: &str) -> Option<ThreadFacts>
         f
     });
     // A thread that didn't answer for another reason (throttled) is asked
-    // again next time.
+    // again later.
     if let Err(e) = &thread
         && !gone(&thread)
     {
+        failed_at(facts.clone());
         tracing::info!(
             "activity: thread {} not read: {}",
             crate::text::truncate_utf8(id, 24),
@@ -480,10 +546,11 @@ async fn resolve(client: &TeamsClient, items: &mut Vec<ActivityItem>) {
         return;
     }
     let defs = app_definitions(client, &app_ids).await;
-    // (four at a time: the chat service throttles a burst)
+    // (two at a time: the chat service throttles a burst, and once it has,
+    // the rest wait behind its shared gate rather than ask; TASK-0728)
     let mut facts: std::collections::HashMap<String, Option<ThreadFacts>> =
         std::collections::HashMap::new();
-    for chunk in threads.chunks(4) {
+    for chunk in threads.chunks(2) {
         let got = futures::future::join_all(chunk.iter().map(|t| thread_facts(client, t))).await;
         facts.extend(chunk.iter().cloned().zip(got));
     }
@@ -1173,6 +1240,18 @@ fn toast_default(key: &str) -> bool {
 /// Teams drops a toast for an activity older than five minutes (`SB`).
 pub const BANNER_MAX_AGE_MS: i64 = 5 * 60 * 1000;
 
+/// What makes an Activity item new for a banner: its id and the time of its
+/// latest activity (the service's `activityTimestamp`). Teams folds a second
+/// reply to your post, or a second reaction to your message, into the same
+/// feed item (same id, a newer time) and banners each one (Teams 26304 on
+/// testpc2, 2026-12-12), so the id alone isn't enough. Only those service
+/// fields: the headline and preview are words OST resolves (a channel's name
+/// once its thread reads, an edited or deleted message's text), which can
+/// change on a later read with no new activity.
+pub fn banner_key(item: &ActivityItem) -> String {
+    format!("{}\u{1f}{}", item.id, item.time)
+}
+
 /// Whether a new Activity item raises Teams' banner (its toast resolvers'
 /// filters, shared worker 26304 `X1t`/`vTe`/`JUt` for channels, `Ext`/`GJ`
 /// for chats, `r1t`/`HUt` for apps): `toast` is userPersonalSettings'
@@ -1310,6 +1389,7 @@ fn in_where(thread_type: &str, topic: &str) -> String {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
 
     #[test]
@@ -1436,6 +1516,34 @@ mod tests {
         ));
     }
     use super::*;
+
+    #[test]
+    fn a_second_reaction_or_reply_on_the_same_item_is_new_for_a_banner() {
+        let first = ActivityItem {
+            id: "1797038470979".into(),
+            kind: "reply".into(),
+            title: "OST Test 3 replied in a thread".into(),
+            preview: "first reply".into(),
+            time: "2026-12-12T02:05:59Z".into(),
+            ..Default::default()
+        };
+        let mut again = first.clone();
+        again.time = "2026-12-12T02:08:05Z".into();
+        again.preview = "second reply".into();
+        assert_ne!(banner_key(&first), banner_key(&again));
+        // A re-read of the same activity isn't.
+        assert_eq!(banner_key(&first), banner_key(&first.clone()));
+        // A newer time alone is (a second reaction keeps the message's preview).
+        let mut heart = first.clone();
+        heart.time = "2026-12-12T02:08:45Z".into();
+        assert_ne!(banner_key(&first), banner_key(&heart));
+        // A headline or preview worded again with no newer activity isn't: the
+        // channel's name read after a failed thread read, an edited message.
+        let mut reworded = first.clone();
+        reworded.title = "OST Test 3 replied in General".into();
+        reworded.preview = "first reply (edited)".into();
+        assert_eq!(banner_key(&first), banner_key(&reworded));
+    }
 
     fn msg(id: &str, activity: serde_json::Value, read: bool) -> serde_json::Value {
         serde_json::json!({

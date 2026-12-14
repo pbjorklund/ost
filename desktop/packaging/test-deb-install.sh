@@ -22,8 +22,25 @@ apt-get -o Acquire::Retries=3 update -q
 D=$(cd "$D" && pwd)
 set -- "$D"/ost-desktop_*.deb "$D"/teams-cli_*.deb
 [ $# = 2 ] && [ -f "$1" ] && [ -f "$2" ] || { echo "::error::$D needs one ost-desktop_*.deb and one teams-cli_*.deb"; exit 1; }
+# The machine OST installs on runs systemd (every Debian and Ubuntu desktop
+# does); this container doesn't. Without it here, apt would install systemd
+# for PipeWire (which depends on it) together with systemd's own
+# recommendations, systemd-resolved among them, which then tries to take
+# over the container's /etc/resolv.conf. So systemd first, as a desktop has
+# it, without those (TASK-0737).
+if ! dpkg-query -W -f='${Status}' systemd 2>/dev/null | grep -q 'ok installed'; then
+  apt-get -o Acquire::Retries=3 install -y -q --no-install-recommends systemd
+fi
+resolved_before=$(dpkg-query -W -f='${Status}' systemd-resolved 2>/dev/null | grep -c 'ok installed' || true)
 # Absolute paths: apt takes them as files, not package names.
 apt-get -o Acquire::Retries=3 install -y -q "$1" "$2"
 dpkg-query -W ost-desktop teams-cli
+# Installing OST never changes the machine's DNS set-up: no
+# systemd-resolved that wasn't there (nothing OST depends on or recommends
+# pulls it in once systemd is installed).
+if [ "$resolved_before" = 0 ] && dpkg-query -W -f='${Status}' systemd-resolved 2>/dev/null | grep -q 'ok installed'; then
+  echo "::error::installing OST's packages installed systemd-resolved (it changes the machine's DNS set-up)"
+  exit 1
+fi
 
 sh "$SRC/desktop/packaging/test-installed-app.sh"

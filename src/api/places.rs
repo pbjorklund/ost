@@ -266,6 +266,7 @@ pub fn suggested<'a>(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -627,6 +628,7 @@ async fn location_request(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod location_tests {
     use super::*;
 

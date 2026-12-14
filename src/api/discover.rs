@@ -345,6 +345,7 @@ pub async fn set_excluded(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

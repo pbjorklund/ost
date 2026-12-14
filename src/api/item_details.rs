@@ -1188,6 +1188,7 @@ pub async fn add_reply(item: &DriveItem, id: &str, text: &str) -> Result<()> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

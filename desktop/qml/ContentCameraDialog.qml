@@ -271,7 +271,7 @@ Popup {
         property bool usable: true
         signal clicked()
         width: Math.max(96, dbText.implicitWidth + 24); height: 32; radius: 4
-        color: !usable ? theme.bgDisabled : dbTap.pressed ? theme.pick("#444791", "#444791", "#1AEBFF") : dbHover.hovered ? theme.brandHover : theme.brandFill
+        color: !usable ? theme.bgDisabled : dbTap.pressed ? theme.brandPressed : dbHover.hovered ? theme.brandHover : theme.brandFill
         border.color: usable ? "transparent" : theme.hc("#E0E0E0", theme.hcDisabled); border.width: 1
         Text {
             id: dbText

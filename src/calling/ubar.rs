@@ -176,6 +176,10 @@ pub struct MenuSection {
 pub struct Customization {
     /// Controls moved off the bar into More (the most recent first).
     pub unpinned: Vec<String>,
+    /// More's controls hoisted onto the bar in this call (Teams'
+    /// hoistingBehaviour: one turned on, clicked or badged stays on the
+    /// bar for the session), in the order hoisted.
+    pub hoisted: Vec<String>,
     /// Controls of More's grid pinned to the bar, in the order pinned.
     pub pinned: Vec<String>,
     /// The customizable groups' controls in the user's order.
@@ -571,6 +575,25 @@ impl Layout {
             .filter(|n| in_grid.contains(n) && pinnable(n) && !custom.unpinned.contains(n))
             .cloned()
             .collect();
+        // Hoisted controls (Teams' hoistControl): onto the bar in the group
+        // More's grid section names as its placeholder ("secondary", the
+        // first customizable one), each last there (positionAsLastInGroup),
+        // in the order hoisted: measured in Teams 26304 as Controls,
+        // Captions, Notes, then More with no divider. Moved since (Move
+        // before / after, a drag), they take the user's order as any
+        // control there does.
+        let hoisted: Vec<String> = custom
+            .hoisted
+            .iter()
+            .filter(|n| {
+                in_grid.contains(n)
+                    && hoisting(n).is_some()
+                    && !pinned.contains(n)
+                    && !custom.unpinned.contains(n)
+                    && shown(n)
+            })
+            .cloned()
+            .collect();
         let mut unpinned = Vec::new();
         let first_custom = self.middle.iter().position(|g| g.customizable);
         for (gi, g) in self.middle.iter_mut().enumerate() {
@@ -592,6 +615,15 @@ impl Layout {
                         on_hold: false,
                     });
                 }
+                for n in &hoisted {
+                    if !g.controls.iter().any(|c| &c.name == n) {
+                        g.controls.push(BarControl {
+                            name: n.clone(),
+                            overflow: Overflow::AsLast,
+                            on_hold: false,
+                        });
+                    }
+                }
             }
             if !custom.order.is_empty() {
                 let default: Vec<String> = g.controls.iter().map(|c| c.name.clone()).collect();
@@ -607,7 +639,8 @@ impl Layout {
         // Unpinned controls head the grid, the most recently unpinned first.
         unpinned.sort_by_key(|n| custom.unpinned.iter().position(|u| u == n));
         if let Some(grid) = self.more.iter_mut().find(|s| s.grid) {
-            grid.items.retain(|i| !pinned.contains(&i.name));
+            grid.items
+                .retain(|i| !pinned.contains(&i.name) && !hoisted.contains(&i.name));
             for (i, n) in unpinned.iter().enumerate() {
                 if shown(n) {
                     grid.items.insert(
@@ -718,6 +751,43 @@ fn menu_sections(
 /// controls stay where they are).
 pub fn pinnable(name: &str) -> bool {
     name != "MeetingAppsAddButton"
+}
+
+/// Teams' hoistingBehaviour of a control in the new controls' layout
+/// (WhenActive, WhenClicked, WhenNotified or Always), if it has one.
+pub fn hoisting(name: &str) -> Option<&'static str> {
+    static MAP: std::sync::OnceLock<std::collections::HashMap<String, &'static str>> =
+        std::sync::OnceLock::new();
+    fn walk(v: &Value, out: &mut std::collections::HashMap<String, &'static str>) {
+        match v {
+            Value::Object(o) => {
+                if let (Some(n), Some(h)) = (
+                    o.get("name").and_then(Value::as_str),
+                    o.get("hoistingBehaviour").and_then(Value::as_str),
+                ) {
+                    let h = match h {
+                        "WhenActive" => "WhenActive",
+                        "WhenClicked" => "WhenClicked",
+                        "WhenNotified" => "WhenNotified",
+                        "Always" => "Always",
+                        _ => return,
+                    };
+                    out.insert(n.to_string(), h);
+                }
+                o.values().for_each(|c| walk(c, out));
+            }
+            Value::Array(a) => a.iter().for_each(|c| walk(c, out)),
+            _ => {}
+        }
+    }
+    MAP.get_or_init(|| {
+        let raw: Value = serde_json::from_str(CONFIG).unwrap_or_default();
+        let mut out = std::collections::HashMap::new();
+        walk(&raw["centered"], &mut out);
+        out
+    })
+    .get(name)
+    .copied()
 }
 
 fn menu_items(
@@ -1331,6 +1401,9 @@ pub struct Arranged {
     /// The new controls: each customizable group's controls in order (for
     /// Move before / Move after and Unpin).
     pub movable: Vec<Vec<String>>,
+    /// The new controls: how each of More's grid controls comes onto the
+    /// bar for the call (Teams' hoistingBehaviour), when it does.
+    pub hoisting: std::collections::BTreeMap<String, &'static str>,
 }
 
 /// Lay the bar out for `facts` in `available` px of middle slot.
@@ -1405,10 +1478,22 @@ pub fn arrange(
         .filter(|g| g.customizable)
         .map(|g| g.controls.iter().map(|c| c.name.clone()).collect())
         .collect();
+    let hoisting = if facts.centered {
+        layout
+            .more
+            .iter()
+            .filter(|s| s.grid)
+            .flat_map(|s| &s.items)
+            .filter_map(|i| hoisting(&i.name).map(|h| (i.name.clone(), h)))
+            .collect()
+    } else {
+        Default::default()
+    };
     Arranged {
         bar,
         end: layout.end.iter().map(|c| c.name.clone()).collect(),
         overflowed,
+        hoisting,
         more: layout.more,
         disabled,
         mic_reason: facts.mic_reason(),
@@ -1418,6 +1503,7 @@ pub fn arrange(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     #[test]
     fn personal_meetings_have_no_breakout_rooms_copilot_or_apps() {
@@ -2356,6 +2442,7 @@ mod tests {
             unpinned: vec!["RosterButton".into()],
             pinned: vec!["MeetingFacilitatorTimerButton".into()],
             order: vec!["ChatButton".into(), "ReactionButton".into()],
+            ..Default::default()
         };
         let a = arrange(&f, &|_| 56.0, 17.0, 5000.0);
         assert_eq!(
@@ -2390,6 +2477,88 @@ mod tests {
             !arrange(&f, &|_| 56.0, 17.0, 5000.0)
                 .bar
                 .contains(&"MeetingAppsAddButton".to_string())
+        );
+    }
+
+    #[test]
+    fn controls_used_in_the_call_are_hoisted_after_more() {
+        // Teams' hoistingBehaviour: Captions turned on (WhenActive) comes
+        // onto the bar just before More for the rest of the call and leaves
+        // More's grid; a control without one (Recording) isn't hoisted.
+        let mut f = new_controls_meeting();
+        f.customization.hoisted = vec!["ClosedCaptionsButton".into(), "RecordingButton".into()];
+        let a = arrange(&f, &|_| 56.0, 17.0, 5000.0);
+        let more = a.bar.iter().position(|n| n == "MoreButton").unwrap();
+        assert_eq!(a.bar[more - 1], "ClosedCaptionsButton");
+        assert!(!a.bar.contains(&"RecordingButton".to_string()));
+        assert!(!more_names(&a)[0].contains(&"ClosedCaptionsButton".to_string()));
+        assert_eq!(hoisting("ClosedCaptionsButton"), Some("WhenActive"));
+        assert_eq!(
+            hoisting("MeetingFacilitatorTimerButton"),
+            Some("WhenClicked")
+        );
+        // Teams' Notes is MeetingDetailsButton (WhenNotified: hoisted when
+        // clicked or badged); MeetingNotesButton is WhenActive; Whiteboard
+        // WhenClicked: all from the layout config.
+        assert_eq!(hoisting("MeetingDetailsButton"), Some("WhenNotified"));
+        assert_eq!(hoisting("MeetingNotesButton"), Some("WhenActive"));
+        assert_eq!(hoisting("WhiteboardButton"), Some("WhenClicked"));
+        assert_eq!(hoisting("RecordingButton"), None);
+        // Notes hoisted next lands after Captions, still before More (Teams
+        // 26304: Controls, Captions, Notes, More).
+        f.customization.hoisted.push("MeetingDetailsButton".into());
+        let notes = arrange(&f, &|_| 56.0, 17.0, 5000.0);
+        let more = notes.bar.iter().position(|n| n == "MoreButton").unwrap();
+        assert_eq!(notes.bar[more - 2], "ClosedCaptionsButton");
+        assert_eq!(notes.bar[more - 1], "MeetingDetailsButton");
+        assert_eq!(
+            notes.hoisting.get("MeetingDetailsButton"),
+            None,
+            "on the bar, no longer in the grid"
+        );
+        // Moved by the user (Move before, a drag: the saved order), a
+        // hoisted control goes where they put it.
+        let mut moved = f.clone();
+        let mut order = notes.bar.clone();
+        order.retain(|n| n != "|" && n != "MeetingDetailsButton");
+        let controls = order
+            .iter()
+            .position(|n| n == "OrganizerControlButton")
+            .unwrap();
+        order.insert(controls, "MeetingDetailsButton".into());
+        moved.customization.order = order;
+        let m = arrange(&moved, &|_| 56.0, 17.0, 5000.0);
+        let at = |n: &str| m.bar.iter().position(|b| b == n).unwrap();
+        assert!(
+            at("MeetingDetailsButton") < at("OrganizerControlButton"),
+            "{:?}",
+            m.bar
+        );
+        assert_eq!(at("ClosedCaptionsButton") + 1, at("MoreButton"));
+        // Whiteboard isn't in the grid (enableWhiteboardButtonInUbar is
+        // off live; Teams 26304's grid has no Whiteboard): nothing to
+        // hoist.
+        f.customization.hoisted.push("WhiteboardButton".into());
+        let wb = arrange(&f, &|_| 56.0, 17.0, 5000.0);
+        assert!(!wb.bar.contains(&"WhiteboardButton".to_string()));
+        assert_eq!(wb.bar, notes.bar);
+        // A pinned control stays where its pin put it.
+        f.customization.pinned = vec!["ClosedCaptionsButton".into()];
+        let a = arrange(&f, &|_| 56.0, 17.0, 5000.0);
+        assert_eq!(
+            a.bar
+                .iter()
+                .filter(|n| *n == "ClosedCaptionsButton")
+                .count(),
+            1
+        );
+        let more = a.bar.iter().position(|n| n == "MoreButton").unwrap();
+        assert!(
+            a.bar
+                .iter()
+                .position(|n| n == "ClosedCaptionsButton")
+                .unwrap()
+                < more
         );
     }
 
@@ -3016,3 +3185,7 @@ mod tests {
         assert_eq!(meeting_off.camera_reason(), Some(CameraReason::Admin));
     }
 }
+
+#[cfg(test)]
+#[path = "ubar_shows_tests.rs"]
+mod shows_tests;

@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -20,6 +21,8 @@ import QtQuick.Controls.Basic
 // description, chatModalityType), as Teams does.
 Popup {
     id: dlg
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property string teamId: ""
     property var channel: ({})
     property string name: ""
@@ -71,7 +74,7 @@ Popup {
     anchors.centerIn: Overlay.overlay
     modal: true; width: 600; padding: 24
     height: Math.min(implicitHeight, (Overlay.overlay ? Overlay.overlay.height : 680))
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+    background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
 
     component LayoutCard: Rectangle {
         id: lc
@@ -83,10 +86,10 @@ Popup {
         readonly property bool chosen: dlg.layout === key
         width: 157.3; height: 167.3; radius: 6
         color: "transparent"
-        border.color: lcHover.hovered ? theme.textSecondary : theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
+        border.color: lcHover.hovered ? dlg.th.textSecondary : dlg.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
         Image {
             x: 8.6; y: 6.6; width: 140; height: 80
-            source: visible ? "../assets/illustrations/channel-layout-" + lc.picture + (theme.dark ? "-dark" : "") + ".svg" : ""
+            source: visible ? "../assets/illustrations/channel-layout-" + lc.picture + (dlg.th.dark ? "-dark" : "") + ".svg" : ""
             sourceSize: Qt.size(280, 160)
         }
         Rectangle {
@@ -94,22 +97,22 @@ Popup {
             visible: lc.isNew
             x: 17; y: 2; height: 20; radius: 10
             width: newText.implicitWidth + 12
-            color: theme.brandFill
-            Text { id: newText; anchors.centerIn: parent; text: qsTr("New"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.onFill(hcFill1, "white") }
+            color: dlg.th.brandFill
+            Text { id: newText; anchors.centerIn: parent; text: qsTr("New"); font.family: dlg.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: dlg.th.onFill(hcFill1, "white") }
         }
-        Text { x: 8.6; y: 92.6; textFormat: Text.PlainText; text: lc.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: lc.chosen ? theme.text : theme.textSecondary }
+        Text { x: 8.6; y: 92.6; textFormat: Text.PlainText; text: lc.label; font.family: dlg.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: lc.chosen ? dlg.th.text : dlg.th.textSecondary }
         Rectangle {
             x: 133.3; y: 92; width: 16; height: 16; radius: 8
             color: "transparent"
-            border.color: lc.chosen ? theme.brand : theme.textSecondary; border.width: 0.67
-            Rectangle { visible: lc.chosen; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: theme.brand }
+            border.color: lc.chosen ? dlg.th.brand : dlg.th.textSecondary; border.width: 0.67
+            Rectangle { visible: lc.chosen; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: dlg.th.brand }
         }
         Text {
             x: 8.6; y: 118.6; width: 140; wrapMode: Text.Wrap
             textFormat: Text.PlainText
             text: lc.hint
-            font.family: theme.font; font.pixelSize: 10; lineHeight: 14; lineHeightMode: Text.FixedHeight
-            color: lc.chosen ? theme.text : theme.textSecondary
+            font.family: dlg.th.font; font.pixelSize: 10; lineHeight: 14; lineHeightMode: Text.FixedHeight
+            color: lc.chosen ? dlg.th.text : dlg.th.textSecondary
         }
         HoverHandler { id: lcHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: dlg.layout = lc.key }
@@ -123,10 +126,10 @@ Popup {
         Text {
             width: parent.width
             textFormat: Text.StyledText
-            text: qsTr("Edit the <b>%1</b> channel").arg(theme.esc(dlg.channel.name || ""))
-            font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
+            text: qsTr("Edit the <b>%1</b> channel").arg(dlg.th.esc(dlg.channel.name || ""))
+            font.family: dlg.th.font; font.pixelSize: 20; font.weight: Font.DemiBold
             lineHeight: 28; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: dlg.th.text
         }
         Item { width: 1; height: 10.6 }
         Text {
@@ -134,20 +137,20 @@ Popup {
             width: parent.width - 30; wrapMode: Text.Wrap
             textFormat: Text.StyledText
             text: qsTr("This is the first-created channel in the team. It uses the team description, and it’s automatically shown for all members in their lists") + " <a href=\"https://go.microsoft.com/fwlink/?linkid=2275168\">" + qsTr("Learn about first-created channels") + "</a>"
-            font.family: theme.font; font.pixelSize: 14; color: theme.text
-            linkColor: theme.brandForeground1
+            font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.text
+            linkColor: dlg.th.brandForeground1
             onLinkActivated: link => backend.openExternal(link)
         }
         Item { width: 1; height: 4 }
         Row {
             spacing: 0
-            Text { text: qsTr("Channel name"); font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
-            Text { leftPadding: 4; text: "*"; font.family: theme.font; font.pixelSize: 12; color: theme.pick("#D13438", "#DC626D", "#FFFFFF") }
+            Text { text: qsTr("Channel name"); font.family: dlg.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: dlg.th.text }
+            Text { leftPadding: 4; text: "*"; font.family: dlg.th.font; font.pixelSize: 12; color: dlg.th.pick("#D13438", "#DC626D", "#FFFFFF") }
         }
         Item { width: 1; height: 3 }
         Rectangle {
             width: parent.width; height: 32; radius: 4
-            color: theme.pick("#F5F5F5", "#1F1F1F", "#000000")
+            color: dlg.th.pick("#F5F5F5", "#1F1F1F", "#000000")
             TextInput {
                 id: nameField
                 anchors.fill: parent; leftPadding: 12; rightPadding: 12
@@ -156,15 +159,15 @@ Popup {
                 readOnly: dlg.general
                 maximumLength: 50
                 onTextEdited: dlg.name = text
-                font.family: theme.font; font.pixelSize: 14
-                color: theme.text
+                font.family: dlg.th.font; font.pixelSize: 14
+                color: dlg.th.text
                 clip: true
-                Text { visible: !nameField.text; x: 12; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Letters, numbers, and spaces are allowed"); font: nameField.font; color: theme.textTertiary }
+                Text { visible: !nameField.text; x: 12; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Letters, numbers, and spaces are allowed"); font: nameField.font; color: dlg.th.textTertiary }
                 Accessible.name: qsTr("Channel name")
             }
             Rectangle {
                 anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: nameField.activeFocus ? 2 : 0
-                color: dlg.nameError ? theme.danger : theme.brand
+                color: dlg.nameError ? dlg.th.danger : dlg.th.brand
             }
         }
         Text {
@@ -172,28 +175,28 @@ Popup {
             visible: text.length > 0
             textFormat: Text.PlainText
             text: dlg.nameError || (dlg.general ? qsTr("Using General will display the channel at the top of the team instead of alphabetically.") : "")
-            font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
-            color: dlg.nameError ? theme.danger : theme.text
+            font.family: dlg.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
+            color: dlg.nameError ? dlg.th.danger : dlg.th.text
         }
         // Other channels: a description.
         Column {
             visible: !dlg.general
             width: parent.width
             Item { width: 1; height: 20 }
-            Text { text: qsTr("Description"); font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
+            Text { text: qsTr("Description"); font.family: dlg.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: dlg.th.text }
             Item { width: 1; height: 3 }
             Rectangle {
                 width: parent.width; height: Math.max(64, descField.contentHeight + 12); radius: 4
-                color: theme.pick("#F5F5F5", "#1F1F1F", "#000000")
+                color: dlg.th.pick("#F5F5F5", "#1F1F1F", "#000000")
                 TextEdit {
                     id: descField
                     x: 12; y: 6; width: parent.width - 24
                     text: dlg.description
                     onTextChanged: if (text !== dlg.description) dlg.description = text
                     wrapMode: TextEdit.Wrap
-                    font.family: theme.font; font.pixelSize: 14
-                    color: theme.text
-                    Text { visible: !descField.text; text: qsTr("Help others find the right channel by providing a description"); font: descField.font; color: theme.textTertiary }
+                    font.family: dlg.th.font; font.pixelSize: 14
+                    color: dlg.th.text
+                    Text { visible: !descField.text; text: qsTr("Help others find the right channel by providing a description"); font: descField.font; color: dlg.th.textTertiary }
                     Accessible.name: qsTr("Description")
                 }
             }
@@ -201,12 +204,12 @@ Popup {
                 visible: !!dlg.descriptionError
                 textFormat: Text.PlainText
                 text: dlg.descriptionError
-                font.family: theme.font; font.pixelSize: 12; color: theme.danger
+                font.family: dlg.th.font; font.pixelSize: 12; color: dlg.th.danger
             }
         }
         Item { width: 1; height: 24 }
-        Text { text: qsTr("Layout"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.Bold; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
-        Text { text: qsTr("Channel owners can change this at any time"); font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
+        Text { text: qsTr("Layout"); font.family: dlg.th.font; font.pixelSize: 12; font.weight: Font.Bold; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: dlg.th.text }
+        Text { text: qsTr("Channel owners can change this at any time"); font.family: dlg.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: dlg.th.text }
         Item { width: 1; height: 10 }
         Row {
             x: 2; spacing: 12
@@ -218,7 +221,7 @@ Popup {
             topPadding: 12
             textFormat: Text.PlainText
             text: dlg.failure
-            font.family: theme.font; font.pixelSize: 12; color: theme.danger
+            font.family: dlg.th.font; font.pixelSize: 12; color: dlg.th.danger
         }
         Item { width: 1; height: 32 }
         Row {
@@ -227,9 +230,9 @@ Popup {
             Rectangle {
                 id: hcFill2
                 width: 96; height: 31.3; radius: 4
-                color: cancelHover.hovered ? theme.rowHover : theme.surface
-                border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
-                Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, theme.text) }
+                color: cancelHover.hovered ? dlg.th.rowHover : dlg.th.surface
+                border.color: dlg.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
+                Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(hcFill2, dlg.th.text) }
                 HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: dlg.close() }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Cancel")
@@ -237,8 +240,8 @@ Popup {
             Rectangle {
                 id: hcFill3
                 width: 96; height: 31.3; radius: 4
-                color: !dlg.canSave ? theme.pick("#F0F0F0", "#141414", "#000000") : saveHover.hovered ? theme.brandHover : theme.brandFill
-                Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, dlg.canSave ? "white" : theme.disabled) }
+                color: !dlg.canSave ? dlg.th.pick("#F0F0F0", "#141414", "#000000") : saveHover.hovered ? dlg.th.brandHover : dlg.th.brandFill
+                Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(hcFill3, dlg.canSave ? "white" : dlg.th.disabled) }
                 HoverHandler { id: saveHover; cursorShape: dlg.canSave ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 TapHandler { enabled: dlg.canSave; onTapped: dlg.save() }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Save")

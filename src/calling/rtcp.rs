@@ -346,6 +346,7 @@ pub fn parse_rtcp(data: &[u8]) -> Vec<RtcpBlock> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

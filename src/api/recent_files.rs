@@ -620,6 +620,7 @@ pub fn activity_day(t: &jiff::ZonedDateTime, now: &jiff::ZonedDateTime) -> Strin
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -869,3 +870,7 @@ mod tests {
 #[cfg(test)]
 #[path = "recent_files_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "recent_files_lists_tests.rs"]
+mod lists_tests;

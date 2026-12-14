@@ -1,4 +1,6 @@
-"""Tests for tools/lint/qmllint.py's check for files qmllint cuts short.
+"""Tests for tools/lint/qmllint.py's check for files qmllint cuts short, and
+for the com.ost.desktop type description it hands qmllint
+(backend_qmltypes.py).
 
 Runs the real qmllint (QMLLINT, as the wrapper finds it) on small QML files
 in a scratch directory: tools/lint/lint.sh runs this before the lint itself,
@@ -6,13 +8,16 @@ in CI's container. Without qmllint the tests that need it are skipped,
 except in CI, where they fail.
 """
 
+import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import backend_qmltypes  # noqa: E402
 import qmllint  # noqa: E402
 
 HAVE_QMLLINT = shutil.which(qmllint.QMLLINT) is not None
@@ -75,6 +80,129 @@ class CutShortProblems(unittest.TestCase):
     def test_allow_list_is_empty_or_explained(self):
         for rel, why in qmllint.CUT_SHORT_ALLOWED.items():
             self.assertTrue(rel.startswith("desktop/qml/") and why.strip(), rel)
+
+
+BRIDGE = """
+#[cxx_qt::bridge]
+pub mod qobject {
+    extern "RustQt" {
+        #[qobject]
+        #[qml_element]
+        /// Signed in.
+        #[qproperty(bool, signed_in)]
+        #[qproperty(QString, call_e2ee)]
+        type Probe = super::ProbeRust;
+        #[base = QQuickItem]
+        #[qobject]
+        #[qml_element]
+        type Painted = super::PaintedRust;
+    }
+    extern "RustQt" {
+        /// Open a link.
+        #[qinvokable]
+        fn open_external(self: &Probe, url: &QString, raise: bool) -> bool;
+        #[qinvokable]
+        #[cxx_name = "loadOlderActivity"]
+        fn load_older(
+            self: Pin<&mut Probe>,
+        );
+        #[qsignal]
+        fn banner_requested(self: Pin<&mut Probe>, json: QString);
+        #[inherit]
+        #[qsignal]
+        #[cxx_name = "widthChanged"]
+        fn width_changed(self: Pin<&mut Painted>);
+        /// Not for QML.
+        fn helper(self: &Probe);
+    }
+}
+"""
+
+
+class BackendTypes(unittest.TestCase):
+    def test_bridge_objects_and_members(self):
+        objs = {o["name"]: o for o in backend_qmltypes.objects(BRIDGE)}
+        self.assertEqual(sorted(objs), ["Painted", "Probe"])
+        probe = objs["Probe"]
+        self.assertEqual(probe["properties"], [("signedIn", "bool"), ("callE2Ee", "QString")])
+        self.assertEqual(
+            probe["methods"],
+            [("openExternal", "bool", [("url", "QString"), ("raise", "bool")]), ("loadOlderActivity", "", [])],
+        )
+        self.assertEqual(probe["signals"], [("bannerRequested", [("json", "QString")])])
+        # An inherited signal is the base type's own.
+        self.assertEqual(objs["Painted"]["base"], "QQuickItem")
+        self.assertEqual(objs["Painted"]["signals"], [])
+
+    def test_description_lists_every_member_once(self):
+        text = backend_qmltypes.qmltypes(backend_qmltypes.objects(BRIDGE))
+        members = backend_qmltypes.members_of_qmltypes(text)
+        self.assertEqual(
+            members["Probe"],
+            {
+                "signedIn",
+                "signedInChanged",
+                "setSignedIn",
+                "callE2Ee",
+                "callE2EeChanged",
+                "setCallE2Ee",
+                "openExternal",
+                "loadOlderActivity",
+                "bannerRequested",
+            },
+        )
+        self.assertIn('exports: ["com.ost.desktop/Probe 1.0"]', text)
+
+    def test_check_names_what_the_build_has_and_we_dont(self):
+        with tempfile.TemporaryDirectory() as d:
+            src = os.path.join(d, "src")
+            os.makedirs(src)
+            with open(os.path.join(src, "probe.rs"), "w", encoding="utf-8") as f:
+                f.write(BRIDGE)
+            built = os.path.join(d, "plugin.qmltypes")
+            text = backend_qmltypes.qmltypes(backend_qmltypes.objects(BRIDGE))
+            with open(built, "w", encoding="utf-8") as f:
+                f.write(text)
+            self.assertEqual(backend_qmltypes.check(built, src), "")
+            with open(built, "w", encoding="utf-8") as f:
+                f.write(text.replace('name: "openExternal"', 'name: "openExternally"'))
+            diff = backend_qmltypes.check(built, src)
+            self.assertIn("Probe: the build has openExternally", diff)
+            self.assertIn("generated description has openExternal,", diff + ",")
+
+    def test_the_tree_bridges_all_have_their_objects(self):
+        names = {o["name"] for o in backend_qmltypes.all_objects()}
+        self.assertTrue(
+            {
+                "Backend",
+                "ChatBackend",
+                "CallBackend",
+                "SettingsBackend",
+                "CalendarBackend",
+                "FilesBackend",
+                "AppHostBackend",
+            }
+            <= names,
+            names,
+        )
+
+    @unittest.skipUnless(HAVE_QMLLINT, "no qmllint")
+    def test_qmllint_checks_backend_members(self):
+        with tempfile.TemporaryDirectory() as d:
+            backend_qmltypes.write(os.path.join(d, "types"))
+            path = os.path.join(d, "Probe.qml")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(
+                    "import QtQuick\nimport com.ost.desktop\n\nItem {\n    Backend { id: be }\n"
+                    "    property bool a: be.signedIn\n    property var b: be.noSuchMember\n}\n"
+                )
+            out = os.path.join(d, "out.json")
+            subprocess.run(
+                [qmllint.QMLLINT, "-I", os.path.join(d, "types"), "--json", out, path], capture_output=True, check=False
+            )
+            with open(out, encoding="utf-8") as f:
+                warnings = [w for fo in json.load(f)["files"] for w in fo["warnings"]]
+            self.assertEqual([(w["id"], w["line"]) for w in warnings], [("missing-property", 7)], warnings)
 
 
 @unittest.skipUnless(HAVE_QMLLINT, f"no qmllint at {qmllint.QMLLINT}")

@@ -85,6 +85,10 @@ def main():
                 if not line:
                     continue
                 r = json.loads(line)
+                # An idle run during which the account did something
+                # (ost_bench's "valid": false) doesn't count.
+                if r.get("valid") is False:
+                    continue
                 m = RENAME.get(r["metric"], r["metric"])
                 v = r.get("ms", r.get("mb", r.get("pct")))
                 if isinstance(v, (int, float)):

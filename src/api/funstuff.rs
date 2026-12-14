@@ -131,6 +131,7 @@ pub fn items(result: &serde_json::Value) -> Vec<FunItem> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

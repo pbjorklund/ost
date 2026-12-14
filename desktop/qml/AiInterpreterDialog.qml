@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 
@@ -13,13 +14,15 @@ import QtQuick.Controls
 // Andrew, Fable Turbo). Cancel (setup only) and "Turn on for me" / Save.
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     parent: Overlay.overlay
     modal: true; focus: true
     padding: 0
     width: 480; height: setup ? 252 : 524.67
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+    background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
     /// The interpreter state (backend call_interpreter_json).
     property var state_: ({})
@@ -41,7 +44,7 @@ Popup {
     }
 
     component Heading: Text {
-        font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text
+        font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text
         Accessible.role: Accessible.Heading; Accessible.name: text
     }
     component Radio: Item {
@@ -52,10 +55,10 @@ Popup {
         width: parent ? parent.width : 300; height: 32
         Rectangle {
             x: 2; anchors.verticalCenter: parent.verticalCenter; width: 16; height: 16; radius: 8
-            color: "transparent"; border.color: rb.checked ? theme.brand : theme.textSecondary; border.width: 0.67
-            Rectangle { visible: rb.checked; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: theme.brand }
+            color: "transparent"; border.color: rb.checked ? root.th.brand : root.th.textSecondary; border.width: 0.67
+            Rectangle { visible: rb.checked; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: root.th.brand }
         }
-        Text { x: 28; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: rb.label; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+        Text { x: 28; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: rb.label; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
         TapHandler { onTapped: rb.clicked() }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         Accessible.role: Accessible.RadioButton; Accessible.checked: checked; Accessible.name: label
@@ -67,14 +70,14 @@ Popup {
         property var items: []
         signal picked(int index)
         width: parent ? parent.width : 300; height: 32; radius: 4
-        color: theme.surface; border.color: theme.stroke; border.width: 0.67
+        color: root.th.surface; border.color: root.th.stroke; border.width: 0.67
         Text {
             x: 12; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 44; elide: Text.ElideRight
             textFormat: Text.PlainText
             text: cb.text || cb.placeholder
-            font.family: theme.font; font.pixelSize: 14; color: cb.text ? theme.text : theme.textSecondary
+            font.family: root.th.font; font.pixelSize: 14; color: cb.text ? root.th.text : root.th.textSecondary
         }
-        FluentIcon { x: parent.width - 30; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: theme.textSecondary }
+        FluentIcon { x: parent.width - 30; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: root.th.textSecondary }
         TapHandler { enabled: cb.enabled; onTapped: menu.open() }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         Accessible.role: Accessible.ComboBox; Accessible.name: cb.text || cb.placeholder
@@ -95,19 +98,19 @@ Popup {
         Text {
             x: 24.67; y: 24.67; width: 398.67; height: 28; verticalAlignment: Text.AlignVCenter
             text: qsTr("Set up your Interpreter")
-            font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text
+            font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text
             Accessible.role: Accessible.Heading; Accessible.name: text
         }
         Rectangle {
             id: setupClose
             x: 431.33; y: 25.5; width: 24; height: 23.33; radius: 4
-            color: setupCloseHover.hovered ? theme.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.textStrong }
+            color: setupCloseHover.hovered ? root.th.menuHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.textStrong }
             HoverHandler { id: setupCloseHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.close() }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
         }
-        Text { x: 24.67; y: 68.67; height: 20; text: qsTr("You'll hear speech translated into"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+        Text { x: 24.67; y: 68.67; height: 20; text: qsTr("You'll hear speech translated into"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
         Combo {
             x: 24.67; y: 92.67; width: 430.67; height: 31.33
             placeholder: qsTr("Choose interpretation language")
@@ -118,9 +121,9 @@ Popup {
         Rectangle {
             id: simBox
             x: 24.67; y: 142; width: 16; height: 16; radius: 2
-            color: root.voice === "0" ? theme.checkedFill : "transparent"
-            border.width: 0.67; border.color: root.voice === "0" ? theme.checkedFill : theme.textStrong
-            FluentIcon { visible: root.voice === "0"; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: theme.onFill(simBox, theme.textOnBrand) }
+            color: root.voice === "0" ? root.th.checkedFill : "transparent"
+            border.width: 0.67; border.color: root.voice === "0" ? root.th.checkedFill : root.th.textStrong
+            FluentIcon { visible: root.voice === "0"; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: root.th.onFill(simBox, root.th.textOnBrand) }
             Accessible.role: Accessible.CheckBox; Accessible.checked: root.voice === "0"
             Accessible.name: qsTr("Allow AI to simulate my voice when others hear my translated speech")
         }
@@ -129,7 +132,7 @@ Popup {
             x: 48.67; y: 140.67; width: 380.77
             wrapMode: Text.Wrap; lineHeight: 20; lineHeightMode: Text.FixedHeight
             text: qsTr("Allow AI to simulate my voice when others hear my translated speech")
-            font.family: theme.font; font.pixelSize: 14; color: theme.text
+            font.family: root.th.font; font.pixelSize: 14; color: root.th.text
         }
         MouseArea {
             x: 24.67; y: 138; width: 405; height: 42
@@ -138,7 +141,7 @@ Popup {
         }
         Item {
             x: 91.88; y: 158; width: 24; height: 24
-            FluentIcon { anchors.centerIn: parent; name: "info-16"; size: 16; color: theme.textStrong }
+            FluentIcon { anchors.centerIn: parent; name: "info-16"; size: 16; color: root.th.textStrong }
             HoverHandler { id: simInfo }
             ToolTip.visible: simInfo.hovered
             ToolTip.text: qsTr("This is the voice others hear when your speech is interpreted.")
@@ -148,8 +151,8 @@ Popup {
             x: 231.57; y: 196; spacing: 8
             Rectangle {
                 width: 96; height: 31.33; radius: 4
-                color: setupCancelHover.hovered ? theme.menuHover : theme.surface; border.color: theme.stroke; border.width: 0.67
-                Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                color: setupCancelHover.hovered ? root.th.menuHover : root.th.surface; border.color: root.th.stroke; border.width: 0.67
+                Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
                 HoverHandler { id: setupCancelHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.close() }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Cancel")
@@ -158,8 +161,8 @@ Popup {
                 id: setupGo
                 readonly property bool ok: !!root.language
                 width: 119.76; height: 31.33; radius: 4
-                color: !ok ? theme.bgDisabled : setupGoHover.hovered ? theme.brandHover : theme.brandFill
-                Text { anchors.centerIn: parent; text: qsTr("Turn on for me"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: setupGo.ok ? theme.textOnBrand : theme.disabled }
+                color: !ok ? root.th.bgDisabled : setupGoHover.hovered ? root.th.brandHover : root.th.brandFill
+                Text { anchors.centerIn: parent; text: qsTr("Turn on for me"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: setupGo.ok ? root.th.textOnBrand : root.th.disabled }
                 HoverHandler { id: setupGoHover; cursorShape: setupGo.ok ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 TapHandler { enabled: setupGo.ok; onTapped: { root.confirmed(root.language, root.voice, root.balance / 100); root.close() } }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Turn on for me")
@@ -185,24 +188,24 @@ Popup {
         Text {
             x: 24.67; y: 24.67; width: 398.67; height: 28; verticalAlignment: Text.AlignVCenter
             text: qsTr("Interpreter settings")
-            font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text
+            font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text
             Accessible.role: Accessible.Heading; Accessible.name: text
         }
         Rectangle {
             id: settingsClose
             x: 431.33; y: 25.5; width: 24; height: 23.33; radius: 4
-            color: settingsCloseHover.hovered ? theme.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.textStrong }
+            color: settingsCloseHover.hovered ? root.th.menuHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.textStrong }
             HoverHandler { id: settingsCloseHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.close() }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
         }
         Row {
             x: 24.67; y: 68.67; height: 22; spacing: 6
-            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "speaker-2-16"; size: 16; color: theme.text }
+            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "speaker-2-16"; size: 16; color: root.th.text }
             Heading { anchors.verticalCenter: parent.verticalCenter; text: qsTr("What you hear") }
         }
-        Text { x: 24.67; y: 114.67; height: 20; text: qsTr("You'll hear speech translated into"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+        Text { x: 24.67; y: 114.67; height: 20; text: qsTr("You'll hear speech translated into"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
         Combo {
             x: 24.67; y: 138.67; width: 430.67; height: 31.33
             placeholder: qsTr("Choose interpretation language")
@@ -211,8 +214,9 @@ Popup {
                 .concat(root.languages.map(l => ({ label: l.name, checked: l.code === root.language })))
             onPicked: i => root.language = i === 0 ? "original" : root.languages[i - 1].code
         }
-        Text { x: 24.67; y: 194; height: 20; text: qsTr("Balance volume"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+        Text { x: 24.67; y: 194; height: 20; text: qsTr("Balance volume"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
         Slider {
+            id: balanceSlider
             x: 14.67; y: 224; width: 450.67; height: 20
             from: -100; to: 100; stepSize: 1
             value: root.balance
@@ -221,30 +225,30 @@ Popup {
             Accessible.name: qsTr("Balance volume")
             background: Rectangle {
                 x: 10; y: (parent.height - 4) / 2; width: parent.width - 20; height: 4; radius: 2
-                color: theme.stroke
-                Rectangle { width: parent.parent.visualPosition * parent.width; height: 4; radius: 2; color: theme.brand }
+                color: root.th.stroke
+                Rectangle { width: balanceSlider.visualPosition * parent.width; height: 4; radius: 2; color: root.th.brand }
             }
             handle: Rectangle {
-                x: parent.leftPadding + parent.visualPosition * (parent.availableWidth - width)
+                x: balanceSlider.leftPadding + balanceSlider.visualPosition * (balanceSlider.availableWidth - width)
                 y: (parent.height - 20) / 2; width: 20; height: 20; radius: 10
-                color: theme.brand; border.width: 4; border.color: theme.surface
+                color: root.th.brand; border.width: 4; border.color: root.th.surface
             }
             ToolTip.visible: !enabled && sliderHover.hovered
             ToolTip.text: qsTr("To change this setting, turn on Interpreter first.")
             HoverHandler { id: sliderHover }
         }
-        Text { x: 24.67; y: 254; text: qsTr("More original audio"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
-        Text { anchors.right: parent.right; anchors.rightMargin: 24.67; y: 254; text: qsTr("More interpretation audio"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+        Text { x: 24.67; y: 254; text: qsTr("More original audio"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
+        Text { anchors.right: parent.right; anchors.rightMargin: 24.67; y: 254; text: qsTr("More interpretation audio"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
         Row {
             x: 24.67; y: 318.67; height: 22; spacing: 6
-            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "person-voice-16"; size: 16; color: theme.text }
+            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "person-voice-16"; size: 16; color: root.th.text }
             Heading { anchors.verticalCenter: parent.verticalCenter; text: qsTr("How others hear you") }
         }
-        Text { x: 24.67; y: 364.67; height: 20; text: qsTr("Voice others hear when your speech is translated"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+        Text { x: 24.67; y: 364.67; height: 20; text: qsTr("Voice others hear when your speech is translated"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
         Radio { x: 22.67; y: 396.67; width: 140; label: qsTr("Simulate my voice"); checked: root.voice === "0"; onClicked: root.voice = "0" }
         Item {
             x: 136; y: 400.67; width: 24; height: 24
-            FluentIcon { anchors.centerIn: parent; name: "info-16"; size: 16; color: theme.textStrong }
+            FluentIcon { anchors.centerIn: parent; name: "info-16"; size: 16; color: root.th.textStrong }
             HoverHandler { id: voiceInfo }
             ToolTip.visible: voiceInfo.hovered
             ToolTip.text: qsTr("Interpreter will simulate your voice when interpreting your speech. Your voice sample won't be stored.")
@@ -263,8 +267,8 @@ Popup {
         Rectangle {
             id: saveButton
             x: 359.33; y: 468.67; width: 96; height: 31.33; radius: 4
-            color: saveHover.hovered ? theme.brandHover : theme.brandFill
-            Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.textOnBrand }
+            color: saveHover.hovered ? root.th.brandHover : root.th.brandFill
+            Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.textOnBrand }
             HoverHandler { id: saveHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: { root.confirmed(root.language, root.voice, root.balance / 100); root.close() } }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Save")

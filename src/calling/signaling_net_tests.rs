@@ -441,6 +441,17 @@ async fn accepting_names_the_modalities_and_the_microphone() {
         "{err:#}"
     );
     assert!(err.to_string().contains("gone"), "{err:#}");
+    assert!(!super::answer_refused_as_taken(&err));
+    // Another device's accept won: refused as taken (its 412), the
+    // message as before.
+    server.on("POST", &acceptance, |_| Reply::text(412, "taken"));
+    let err = accept_call(&http(), "test-skype", &n).await.unwrap_err();
+    assert!(
+        err.to_string()
+            .starts_with("Call acceptance failed (412 Precondition Failed)"),
+        "{err:#}"
+    );
+    assert!(super::answer_refused_as_taken(&err));
 }
 
 #[tokio::test]

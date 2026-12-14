@@ -453,6 +453,7 @@ pub async fn details(client: &TeamsClient, id: &str) -> Result<DeviceDetails> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

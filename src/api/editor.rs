@@ -574,6 +574,7 @@ fn augloop_url() -> String {
 /// Where this thread's Editor sessions connect in a test (a local
 /// websocket server standing in for AugLoop).
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 pub(crate) mod test_url {
     use std::cell::RefCell;
 
@@ -831,6 +832,7 @@ async fn run(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

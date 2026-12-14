@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -26,6 +27,8 @@ import QtQuick.Controls.Basic
 // couldn't be added.
 Popup {
     id: dlg
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property string teamId: ""
     property string teamThread: ""
     property string teamName: ""
@@ -150,8 +153,8 @@ Popup {
     modal: true; width: 600; height: channelMode ? 449.3 : 483; padding: 24
     onClosed: if (channelMode) finished()
     closePolicy: Popup.CloseOnEscape
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
-    Overlay.modal: Rectangle { color: theme.pick(Qt.rgba(0, 0, 0, 0.4), Qt.rgba(0, 0, 0, 0.5)) }
+    background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
+    Overlay.modal: Rectangle { color: dlg.th.pick(Qt.rgba(0, 0, 0, 0.4), Qt.rgba(0, 0, 0, 0.5)) }
 
     Item {
         anchors.fill: parent
@@ -160,18 +163,18 @@ Popup {
             elide: Text.ElideRight
             textFormat: Text.PlainText
             text: dlg.shareMode ? qsTr("Share the %1 channel").arg(dlg.channelName) : dlg.channelMode ? qsTr("Add members to the %1 channel").arg(dlg.channelName) : qsTr("Add members to %1").arg(dlg.teamName)
-            font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
+            font.family: dlg.th.font; font.pixelSize: 20; font.weight: Font.DemiBold
             lineHeight: 28; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: dlg.th.text
         }
         Text {
             visible: dlg.channelMode
             x: 0.7; y: 36; width: 543.5
             wrapMode: Text.Wrap
             text: dlg.shareMode ? qsTr("Type the name of someone in your org you want to add to this channel. You can also add people outside your org by typing their email addresses.") : qsTr("Start typing a name of a person you want to add to this private channel.")
-            font.family: theme.font; font.pixelSize: 14
+            font.family: dlg.th.font; font.pixelSize: 14
             lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: dlg.th.text
         }
         Text {
             visible: !dlg.channelMode
@@ -179,10 +182,10 @@ Popup {
             wrapMode: Text.Wrap
             textFormat: Text.StyledText
             text: qsTr("Start typing a name, distribution list, or security group to add to your team. You can also add people outside your organization as guests by typing their email addresses. People outside your org will get an email letting them know they've been added.") + " <a href=\"https://support.microsoft.com/office/add-guests-to-a-team-in-teams-fccb4fa6-f864-4508-bdde-256e7384a14f\">" + qsTr("Learn about adding guests") + "</a>"
-            linkColor: theme.brandForeground1
-            font.family: theme.font; font.pixelSize: 14
+            linkColor: dlg.th.brandForeground1
+            font.family: dlg.th.font; font.pixelSize: 14
             lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: dlg.th.text
             onLinkActivated: link => backend.openExternal(link)
             HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
         }
@@ -191,18 +194,18 @@ Popup {
         Rectangle {
             id: box
             x: 0; y: dlg.shareMode ? 89 : dlg.channelMode ? 69.3 : 128.7; width: 550.7; height: 33.3; radius: 4
-            color: theme.pick("#F0F0F0", "#141414", "#000000")
+            color: dlg.th.pick("#F0F0F0", "#141414", "#000000")
             Rectangle {
                 visible: picker.activeFocus
                 anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1
-                color: theme.brand
+                color: dlg.th.brand
             }
             TextInput {
                 id: picker
                 x: 12.7; width: parent.width - 56; anchors.verticalCenter: parent.verticalCenter
                 enabled: !dlg.outcome
-                font.family: theme.font; font.pixelSize: 14
-                color: theme.text
+                font.family: dlg.th.font; font.pixelSize: 14
+                color: dlg.th.text
                 selectByMouse: true
                 clip: true
                 onTextChanged: {
@@ -221,7 +224,7 @@ Popup {
                     anchors.verticalCenter: parent.verticalCenter
                     text: qsTr("Type a name or email")
                     font: picker.font
-                    color: theme.textStrong
+                    color: dlg.th.textStrong
                 }
                 Accessible.role: Accessible.ComboBox
                 Accessible.name: qsTr("Type a name or email")
@@ -229,7 +232,7 @@ Popup {
             FluentIcon {
                 visible: picker.activeFocus
                 x: parent.width - 32; anchors.verticalCenter: parent.verticalCenter
-                name: "chevron-down-20"; size: 20; color: theme.textSecondary
+                name: "chevron-down-20"; size: 20; color: dlg.th.textSecondary
             }
         }
 
@@ -260,21 +263,21 @@ Popup {
                 width: parent.width; wrapMode: Text.Wrap
                 textFormat: Text.PlainText
                 text: dlg.outcome ? qsTr("%1 of %2 members were added").arg(dlg.outcome.added).arg(dlg.outcome.requested) : ""
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                color: theme.text
+                font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                color: dlg.th.text
             }
             Text {
                 width: parent.width; wrapMode: Text.Wrap
                 textFormat: Text.PlainText
                 text: !dlg.outcome ? "" : dlg.outcome.failed === 1 ? qsTr("1 person couldn't be added") : qsTr("%1 people couldn't be added").arg(dlg.outcome.failed)
-                font.family: theme.font; font.pixelSize: 14
-                color: theme.text
+                font.family: dlg.th.font; font.pixelSize: 14
+                color: dlg.th.text
             }
             Text {
                 width: parent.width; wrapMode: Text.Wrap
                 text: !dlg.outcome ? "" : dlg.outcome.failed === 1 ? qsTr("There was an error.") : qsTr("There were some errors.")
-                font.family: theme.font; font.pixelSize: 14
-                color: theme.danger
+                font.family: dlg.th.font; font.pixelSize: 14
+                color: dlg.th.danger
             }
         }
 
@@ -284,7 +287,7 @@ Popup {
             x: 0; y: box.y + box.height
             width: 550.7; height: Math.min(260, matches.implicitHeight + 8)
             z: 5
-            FluentSurface { anchors.fill: parent; depth: 16; radius: 4; color: theme.surface }
+            FluentSurface { anchors.fill: parent; depth: 16; radius: 4; color: dlg.th.surface }
             Flickable {
                 anchors.fill: parent; anchors.margins: 4
                 contentHeight: matches.implicitHeight
@@ -325,7 +328,7 @@ Popup {
 
     // What the query matched, in bold.
     function marked(text) {
-        const esc = s => theme.esc(s)
+        const esc = s => dlg.th.esc(s)
         const q = query.toLowerCase()
         const i = q ? text.toLowerCase().indexOf(q) : -1
         if (i < 0) return esc(text)
@@ -338,7 +341,7 @@ Popup {
         property string guestEmail: ""
         signal chosen()
         width: matches.width; height: visible ? 50 : 0; radius: 4
-        color: optHover.hovered ? theme.menuHover : "transparent"
+        color: optHover.hovered ? dlg.th.menuHover : "transparent"
         Avatar {
             visible: !!opt.candidate
             x: 12; y: 9; size: 32
@@ -349,25 +352,25 @@ Popup {
             id: hcFill1
             visible: !opt.candidate
             x: 12; y: 9; width: 32; height: 32; radius: 16
-            color: theme.pick("#8A8A8A", "#5C5C5C", "#000000")
-            FluentIcon { anchors.centerIn: parent; name: "person-20"; size: 20; color: theme.onFill(hcFill1, "white") }
+            color: dlg.th.pick("#8A8A8A", "#5C5C5C", "#000000")
+            FluentIcon { anchors.centerIn: parent; name: "person-20"; size: 20; color: dlg.th.onFill(hcFill1, "white") }
         }
         Text {
             x: 60; y: opt.candidate ? 7 : 15; width: parent.width - 68; elide: Text.ElideRight
             textFormat: Text.StyledText
             text: opt.candidate ? dlg.marked(opt.candidate.name) : qsTr("Add %1 as a guest?").arg("<b>" + dlg.marked(opt.guestEmail).replace(/<\/?b>/g, "") + "</b>")
-            font.family: theme.font; font.pixelSize: 14
+            font.family: dlg.th.font; font.pixelSize: 14
             lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: theme.onFill(opt, theme.textStrong)
+            color: dlg.th.onFill(opt, dlg.th.textStrong)
         }
         Text {
             visible: !!opt.candidate
             x: 60; y: 27.5; width: parent.width - 68; elide: Text.ElideRight
             textFormat: Text.StyledText
             text: opt.candidate ? dlg.marked(opt.candidate.detail) : ""
-            font.family: theme.font; font.pixelSize: 12
+            font.family: dlg.th.font; font.pixelSize: 12
             lineHeight: 16; lineHeightMode: Text.FixedHeight
-            color: theme.onFill(opt, theme.textSecondary)
+            color: dlg.th.onFill(opt, dlg.th.textSecondary)
         }
         HoverHandler { id: optHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: opt.chosen() }
@@ -381,7 +384,7 @@ Popup {
         property bool editing: false
         readonly property int count: item.people ? item.people.length : 0
         width: stagedCol.width; height: 44.7
-        color: rowHover.hovered ? theme.menuHover : "transparent"
+        color: rowHover.hovered ? dlg.th.menuHover : "transparent"
         HoverHandler { id: rowHover }
         Avatar {
             visible: !row.item.guest
@@ -392,8 +395,8 @@ Popup {
         Rectangle {
             visible: !!row.item.guest
             x: 8; y: 6; width: 32; height: 32; radius: 16
-            color: theme.pick("#E6E6E6", "#3D3D3D", "#000000")
-            FluentIcon { anchors.centerIn: parent; name: "contact-card-20"; size: 20; color: theme.textSecondary }
+            color: dlg.th.pick("#E6E6E6", "#3D3D3D", "#000000")
+            FluentIcon { anchors.centerIn: parent; name: "contact-card-20"; size: 20; color: dlg.th.textSecondary }
         }
         // Name (a guest's Add name), the group's expand button.
         Row {
@@ -405,16 +408,16 @@ Popup {
                 textFormat: Text.PlainText
                 text: row.item.name || ""
                 width: Math.min(implicitWidth, 300); elide: Text.ElideRight
-                font.family: theme.font; font.pixelSize: 14
+                font.family: dlg.th.font; font.pixelSize: 14
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
-                color: theme.onFill(row, theme.text)
+                color: dlg.th.onFill(row, dlg.th.text)
             }
             Text {
                 visible: !!row.item.guest && !row.item.name
                 text: qsTr("Add name")
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
-                color: theme.onFill(row, theme.brandFill)
+                color: dlg.th.onFill(row, dlg.th.brandFill)
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { row.editing = true; nameEdit.text = ""; nameEdit.forceActiveFocus() } }
                 Accessible.role: Accessible.Button
@@ -423,7 +426,7 @@ Popup {
             Item {
                 visible: !!row.item.group && row.item.people !== null && row.count > 0
                 width: 15; height: 20
-                FluentIcon { anchors.centerIn: parent; name: "chevron-circle-down-12"; size: 12; color: theme.onFill(row, theme.textStrong) }
+                FluentIcon { anchors.centerIn: parent; name: "chevron-circle-down-12"; size: 12; color: dlg.th.onFill(row, dlg.th.textStrong) }
                 HoverHandler { id: expandHover; cursorShape: Qt.PointingHandCursor }
                 ToolTip.visible: expandHover.hovered
                 ToolTip.text: row.count === 1 ? qsTr("Expand the list with 1 person") : qsTr("Expand the list with %1 people").arg(row.count)
@@ -437,9 +440,9 @@ Popup {
             x: 56; y: 24; width: 320; elide: Text.ElideRight
             textFormat: Text.PlainText
             text: row.item.guest ? row.item.email : (row.item.mail || row.item.detail || "")
-            font.family: theme.font; font.pixelSize: 12
+            font.family: dlg.th.font; font.pixelSize: 12
             lineHeight: 16; lineHeightMode: Text.FixedHeight
-            color: theme.onFill(row, theme.textSecondary)
+            color: dlg.th.onFill(row, dlg.th.textSecondary)
         }
         // A guest's name, edited in place.
         Item {
@@ -448,8 +451,8 @@ Popup {
             TextInput {
                 id: nameEdit
                 x: 12; width: parent.width - 14; anchors.verticalCenter: parent.verticalCenter
-                font.family: theme.font; font.pixelSize: 14
-                color: theme.onFill(row, theme.text)
+                font.family: dlg.th.font; font.pixelSize: 14
+                color: dlg.th.onFill(row, dlg.th.text)
                 clip: true
                 Keys.onReturnPressed: { dlg.update(row.item.key, { name: text.trim() }); row.editing = false }
                 Keys.onEscapePressed: row.editing = false
@@ -460,10 +463,10 @@ Popup {
                     textFormat: Text.PlainText
                     text: qsTr("Enter a name for %1").arg(row.item.email || "")
                     font: nameEdit.font
-                    color: theme.onFill(row, theme.textTertiary)
+                    color: dlg.th.onFill(row, dlg.th.textTertiary)
                 }
             }
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: theme.brand }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: dlg.th.brand }
         }
         IconButton {
             visible: row.editing
@@ -479,22 +482,22 @@ Popup {
         Rectangle {
             visible: !!row.item.guest && !row.editing
             x: 458.4; y: 12.3; width: guestTag.implicitWidth + 12; height: 20; radius: 4
-            color: theme.pick("#EBEBEB", "#3D3D3D", "#000000")
-            Text { id: guestTag; anchors.centerIn: parent; text: qsTr("Guest"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.textSecondary }
+            color: dlg.th.pick("#EBEBEB", "#3D3D3D", "#000000")
+            Text { id: guestTag; anchors.centerIn: parent; text: qsTr("Guest"); font.family: dlg.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: dlg.th.textSecondary }
         }
         Rectangle {
             id: roleButton
             visible: !row.item.guest
             x: 384.3; y: 7; width: 112.3; height: 30; radius: 4
-            color: roleHover.hovered ? theme.menuHover : "transparent"
-            border.color: roleMenu.opened ? theme.text : "transparent"; border.width: roleMenu.opened ? 2 : 0
+            color: roleHover.hovered ? dlg.th.menuHover : "transparent"
+            border.color: roleMenu.opened ? dlg.th.text : "transparent"; border.width: roleMenu.opened ? 2 : 0
             Text {
                 anchors.right: roleChevron.left; anchors.rightMargin: 9; anchors.verticalCenter: parent.verticalCenter
                 text: row.item.group ? (row.item.owner ? qsTr("Owners") : qsTr("Members")) : (row.item.owner ? qsTr("Owner") : qsTr("Member"))
-                font.family: theme.font; font.pixelSize: 14
-                color: theme.onFill(roleButton, theme.text)
+                font.family: dlg.th.font; font.pixelSize: 14
+                color: dlg.th.onFill(roleButton, dlg.th.text)
             }
-            FluentIcon { id: roleChevron; x: parent.width - 30; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: theme.onFill(roleButton, theme.textSecondary) }
+            FluentIcon { id: roleChevron; x: parent.width - 30; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: dlg.th.onFill(roleButton, dlg.th.textSecondary) }
             HoverHandler { id: roleHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: roleMenu.opened ? roleMenu.close() : roleMenu.open() }
             Accessible.role: Accessible.ComboBox
@@ -503,7 +506,7 @@ Popup {
                 id: roleMenu
                 y: roleButton.height + 4.3; x: -10.3
                 width: 127.6; height: 74; padding: 4
-                background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+                background: FluentSurface { depth: 16; radius: 4; color: dlg.th.surface }
                 Column {
                     spacing: 2
                     Repeater {
@@ -513,13 +516,13 @@ Popup {
                             required property bool modelData
                             readonly property bool chosen: !!row.item.owner === modelData
                             width: 119.6; height: 32; radius: 4
-                            color: roleOptHover.hovered ? theme.menuHover : "transparent"
-                            FluentIcon { visible: roleOpt.chosen; x: 8; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-16"; size: 16; color: theme.onFill(roleOpt, theme.text) }
+                            color: roleOptHover.hovered ? dlg.th.menuHover : "transparent"
+                            FluentIcon { visible: roleOpt.chosen; x: 8; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-16"; size: 16; color: dlg.th.onFill(roleOpt, dlg.th.text) }
                             Text {
                                 x: 32; anchors.verticalCenter: parent.verticalCenter
                                 text: row.item.group ? (roleOpt.modelData ? qsTr("Owners") : qsTr("Members")) : (roleOpt.modelData ? qsTr("Owner") : qsTr("Member"))
-                                font.family: theme.font; font.pixelSize: 14
-                                color: theme.onFill(roleOpt, theme.text)
+                                font.family: dlg.th.font; font.pixelSize: 14
+                                color: dlg.th.onFill(roleOpt, dlg.th.text)
                             }
                             HoverHandler { id: roleOptHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: { roleMenu.close(); dlg.update(row.item.key, { owner: roleOpt.modelData }) } }
@@ -535,7 +538,7 @@ Popup {
             x: 501.6; icon: "dismiss-20"; label: qsTr("Remove %1").arg(row.item.name || row.item.email || "")
             onClicked: dlg.staged = dlg.staged.filter(s => s.key !== row.item.key)
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: dlg.th.divider }
     }
     component IconButton: Rectangle {
         id: ib
@@ -544,7 +547,7 @@ Popup {
         signal clicked()
         y: 6.3; width: 32; height: 31.3; radius: 4
         color: "transparent"
-        FluentIcon { anchors.centerIn: parent; name: ib.icon; size: 20; color: ibHover.hovered ? theme.brand : theme.textStrong }
+        FluentIcon { anchors.centerIn: parent; name: ib.icon; size: 20; color: ibHover.hovered ? dlg.th.brand : dlg.th.textStrong }
         HoverHandler { id: ibHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ib.clicked() }
         Accessible.role: Accessible.Button
@@ -556,14 +559,14 @@ Popup {
         property bool primary: false
         signal clicked()
         width: 96; height: 31.3; radius: 4
-        color: !enabled ? theme.bgDisabled : primary ? (btnHover.hovered ? theme.brandHover : theme.brandFill) : (btnHover.hovered ? theme.menuHover : theme.surface)
-        border.color: primary || !enabled ? "transparent" : theme.stroke; border.width: 0.67
+        color: !enabled ? dlg.th.bgDisabled : primary ? (btnHover.hovered ? dlg.th.brandHover : dlg.th.brandFill) : (btnHover.hovered ? dlg.th.menuHover : dlg.th.surface)
+        border.color: primary || !enabled ? "transparent" : dlg.th.stroke; border.width: 0.67
         Text {
             anchors.centerIn: parent
             textFormat: Text.PlainText
             text: btn.text
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-            color: theme.onFill(btn, !btn.enabled ? theme.disabled : btn.primary ? theme.textOnBrand : theme.text)
+            font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+            color: dlg.th.onFill(btn, !btn.enabled ? dlg.th.disabled : btn.primary ? dlg.th.textOnBrand : dlg.th.text)
         }
         HoverHandler { id: btnHover; enabled: btn.enabled; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: btn.enabled; onTapped: btn.clicked() }

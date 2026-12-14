@@ -2503,16 +2503,28 @@ fn with_conversation_service(server: &MockServer) {
     server.sign_in_with(c);
 }
 
+/// A Leave that never comes (its sender kept: a dropped one is a Leave).
 fn never() -> tokio::sync::oneshot::Receiver<()> {
-    tokio::sync::oneshot::channel().1
+    let (leave, cancel) = tokio::sync::oneshot::channel();
+    std::mem::forget(leave);
+    cancel
 }
 
+/// How long calls on this thread wait for the push channel here (not
+/// `ENDPOINT_WAIT`'s 30 s).
+const SHORT_WAIT: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// Every call waits for the push channel when it hasn't connected, and
+/// fails only once the wait is over (not at once, TASK-0803), with nothing
+/// sent to the conversation service.
 #[tokio::test]
-async fn calls_need_the_push_channel_before_anything_is_sent() {
+async fn without_the_push_channel_calls_wait_then_fail_with_nothing_sent() {
     let server = MockServer::start();
     with_conversation_service(&server);
+    crate::trouter::test_endpoint::set_wait(Some(SHORT_WAIT));
     let link = MeetingLink::parse_short("https://teams.microsoft.com/meet/123456?p=abc").unwrap();
-    let push = "Push channel is not connected";
+    let push = "Push channel didn't connect in time";
+    let started = std::time::Instant::now();
     let errors = [
         err_text(place_call("19:a_b@unq.gbl.spaces", "8:orgid:b", true, never()).await),
         err_text(place_call_tagged("19:a_b@unq.gbl.spaces", "8:orgid:b", "tag", never()).await),
@@ -2540,7 +2552,50 @@ async fn calls_need_the_push_channel_before_anything_is_sent() {
     for e in &errors {
         assert!(e.contains(push), "{e}");
     }
+    // Each waited its time out first.
+    let calls = u32::try_from(errors.len()).unwrap();
+    assert!(started.elapsed() >= SHORT_WAIT * calls);
     // Nothing was sent to the conversation service.
+    assert!(server.requests_to("https://api.flightproxy").is_empty());
+    crate::trouter::test_endpoint::set_wait(None);
+}
+
+/// A call placed before the push channel has connected (OST just started)
+/// waits for it and goes on with its endpoint once it's there (TASK-0803).
+#[tokio::test]
+async fn a_call_placed_before_the_push_channel_connects_goes_on_once_it_does() {
+    let connects = tokio::spawn(async {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        crate::trouter::test_endpoint::set(Some((SURL.into(), EP.into())));
+    });
+    let started = std::time::Instant::now();
+    let endpoint = push_channel(&mut never()).await.unwrap();
+    assert_eq!(endpoint, (SURL.to_string(), EP.to_string()));
+    assert!(started.elapsed() >= std::time::Duration::from_millis(100));
+    connects.await.unwrap();
+    // Connected already: at once, even as Leave comes.
+    let (leave, mut cancel) = tokio::sync::oneshot::channel();
+    leave.send(()).unwrap();
+    assert_eq!(push_channel(&mut cancel).await.unwrap().1, EP);
+    crate::trouter::test_endpoint::set(None);
+}
+
+/// Leave while the call waits for the push channel withdraws it then, as
+/// a cancelled call (no error shown), with nothing sent.
+#[tokio::test]
+async fn leaving_a_call_waiting_for_the_push_channel_stops_it() {
+    let server = MockServer::start();
+    with_conversation_service(&server);
+    let (leave, cancel) = tokio::sync::oneshot::channel();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let _ = leave.send(());
+    });
+    let started = std::time::Instant::now();
+    let e = err_text(place_call("19:a_b@unq.gbl.spaces", "8:orgid:b", false, cancel).await);
+    assert_eq!(e, "Call cancelled");
+    assert!(started.elapsed() >= std::time::Duration::from_millis(100));
+    assert!(started.elapsed() < crate::trouter::ENDPOINT_WAIT);
     assert!(server.requests_to("https://api.flightproxy").is_empty());
 }
 
@@ -2554,8 +2609,10 @@ async fn the_test_call_makes_sure_the_echo_chat_exists_first() {
         200,
         json!({}),
     );
+    crate::trouter::test_endpoint::set_wait(Some(SHORT_WAIT));
     let e = err_text(start_test_call(never()).await);
-    assert!(e.contains("Push channel is not connected"), "{e}");
+    crate::trouter::test_endpoint::set_wait(None);
+    assert!(e.contains("Push channel didn't connect in time"), "{e}");
     // (Looked up alongside the call's own preparation, TASK-0497.)
     for _ in 0..200 {
         if !server

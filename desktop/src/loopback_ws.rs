@@ -104,6 +104,7 @@ where
 
 /// Tests: connect to `url` as a page of `origin` (none when empty).
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 pub async fn connect_as(
     url: &str,
     origin: &str,
@@ -124,6 +125,7 @@ pub async fn connect_as(
 
 /// Tests: the status a refused connection to `url` as `origin` got.
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 pub async fn refused_with(url: &str, origin: &str) -> u16 {
     match connect_as(url, origin).await {
         Err(tokio_tungstenite::tungstenite::Error::Http(r)) => r.status().as_u16(),
@@ -134,6 +136,7 @@ pub async fn refused_with(url: &str, origin: &str) -> u16 {
 
 /// Tests: pages of other origins, or naming none, are refused.
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 pub async fn assert_other_origins_refused(url: &str) {
     for o in ["", "null", "https://evil.example", "http://127.0.0.1"] {
         assert_eq!(refused_with(url, o).await, 403, "{o:?}");
@@ -141,6 +144,7 @@ pub async fn assert_other_origins_refused(url: &str) {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

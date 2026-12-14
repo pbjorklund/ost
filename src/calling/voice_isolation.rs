@@ -410,6 +410,7 @@ fn zip_entries_within(zip: &[u8], max: usize) -> anyhow::Result<Vec<(String, Vec
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

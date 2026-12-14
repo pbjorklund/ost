@@ -102,7 +102,7 @@ Item {
             Rectangle {
                 id: upgradeBtn
                 x: 42; y: 408; width: 265; height: 32; radius: 4
-                color: uh.pressed ? theme.pick("#444791", "#444791", "#1AEBFF") : uhh.hovered ? theme.brandHover : theme.brandFill
+                color: uh.pressed ? theme.brandPressed : uhh.hovered ? theme.brandHover : theme.brandFill
                 Text { anchors.centerIn: parent; text: qsTr("Upgrade"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(upgradeBtn, "#FFFFFF") }
                 HoverHandler { id: uhh; cursorShape: Qt.PointingHandCursor }
                 TapHandler { id: uh; onTapped: root.upgrade() }

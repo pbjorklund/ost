@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -30,6 +31,8 @@ import QtQuick.Controls.Basic
 //   @mention, it'll show up here" (16 bold).
 Rectangle {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// The Activity feed's items: its mention records are where Teams keeps
     /// a mention's read state in step, and they stand in for the mentions
     /// until 48:mentions is read (or for an account that has none).
@@ -61,7 +64,7 @@ Rectangle {
             : chip === "channels" ? m.channel
             : !m.channel))
     readonly property real paneWidth: 380
-    color: theme.surface
+    color: root.th.surface
 
     // (A personal account's mentions stay the Activity feed's: its
     // 48:mentions stream wasn't checked.)
@@ -119,12 +122,12 @@ Rectangle {
     function keysForTest() { return keys }
     onVisibleChanged: if (visible) { keys.focusKey = ""; forceActiveFocus() }
 
-    function stamp(t) { return theme.sliceStamp(t) }
+    function stamp(t) { return root.th.sliceStamp(t) }
     // Your name, bold in Teams' mention colour.
     function highlighted(text) {
-        const t = theme.esc(text), n = theme.esc(root.myName)
+        const t = root.th.esc(text), n = root.th.esc(root.myName)
         if (!n) return t
-        return t.split(n).join("<b><font color=\"" + theme.mentionMe + "\">" + n + "</font></b>")
+        return t.split(n).join("<b><font color=\"" + root.th.mentionMe + "\">" + n + "</font></b>")
     }
     function chatOf(id) { return (root.chats || []).find(c => c.id === id) || null }
     function channelOf(id) {
@@ -146,14 +149,14 @@ Rectangle {
     Rectangle {
         id: pane
         width: root.paneWidth; height: parent.height
-        color: theme.surface
-        Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: theme.dividerSoft }
+        color: root.th.surface
+        Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: root.th.dividerSoft }
 
         Text {
             x: 32; y: 19
             text: qsTr("Mentions")
-            font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold
+            color: root.th.text
         }
         Row {
             x: 32; y: 69
@@ -166,17 +169,17 @@ Rectangle {
                     readonly property bool on: root.chip === modelData.key
                     height: 24; radius: 12
                     width: chipText.implicitWidth + 16
-                    color: on ? theme.hc(theme.brandTint, theme.hcHighlight) : (mch.hovered ? theme.rowHover : "transparent")
-                    border.color: on ? theme.brand : theme.stroke
+                    color: on ? root.th.hc(root.th.brandTint, root.th.hcHighlight) : (mch.hovered ? root.th.rowHover : "transparent")
+                    border.color: on ? root.th.brand : root.th.stroke
                     HoverHandler { id: mch; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.chip = mchip.on ? "" : mchip.modelData.key }
                     Text {
                         id: chipText
                         anchors.centerIn: parent
                         textFormat: Text.PlainText
-                        text: modelData.label
-                        font.family: theme.font; font.pixelSize: theme.small
-                        color: theme.onFill(mchip, mchip.on ? theme.brand : theme.textStrong)
+                        text: mchip.modelData.label
+                        font.family: root.th.font; font.pixelSize: root.th.small
+                        color: root.th.onFill(mchip, mchip.on ? root.th.brand : root.th.textStrong)
                     }
                     Accessible.role: Accessible.CheckBox
                     Accessible.name: modelData.label
@@ -215,20 +218,20 @@ Rectangle {
                 height: 46 + Math.max(1, preview.lineCount) * 20 + (!dm && preview.lineCount > 1 ? 1.3 : 0)
                 Rectangle {
                     id: hcFill1
-                    x: 16; width: parent.width - 32; height: parent.height; radius: theme.radius
-                    color: row.sel ? theme.selected : rh.hovered ? theme.pane : "transparent"
+                    x: 16; width: parent.width - 32; height: parent.height; radius: root.th.radius
+                    color: row.sel ? root.th.selected : rh.hovered ? root.th.pane : "transparent"
                 }
                 Rectangle {
                     visible: keys.ringOn(row.modelData)
                     z: 2
-                    x: 16; width: parent.width - 32; height: parent.height; radius: theme.radius
-                    color: "transparent"; border.width: 2; border.color: theme.text
+                    x: 16; width: parent.width - 32; height: parent.height; radius: root.th.radius
+                    color: "transparent"; border.width: 2; border.color: root.th.text
                 }
                 Rectangle {
                     objectName: "mentionUnreadDot"
                     visible: row.modelData.unread === true
                     x: 22; y: 30; width: 4; height: 4; radius: 2
-                    color: theme.onFill(hcFill1, theme.textStrong)
+                    color: root.th.onFill(hcFill1, root.th.textStrong)
                 }
                 Avatar {
                     objectName: "mentionPlacePicture"
@@ -252,9 +255,9 @@ Rectangle {
                     textFormat: Text.PlainText
                     text: root.placeOf(row.modelData)
                     elide: Text.ElideRight
-                    font.family: theme.font; font.pixelSize: 14; font.weight: row.modelData.unread ? Font.Bold : Font.Normal
+                    font.family: root.th.font; font.pixelSize: 14; font.weight: row.modelData.unread ? Font.Bold : Font.Normal
                     lineHeight: 20; lineHeightMode: Text.FixedHeight
-                    color: theme.onFill(hcFill1, theme.text)
+                    color: root.th.onFill(hcFill1, root.th.text)
                 }
                 Text {
                     id: stampText
@@ -263,8 +266,8 @@ Rectangle {
                     anchors.right: parent.right; anchors.rightMargin: 32; y: 13
                     textFormat: Text.PlainText
                     text: root.stamp(row.modelData.time)
-                    font.family: theme.font; font.pixelSize: 12; lineHeight: 19; lineHeightMode: Text.FixedHeight
-                    color: theme.onFill(hcFill1, theme.textStrong)
+                    font.family: root.th.font; font.pixelSize: 12; lineHeight: 19; lineHeightMode: Text.FixedHeight
+                    color: root.th.onFill(hcFill1, root.th.textStrong)
                 }
                 // The sender's picture before "Name: " (not in a 1:1 chat).
                 Avatar {
@@ -276,12 +279,12 @@ Rectangle {
                     id: preview
                     objectName: "mentionPreview"
                     x: 80; y: 34; width: root.paneWidth - 80 - 32
-                    text: (row.dm ? "" : "<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>" + theme.esc(row.modelData.sender) + ": ")
+                    text: (row.dm ? "" : "<span>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;</span>" + root.th.esc(row.modelData.sender) + ": ")
                         + root.highlighted(row.modelData.preview)
                     textFormat: Text.StyledText
                     wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
-                    font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                    color: theme.onFill(hcFill1, theme.text)
+                    font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                    color: root.th.onFill(hcFill1, root.th.text)
                 }
                 Row {
                     visible: row.actions
@@ -295,8 +298,8 @@ Rectangle {
                         readonly property bool can: !!row.modelData.record_id
                         opacity: can ? 1 : 0; enabled: can
                         width: 24; height: 24; radius: 4
-                        color: saveHover.hovered ? theme.menuHover : "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: row.modelData.saved ? "bookmark-20-filled" : "bookmark-20"; size: 20; color: theme.onFill(hcFill2, theme.text) }
+                        color: saveHover.hovered ? root.th.menuHover : "transparent"
+                        FluentIcon { anchors.centerIn: parent; name: row.modelData.saved ? "bookmark-20-filled" : "bookmark-20"; size: 20; color: root.th.onFill(hcFill2, root.th.text) }
                         HoverHandler { id: saveHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.toggleSaved(row.modelData) }
                         ToolTip.visible: saveHover.hovered; ToolTip.delay: 500
@@ -308,8 +311,8 @@ Rectangle {
                         id: hcFill3
                         objectName: "mentionMore"
                         width: 24; height: 24; radius: 4
-                        color: moreHover.hovered || rowMenu.opened ? theme.menuHover : "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: theme.onFill(hcFill3, rowMenu.opened ? theme.brand : theme.text) }
+                        color: moreHover.hovered || rowMenu.opened ? root.th.menuHover : "transparent"
+                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(hcFill3, rowMenu.opened ? root.th.brand : root.th.text) }
                         HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: { rowMenu.items = root.menuItems(row.modelData); rowMenu.openFor(hcFill3) } }
                         ToolTip.visible: moreHover.hovered && !rowMenu.opened; ToolTip.delay: 500; ToolTip.text: qsTr("More options")
@@ -339,8 +342,8 @@ Rectangle {
                 x: 32; y: 8
                 // Teams' Mentions view empty states (its chats/channels filters' own).
                 text: root.chip === "channels" ? qsTr("No new channel mentions") : root.chip === "chats" ? qsTr("No new chat mentions") : qsTr("No new @mentions", "simpleCollab:ka6crawig")
-                font.family: theme.font; font.pixelSize: theme.base
-                color: theme.textSecondary
+                font.family: root.th.font; font.pixelSize: root.th.base
+                color: root.th.textSecondary
             }
         }
     }
@@ -375,8 +378,8 @@ Rectangle {
         Text {
             width: parent.width; y: 432; horizontalAlignment: Text.AlignHCenter
             text: qsTr("When you select an @mention, it'll show up here")
-            font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 24; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 24; lineHeightMode: Text.FixedHeight
+            color: root.th.text
         }
     }
 }

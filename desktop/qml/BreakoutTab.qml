@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -34,10 +35,12 @@ import QtQuick.Controls.Basic
 //   "Breakout rooms settings" (BreakoutSettingsDialog).
 Rectangle {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// The meeting's chat thread and its organizer (object id).
     property string thread: ""
     property string organizer: ""
-    color: theme.chrome
+    color: root.th.chrome
     readonly property var state_: {
         const s = callBackend.meetingBreakoutJson ? JSON.parse(callBackend.meetingBreakoutJson) : null
         return s && s.thread === thread ? s : null
@@ -61,8 +64,8 @@ Rectangle {
         property string tip
         signal clicked()
         width: 32; height: 32; radius: 4
-        color: tbh.hovered && enabled ? theme.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: tb.icon; size: 20; color: theme.onFill(tb, tb.enabled ? theme.textStrong : theme.disabled) }
+        color: tbh.hovered && enabled ? root.th.menuHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: tb.icon; size: 20; color: root.th.onFill(tb, tb.enabled ? root.th.textStrong : root.th.disabled) }
         HoverHandler { id: tbh; cursorShape: tb.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: tb.enabled; onTapped: tb.clicked() }
         ToolTip.visible: tbh.hovered && !!tip; ToolTip.delay: 500; ToolTip.text: tip
@@ -75,13 +78,13 @@ Rectangle {
         property bool primary: false
         signal clicked()
         width: row.implicitWidth + 24; height: 31.3; radius: 4
-        color: !enabled ? theme.bgDisabled : primary ? (bh.hovered ? theme.brandHover : theme.brandFill) : (bh.hovered ? theme.menuHover : theme.pick("#FFFFFF", "#292929", "#000000"))
-        border.width: 0.67; border.color: primary ? "transparent" : !enabled ? theme.pick("#E0E0E0", "#424242", theme.disabled) : theme.stroke
+        color: !enabled ? root.th.bgDisabled : primary ? (bh.hovered ? root.th.brandHover : root.th.brandFill) : (bh.hovered ? root.th.menuHover : root.th.pick("#FFFFFF", "#292929", "#000000"))
+        border.width: 0.67; border.color: primary ? "transparent" : !enabled ? root.th.pick("#E0E0E0", "#424242", root.th.disabled) : root.th.stroke
         Row {
             id: row
             anchors.centerIn: parent; spacing: 6
-            FluentIcon { visible: !!b.icon; anchors.verticalCenter: parent.verticalCenter; name: b.icon || "add-20"; size: 20; color: theme.onFill(b, !b.enabled ? theme.disabled : b.primary ? theme.textOnBrand : theme.text) }
-            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: b.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(b, !b.enabled ? theme.disabled : b.primary ? theme.textOnBrand : theme.text) }
+            FluentIcon { visible: !!b.icon; anchors.verticalCenter: parent.verticalCenter; name: b.icon || "add-20"; size: 20; color: root.th.onFill(b, !b.enabled ? root.th.disabled : b.primary ? root.th.textOnBrand : root.th.text) }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: b.label; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(b, !b.enabled ? root.th.disabled : b.primary ? root.th.textOnBrand : root.th.text) }
         }
         HoverHandler { id: bh; cursorShape: b.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: b.enabled; onTapped: b.clicked() }
@@ -109,8 +112,8 @@ Rectangle {
         Rectangle {
             visible: root.unassigned.length > 4
             width: 32; height: 32; radius: 16
-            color: theme.cardStroke
-            Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: "+" + (root.unassigned.length - 4); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.textSecondary }
+            color: root.th.cardStroke
+            Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: "+" + (root.unassigned.length - 4); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.textSecondary }
         }
     }
     // Teams' first Assign participants step (assignment-type-breakout-
@@ -131,14 +134,14 @@ Rectangle {
         modal: true; focus: true; padding: 0
         width: 600; height: 508.67
         closePolicy: Popup.CloseOnEscape
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+        background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
         Text {
             x: 24.67; y: 24.67; width: 550.67; height: 28
             verticalAlignment: Text.AlignVCenter
             text: qsTr("Assign participants to breakout rooms")
-            font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold
+            color: root.th.text
             Accessible.role: Accessible.Heading; Accessible.name: text
         }
         Repeater {
@@ -150,27 +153,28 @@ Rectangle {
                 { key: "selfselect", label: qsTr("Let people choose their rooms") }
             ]
             Item {
+                id: modeOption
                 required property var modelData
                 required property int index
                 readonly property bool picked: assignType.mode === modelData.key
                 x: 24.67; y: 108.67 + index * 88; width: 550.67; height: 80
-                FluentSurface { anchors.fill: parent; depth: 2; radius: 4; color: theme.quoteFill; borderColor: theme.quoteBorder }
+                FluentSurface { anchors.fill: parent; depth: 2; radius: 4; color: root.th.quoteFill; borderColor: root.th.quoteBorder }
                 Rectangle {
                     x: 18.67; y: 32; width: 16; height: 16; radius: 8
                     color: "transparent"
-                    border.color: parent.picked ? theme.brand : theme.textSecondary; border.width: 0.67
-                    Rectangle { visible: parent.parent.picked; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: theme.brand }
+                    border.color: parent.picked ? root.th.brand : root.th.textSecondary; border.width: 0.67
+                    Rectangle { visible: modeOption.picked; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: root.th.brand }
                 }
                 Text {
                     x: 59.67; width: 470; anchors.verticalCenter: parent.verticalCenter
                     elide: Text.ElideRight
                     textFormat: Text.PlainText
-                    text: modelData.label
-                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                    color: parent.picked ? theme.text : theme.textSecondary
+                    text: modeOption.modelData.label
+                    font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                    color: parent.picked ? root.th.text : root.th.textSecondary
                 }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: assignType.mode = modelData.key }
+                TapHandler { onTapped: assignType.mode = modeOption.modelData.key }
                 Accessible.role: Accessible.RadioButton
                 Accessible.checked: picked
                 Accessible.name: modelData.label
@@ -228,8 +232,8 @@ Rectangle {
             source: "../assets/illustrations/breakout-rooms-empty.svg"
             sourceSize: Qt.size(440, 285); fillMode: Image.PreserveAspectFit; smooth: true
         }
-        Text { anchors.horizontalCenter: parent.horizontalCenter; y: 312.4; text: qsTr("Create breakout rooms"); font.family: theme.font; font.pixelSize: 24; font.weight: Font.Bold; lineHeight: 32; lineHeightMode: Text.FixedHeight; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
-        Text { anchors.horizontalCenter: parent.horizontalCenter; y: 360.4; text: qsTr("See your rooms and set them up the way you want, all right here."); font.family: theme.font; font.pixelSize: 16; lineHeight: 22.86; lineHeightMode: Text.FixedHeight; color: theme.text }
+        Text { anchors.horizontalCenter: parent.horizontalCenter; y: 312.4; text: qsTr("Create breakout rooms"); font.family: root.th.font; font.pixelSize: 24; font.weight: Font.Bold; lineHeight: 32; lineHeightMode: Text.FixedHeight; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+        Text { anchors.horizontalCenter: parent.horizontalCenter; y: 360.4; text: qsTr("See your rooms and set them up the way you want, all right here."); font.family: root.th.font; font.pixelSize: 16; lineHeight: 22.86; lineHeightMode: Text.FixedHeight; color: root.th.text }
         Button31 { anchors.horizontalCenter: parent.horizontalCenter; y: 415.3; width: 110.3; primary: true; label: qsTr("Create rooms"); enabled: !root.busy; onClicked: createDialog.start() }
         Button31 { anchors.horizontalCenter: parent.horizontalCenter; y: 462.6; width: 132.9; label: qsTr("Import from CSV"); enabled: !root.busy; onClicked: root.importCsv() }
     }
@@ -257,16 +261,16 @@ Rectangle {
                     width: 290; height: 250
                     // Dark (measured 2026-11-20): the card #292929, the band
                     // #7F85F5 with a #242424 menu glyph.
-                    FluentSurface { anchors.fill: parent; depth: 2; radius: 2; color: theme.pick("#FFFFFF", "#292929", "#000000") }
+                    FluentSurface { anchors.fill: parent; depth: 2; radius: 2; color: root.th.pick("#FFFFFF", "#292929", "#000000") }
                     Rectangle {
-                        width: parent.width; height: 126; radius: 4; color: theme.pick("#5B5FC7", "#7F85F5", "#FFFFFF")
+                        width: parent.width; height: 126; radius: 4; color: root.th.pick("#5B5FC7", "#7F85F5", "#FFFFFF")
                         Rectangle { y: 122; width: parent.width; height: 4; color: parent.color }
                     }
                     Rectangle {
                         id: menuButton
                         x: 238; y: 16; width: 32; height: 31.33; radius: 4
                         color: menuHover.hovered || roomMenu.opened ? Qt.rgba(1, 1, 1, 0.1) : "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: theme.pick("#FFFFFF", "#242424", "#000000") }
+                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.pick("#FFFFFF", "#242424", "#000000") }
                         HoverHandler { id: menuHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: roomMenu.open() }
                         Accessible.role: Accessible.Button
@@ -291,17 +295,17 @@ Rectangle {
                         textFormat: Text.PlainText
                         text: card.modelData.name
                         elide: Text.ElideRight
-                        font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 22; lineHeightMode: Text.FixedHeight
-                        color: theme.text
+                        font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 22; lineHeightMode: Text.FixedHeight
+                        color: root.th.text
                     }
-                    Rectangle { x: 8; y: 191; width: 274; height: 1; color: theme.divider }
-                    FluentIcon { x: 20; y: 210; name: "person-20-filled"; size: 20; color: theme.text }
+                    Rectangle { x: 8; y: 191; width: 274; height: 1; color: root.th.divider }
+                    FluentIcon { x: 20; y: 210; name: "person-20-filled"; size: 20; color: root.th.text }
                     Text {
                         x: 50; y: 210; height: 20
                         verticalAlignment: Text.AlignVCenter
                         textFormat: Text.PlainText
                         text: card.count === 1 ? qsTr("1 participant") : qsTr("%1 participants").arg(card.count)
-                        font.family: theme.font; font.pixelSize: 14; color: theme.text
+                        font.family: root.th.font; font.pixelSize: 14; color: root.th.text
                     }
                     Accessible.role: Accessible.Grouping
                     Accessible.name: card.modelData.name
@@ -313,7 +317,7 @@ Rectangle {
         visible: !!root.state_ && !!root.state_.error && !!root.state_.loaded
         anchors.horizontalCenter: parent.horizontalCenter; anchors.bottom: parent.bottom; anchors.bottomMargin: 16
         text: qsTr("Something went wrong. Try again later.")
-        font.family: theme.font; font.pixelSize: 14; color: theme.redForeground3
+        font.family: root.th.font; font.pixelSize: 14; color: root.th.redForeground3
     }
 
     // Create rooms: "How many rooms do you need?".
@@ -324,25 +328,25 @@ Rectangle {
         anchors.centerIn: Overlay.overlay
         modal: true; width: 600; padding: 24
         background: FluentSurface { depth: 64; radius: 8 }
-        Overlay.modal: Rectangle { color: theme.hc("#66000000", "#000000") }
+        Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#000000") }
         contentItem: Column {
             spacing: 0
-            Text { text: qsTr("Create rooms"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+            Text { text: qsTr("Create rooms"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
             Item { width: 1; height: 8.6 }
-            Text { text: qsTr("How many rooms do you need?"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+            Text { text: qsTr("How many rooms do you need?"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
             Rectangle {
                 width: parent.width; height: 32; radius: 4
-                color: theme.inputFilled; border.width: 0.67; border.color: theme.transparentStroke
+                color: root.th.inputFilled; border.width: 0.67; border.color: root.th.transparentStroke
                 TextInput {
                     id: countInput
                     x: 10; width: parent.width - 44; anchors.verticalCenter: parent.verticalCenter
                     validator: IntValidator { bottom: 1; top: 50 }
-                    font.family: theme.font; font.pixelSize: 14; color: theme.text
+                    font.family: root.th.font; font.pixelSize: 14; color: root.th.text
                     selectByMouse: true
                     onTextEdited: { const n = parseInt(text); if (n >= 1 && n <= 50) createDialog.count = n }
                     Accessible.role: Accessible.SpinBox; Accessible.name: qsTr("How many rooms do you need?")
                 }
-                Rectangle { visible: countInput.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: theme.brand }
+                Rectangle { visible: countInput.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: root.th.brand }
                 Column {
                     anchors.right: parent.right
                     Repeater {
@@ -350,8 +354,8 @@ Rectangle {
                         Rectangle {
                             id: step
                             required property var modelData
-                            width: 24; height: 16; color: stepHover.hovered ? theme.menuHover : "transparent"
-                            FluentIcon { anchors.centerIn: parent; name: step.modelData.icon; size: 14; color: theme.onFill(step, theme.textSecondary) }
+                            width: 24; height: 16; color: stepHover.hovered ? root.th.menuHover : "transparent"
+                            FluentIcon { anchors.centerIn: parent; name: step.modelData.icon; size: 14; color: root.th.onFill(step, root.th.textSecondary) }
                             HoverHandler { id: stepHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: { createDialog.count = Math.max(1, Math.min(50, createDialog.count + step.modelData.step)); countInput.text = String(createDialog.count) } }
                             Accessible.role: Accessible.Button; Accessible.name: step.modelData.name

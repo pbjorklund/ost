@@ -32,10 +32,26 @@ import QtMultimedia
 Window {
     id: root
     title: qsTr("OST notifications")
-    required property var targetScreen
-    // Only take focus for Ctrl+Alt+T or a click in Send a quick reply.
-    // Wayland uses layer-shell keyboard interactivity; X11 switches from
-    // a tooltip to a focusable tool window.
+    // Not the main window's transient: Qt moves a transient to its parent's
+    // screen, so a banner followed the main window to another monitor;
+    // Teams' toasts stay on the primary one (issue #401). Except on X11 while
+    // it holds the keyboard: Qt hands the keyboard straight to a window only
+    // from one of its transients, and otherwise asks the window manager, which
+    // still counts the main window as active (the banner is override-
+    // redirect) and leaves the keyboard nowhere when OST activates its main
+    // window (opening a chat from the banner). X11 placement is explicit at
+    // every reveal, so the screen stays the primary's.
+    property Window host: null
+    transientParent: x11 && takesKeys ? host : null
+    // Teams' toasts never take the keyboard from the window you type in.
+    // The window refuses focus until you ask for it (Ctrl+Alt+T, or a click
+    // in Send a quick reply) and refuses again once it lets go: on Wayland
+    // the layer surface takes no keys until then (a compositor without a
+    // layer shell, which would focus every window it maps, gets the
+    // desktop's notifications instead: ost_banner_support); on X11 a banner
+    // is a tooltip-type window (override-redirect, never focused by the
+    // window manager), shown again as a focusable tool window while it has
+    // the keyboard.
     property bool takesKeys: false
     readonly property bool x11: Qt.platform.pluginName === "xcb"
     flags: x11 && !takesKeys
@@ -254,10 +270,6 @@ Window {
     }
     property bool prepared: false
     function reveal() {
-        // Before the first map Qt can pick the output containing (0, 0).
-        // Put the hidden window on the requested output before layer-shell binds it.
-        screen = targetScreen
-        if (!x11) { x = targetScreen.virtualX; y = targetScreen.virtualY }
         if (!prepared) { prepared = true; backend.prepareBannerWindow() }
         place()
         visible = true
@@ -266,11 +278,6 @@ Window {
     function place() { backend.placeBannerWindow(corner) }
     onHeightChanged: if (visible) place()
     onCornerChanged: if (visible) place()
-    onTargetScreenChanged: {
-        if (!visible) return
-        visible = false
-        Qt.callLater(() => { if (onScreen.length && !visible) reveal() })
-    }
     // (Wayland: the layer surface takes the keyboard only while this holds.)
     onTakesKeysChanged: backend.bannerWindowKeys(takesKeys)
 

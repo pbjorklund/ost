@@ -1261,6 +1261,7 @@ pub fn to_rgba(i420: &[u8], w: usize, h: usize) -> Vec<u8> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

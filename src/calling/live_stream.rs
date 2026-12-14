@@ -712,6 +712,7 @@ async fn fetch_as(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use serde_json::json;
@@ -937,3 +938,7 @@ mod tests {
 #[cfg(test)]
 #[path = "live_stream_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "live_stream_extension_tests.rs"]
+mod extension_tests;

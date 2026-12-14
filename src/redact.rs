@@ -544,6 +544,7 @@ impl<'a, M: tracing_subscriber::fmt::MakeWriter<'a> + 'a> Drop for ScrubWriter<'
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -885,3 +886,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "redact_json_edges_tests.rs"]
+mod json_edges_tests;

@@ -833,6 +833,7 @@ pub fn automatic_replies_body(v: &serde_json::Value) -> serde_json::Value {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

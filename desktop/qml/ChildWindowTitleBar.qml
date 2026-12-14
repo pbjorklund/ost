@@ -29,6 +29,10 @@ Rectangle {
     property string title: ""
     /// The window kept on top.
     property bool pinned: false
+    /// The meeting and pre-join windows' title (Teams' title-bar-title
+    /// there): 12 px semibold, 16 in, 8 down (26304 on testpc1 and 26334
+    /// on testpc2, 2026-12-12); other child windows keep 8 in, regular.
+    property bool meetingTitle: false
     property alias leading: lead.data
     property alias trailing: trail.data
     readonly property real leadingWidth: lead.width
@@ -82,12 +86,13 @@ Rectangle {
 
     Row { id: lead; height: 32 }
     Text {
-        x: lead.width + 8; y: 7.67; height: 16
+        x: lead.width + (root.meetingTitle ? 16 : 8); y: root.meetingTitle ? 8 : 7.67; height: 16
         width: Math.min(implicitWidth, trail.x - x - 8)
         elide: Text.ElideRight
         textFormat: Text.PlainText
         text: root.title
         font.family: theme.font; font.pixelSize: 12
+        font.weight: root.meetingTitle ? Font.DemiBold : Font.Normal
         // Teams greys the title while its window is inactive (#BDBDBD).
         color: root.hostWindow && !root.hostWindow.active ? theme.disabled : theme.text
     }

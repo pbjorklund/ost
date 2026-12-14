@@ -81,7 +81,7 @@ Item {
         visible: root.actionText.length > 0
         x: body.x; y: body.y + body.height + 8
         width: actionRow.implicitWidth + 24; height: 32; radius: 4
-        color: root.actionPrimary ? (actionHover.pressed ? root.th.pick("#444791", "#383966", "#1AEBFF") : actionHover.hovered ? root.th.brandHover : root.th.brandFill)
+        color: root.actionPrimary ? (actionHover.pressed ? root.th.brandPressed : actionHover.hovered ? root.th.brandHover : root.th.brandFill)
              : actionHover.pressed ? root.th.pick("#E0E0E0", "#1F1F1F", "#000000") : actionHover.hovered ? root.th.pick("#F5F5F5", "#3D3D3D", "#000000") : root.th.surface
         border.width: root.actionPrimary ? 0 : 1; border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
         // Keyboard: Tab reaches it, Enter or Space acts, Escape dismisses.

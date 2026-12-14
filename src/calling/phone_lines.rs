@@ -148,6 +148,7 @@ pub fn has_line_choice(user_numbers: &Value, multiline: bool) -> bool {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use serde_json::json;

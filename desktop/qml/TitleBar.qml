@@ -113,14 +113,22 @@ Rectangle {
     /// button, so its first open costs no more than the next (TASK-0492).
     /// (Made at once: made in the background, the menus inside it did part
     /// of their making at their own first open, 10 ms more, measured.)
-    function prepareInside(l) { l.active = true }
+    function prepareInside(l) {
+        if (l.active) return
+        l.active = true
+        // With the profile flyout, its status menu's rows: their presence
+        // icons are decoded now, not inside the menu's first open (they were
+        // 3-7 ms of it, measured with perf; TASK-0492).
+        // And its pages (made 150 ms after an open without a warm-up).
+        if (l === menuInside && root.pr.statusMenu) { root.pr.statusMenu.built = true; root.pr.needPages() }
+    }
     function prepareProfileForTest() { prepareInside(menuInside) }
     function prepareMoreForTest() { prepareInside(moreInside) }
     /// The keyboard (or a screen reader) on the profile button and Settings
     /// and more.
     function focusProfileForTest() { profile.forceActiveFocus(Qt.TabFocusReason) }
     function focusMoreForTest() { (premiumPill.visible ? premiumPill : moreButton).forceActiveFocus(Qt.TabFocusReason) }
-    function profileParts() { menuInside.active = true; return root.pr }
+    function profileParts() { menuInside.active = true; root.pr.needPages(); return root.pr }
     function openProfileForTest() { menu.visible = true; profileParts().statusMenu.open() }
     function profilePageForTest(page) { profileParts().statusMenu.close(); if (page === "duration") profileParts().durationPage.start(); if (page === "note") profileParts().notePage.start(); menu.visible = true; menu.page = page }
     function closeProfileForTest() { menu.visible = false }
@@ -1705,14 +1713,29 @@ Rectangle {
             active: false
             sourceComponent: Component {
                 Rectangle {
+                    id: flyoutBody
                     radius: 8
                     color: theme.menu
                     border.color: theme.dividerSoft
                     Binding { target: menu; property: "mainHeight"; value: menuCol.implicitHeight }
-                    Binding { target: menu; property: "durationHeight"; value: durationPage.implicitHeight }
-                    Binding { target: menu; property: "noteHeight"; value: notePage.implicitHeight }
-                    Component.onCompleted: root.pr = { statusMenu: statusMenu, pauseMenu: pauseMenu, editMenu: editMenu, workMenu: workMenu, durationPage: durationPage,
-                                                       notePage: notePage, orgLine: orgLine, noteText: noteText, notePicker: notePicker, pinBox: pinBox }
+                    Binding { target: menu; property: "durationHeight"; value: durationLoader.implicitHeight }
+                    Binding { target: menu; property: "noteHeight"; value: noteLoader.implicitHeight }
+                    // (The pages add theirs as they're made.)
+                    Component.onCompleted: root.pr = { statusMenu: statusMenu, pauseMenu: pauseMenu, editMenu: editMenu, workMenu: workMenu, orgLine: orgLine,
+                                                       needPages: flyoutBody.needPages }
+                    /// Its Duration and Set status message pages: made with the
+                    /// warm-up (the pointer, the keyboard or a press on the
+                    /// profile button), else 150 ms after an open without one, so
+                    /// that open (an accessibility press) shows the main page
+                    /// without making them; or at once when one is asked for
+                    /// (TASK-0492).
+                    function needPages() { durationLoader.active = true; noteLoader.active = true }
+                    function showPage(name) {
+                        needPages()
+                        if (name === "note") root.pr.notePage.start(); else root.pr.durationPage.start()
+                        menu.page = name
+                    }
+                    Timer { interval: 150; running: menu.opened && !noteLoader.active; onTriggered: flyoutBody.needPages() }
                     Column {
                         id: menuCol
                         visible: menu.page === "main"
@@ -1968,7 +1991,7 @@ Rectangle {
                         FlyoutRow {
                             visible: !root.statusNote
                             icon: "status-20"; label: qsTr("Set status message")
-                            onClicked: { notePage.start(); menu.page = "note" }
+                            onClicked: flyoutBody.showPage("note")
                         }
                         // Your status message, as Teams shows it here (measured on
                         // winpc): a 233-wide #F5F5F5 box, 76 in, its text 14/20 with
@@ -1990,7 +2013,7 @@ Rectangle {
                                     font.family: theme.font; font.pixelSize: 14; color: theme.text
                                 }
                                 HoverHandler { id: noteHover }
-                                TapHandler { onTapped: { notePage.start(); menu.page = "note" } }
+                                TapHandler { onTapped: flyoutBody.showPage("note") }
                                 Row {
                                     visible: noteHover.hovered
                                     anchors.right: parent.right; anchors.rightMargin: 4; y: 4
@@ -2000,7 +2023,7 @@ Rectangle {
                                         color: editHover.hovered ? theme.menuHover : "transparent"
                                         FluentIcon { anchors.centerIn: parent; name: "edit-20"; size: 16; color: theme.onFill(hcFill3, theme.textSecondary) }
                                         HoverHandler { id: editHover; cursorShape: Qt.PointingHandCursor }
-                                        TapHandler { onTapped: { notePage.start(); menu.page = "note" } }
+                                        TapHandler { onTapped: flyoutBody.showPage("note") }
                                         Accessible.role: Accessible.Button; Accessible.name: qsTr("Set status message")
                                     }
                                     Rectangle {
@@ -2083,7 +2106,7 @@ Rectangle {
                         onPicked: i => {
                             const n = root.statuses.length
                             if (i < n) { menu.visible = false; root.setStatus(root.statuses[i].key) }
-                            else if (i === n + 1) { durationPage.start(); menu.page = "duration" }
+                            else if (i === n + 1) flyoutBody.showPage("duration")
                             else if (i === n + 3) { menu.visible = false; root.setStatus("Reset") }
                         }
                     }
@@ -2152,89 +2175,96 @@ Rectangle {
             // grows to 320 x 325 with "Expiration date" (a 170 x 32 filled
             // date picker, "Wed Dec 09 2026") and "Expiration time" (107 x 33,
             // the day's half hours) under the dropdown, Done 52 px lower.
-                    Item {
-                        id: durationPage
-                        visible: menu.page === "duration"
-                width: 320; implicitHeight: (custom ? 325 : 273) - 8
-                        readonly property var durations: [
-                            { key: "HalfHour", label: qsTr("30 minutes") }, { key: "OneHour", label: qsTr("1 hour") },
-                    { key: "TwoHours", label: qsTr("2 hours") }, { key: "Today", label: qsTr("Today") }, { key: "ThisWeek", label: qsTr("This week") },
-                    { key: "Custom", label: qsTr("Custom") }
-                        ]
-                readonly property bool custom: durations[durationPick.current].key === "Custom"
-                property date until: new Date()
-                function nextSlot(d) { const ms = 30 * 60000; return new Date(Math.ceil(d.getTime() / ms) * ms) }
-                readonly property date today: { const d = new Date(); d.setHours(0, 0, 0, 0); return d }
-                readonly property date yearAhead: { const d = new Date(); d.setFullYear(d.getFullYear() + 1); return d }
-                // The chosen day's half hours, those already past greyed.
-                readonly property var slots: {
-                    const day = new Date(until.getFullYear(), until.getMonth(), until.getDate())
-                    const now = Date.now()
-                    const out = []
-                    for (let i = 0; i < 48; i++) {
-                        const t = new Date(day.getTime()); t.setMinutes(i * 30)
-                        out.push({ label: theme.time(t), time: t, disabled: t.getTime() <= now })
-                    }
-                    return out
-                }
-                        function start() {
-                            const i = root.statuses.findIndex(s => s.key.toLowerCase() === (root.presence || "Available").toLowerCase())
-                            statusPick.current = Math.max(0, i)
-                            durationPick.current = 3
-                    until = nextSlot(new Date())
-                            statusPick.forceActiveFocus()
+                    Loader {
+                        id: durationLoader
+                        active: false
+                        sourceComponent: Component {
+                            Item {
+                                id: durationPage
+                                visible: menu.page === "duration"
+                                Component.onCompleted: root.pr = Object.assign({}, root.pr, { durationPage: durationPage })
+                        width: 320; implicitHeight: (custom ? 325 : 273) - 8
+                                readonly property var durations: [
+                                    { key: "HalfHour", label: qsTr("30 minutes") }, { key: "OneHour", label: qsTr("1 hour") },
+                            { key: "TwoHours", label: qsTr("2 hours") }, { key: "Today", label: qsTr("Today") }, { key: "ThisWeek", label: qsTr("This week") },
+                            { key: "Custom", label: qsTr("Custom") }
+                                ]
+                        readonly property bool custom: durations[durationPick.current].key === "Custom"
+                        property date until: new Date()
+                        function nextSlot(d) { const ms = 30 * 60000; return new Date(Math.ceil(d.getTime() / ms) * ms) }
+                        readonly property date today: { const d = new Date(); d.setHours(0, 0, 0, 0); return d }
+                        readonly property date yearAhead: { const d = new Date(); d.setFullYear(d.getFullYear() + 1); return d }
+                        // The chosen day's half hours, those already past greyed.
+                        readonly property var slots: {
+                            const day = new Date(until.getFullYear(), until.getMonth(), until.getDate())
+                            const now = Date.now()
+                            const out = []
+                            for (let i = 0; i < 48; i++) {
+                                const t = new Date(day.getTime()); t.setMinutes(i * 30)
+                                out.push({ label: theme.time(t), time: t, disabled: t.getTime() <= now })
+                            }
+                            return out
                         }
-                        Rectangle {
-                            id: hcFill5
-                            x: 16; y: 18; width: 57; height: 21; radius: 4
-                            color: durBack.hovered ? theme.menuHover : "transparent"
-                            FluentIcon { x: 1; y: 1; name: "chevron-left-20"; size: 20; color: theme.onFill(hcFill5, theme.textStrong) }
-                            Text { x: 27; y: 1; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Back"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill5, theme.textStrong) }
-                            HoverHandler { id: durBack; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: menu.page = "main" }
-                            Accessible.role: Accessible.Button
-                            Accessible.name: qsTr("Back")
+                                function start() {
+                                    const i = root.statuses.findIndex(s => s.key.toLowerCase() === (root.presence || "Available").toLowerCase())
+                                    statusPick.current = Math.max(0, i)
+                                    durationPick.current = 3
+                            until = nextSlot(new Date())
+                                    statusPick.forceActiveFocus()
+                                }
+                                Rectangle {
+                                    id: hcFill5
+                                    x: 16; y: 18; width: 57; height: 21; radius: 4
+                                    color: durBack.hovered ? theme.menuHover : "transparent"
+                                    FluentIcon { x: 1; y: 1; name: "chevron-left-20"; size: 20; color: theme.onFill(hcFill5, theme.textStrong) }
+                                    Text { x: 27; y: 1; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Back"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill5, theme.textStrong) }
+                                    HoverHandler { id: durBack; cursorShape: Qt.PointingHandCursor }
+                                    TapHandler { onTapped: menu.page = "main" }
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: qsTr("Back")
+                                }
+                                Rectangle { x: 11; y: 43; width: 298; height: 1; color: theme.divider }   // Fluent MenuDivider (NeutralStroke2)
+                                Text { x: 16; y: 61; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Status"); font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
+                                FilledDropdown {
+                                    id: statusPick
+                                    x: 16; y: 85
+                                    options: root.statuses.map(s => ({ label: s.label, icon: "presence-" + Presence.kind(s.key) + "-16", color: root.presenceInk[Presence.kind(s.key)] }))
+                                    leadIcon: options.length ? options[current].icon : ""
+                                    leadColor: options.length ? options[current].color : theme.text
+                                }
+                                Text { x: 16; y: 142; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Reset status after"); font.family: theme.font; font.pixelSize: theme.base; color: theme.textStrong }
+                                FilledDropdown { id: durationPick; x: 16; y: 166; options: durationPage.durations }
+                        DatePickerField {
+                            visible: durationPage.custom
+                            x: 16; y: 208; width: 170; height: 32
+                            filled: true; format: "ddd MMM dd yyyy"; keepInWindow: true
+                            date: durationPage.until
+                            minDate: durationPage.today; maxDate: durationPage.yearAhead
+                            onPicked: d => {
+                                const t = new Date(d.getFullYear(), d.getMonth(), d.getDate(), durationPage.until.getHours(), durationPage.until.getMinutes())
+                                durationPage.until = t.getTime() <= Date.now() ? durationPage.nextSlot(new Date()) : t
+                            }
+                            Accessible.name: qsTr("Expiration date")
                         }
-                        Rectangle { x: 11; y: 43; width: 298; height: 1; color: theme.divider }   // Fluent MenuDivider (NeutralStroke2)
-                        Text { x: 16; y: 61; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Status"); font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
-                        FilledDropdown {
-                            id: statusPick
-                            x: 16; y: 85
-                            options: root.statuses.map(s => ({ label: s.label, icon: "presence-" + Presence.kind(s.key) + "-16", color: root.presenceInk[Presence.kind(s.key)] }))
-                            leadIcon: options.length ? options[current].icon : ""
-                            leadColor: options.length ? options[current].color : theme.text
+                        OutlineDropdown {
+                            visible: durationPage.custom
+                            x: 196; y: 207; width: 107; height: 33
+                            filled: true; labelRight: 30
+                            accessibleName: qsTr("Expiration time")
+                            options: durationPage.slots
+                            current: durationPage.until.getHours() * 2 + Math.floor(durationPage.until.getMinutes() / 30)
+                            onPicked: i => durationPage.until = durationPage.slots[i].time
                         }
-                        Text { x: 16; y: 142; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Reset status after"); font.family: theme.font; font.pixelSize: theme.base; color: theme.textStrong }
-                        FilledDropdown { id: durationPick; x: 16; y: 166; options: durationPage.durations }
-                DatePickerField {
-                    visible: durationPage.custom
-                    x: 16; y: 208; width: 170; height: 32
-                    filled: true; format: "ddd MMM dd yyyy"; keepInWindow: true
-                    date: durationPage.until
-                    minDate: durationPage.today; maxDate: durationPage.yearAhead
-                    onPicked: d => {
-                        const t = new Date(d.getFullYear(), d.getMonth(), d.getDate(), durationPage.until.getHours(), durationPage.until.getMinutes())
-                        durationPage.until = t.getTime() <= Date.now() ? durationPage.nextSlot(new Date()) : t
-                    }
-                    Accessible.name: qsTr("Expiration date")
-                }
-                OutlineDropdown {
-                    visible: durationPage.custom
-                    x: 196; y: 207; width: 107; height: 33
-                    filled: true; labelRight: 30
-                    accessibleName: qsTr("Expiration time")
-                    options: durationPage.slots
-                    current: durationPage.until.getHours() * 2 + Math.floor(durationPage.until.getMinutes() / 30)
-                    onPicked: i => durationPage.until = durationPage.slots[i].time
-                }
-                        PrimaryButton {
-                    x: 208; y: durationPage.custom ? 278 : 226; width: 96
-                            label: qsTr("Done")
-                    onClicked: {
-                        menu.visible = false
-                        const st = root.statuses[statusPick.current].key
-                        if (durationPage.custom) root.setStatusAt(st, durationPage.until.toISOString())
-                        else root.setStatusUntil(st, durationPage.durations[durationPick.current].key)
+                                PrimaryButton {
+                            x: 208; y: durationPage.custom ? 278 : 226; width: 96
+                                    label: qsTr("Done")
+                            onClicked: {
+                                menu.visible = false
+                                const st = root.statuses[statusPick.current].key
+                                if (durationPage.custom) root.setStatusAt(st, durationPage.until.toISOString())
+                                else root.setStatusUntil(st, durationPage.durations[durationPick.current].key)
+                            }
+                        }
                     }
                         }
                     }
@@ -2295,240 +2325,247 @@ Rectangle {
                     // editor (280 characters, counter inside); "Show when people message
                     // me" with its info tooltip; "Clear status message after" (default
                     // Never); Done / Saving....
-                    Item {
-                        id: notePage
-                        visible: menu.page === "note"
-                        width: 320; implicitHeight: 522 - 8
-                        property bool saving: false
-                        readonly property var clearAfter: [
-                            { key: "Never", label: qsTr("Never") }, { key: "Today", label: qsTr("Today") }, { key: "OneHour", label: qsTr("1 hour") },
-                            { key: "FourHours", label: qsTr("4 hours") }, { key: "ThisWeek", label: qsTr("This week") }
-                        ]
-                        // Teams focuses the editor when the page opens.
-                        function start() { saving = false; notePicker.asked = ({}); noteText.text = ""; noteText.insert(0, theme.esc(root.statusNote)); pinBox.checked = root.statusNotePinned; clearPick.current = 0; noteText.mentionAt = -1; notePicker.close(); noteText.forceActiveFocus() }
-                        // A picked person goes in as Teams' editor puts them: one token
-                        // per word of their name (sent as one mention), and no space
-                        // after it, only a word joiner (TASK-0449: ComposeBox's
-                        // afterPick, not counted or sent).
-                        function pickMention(p) {
-                            const at = noteText.mentionAt, end = noteText.cursorPosition
-                            if (at < 0) return
-                            noteText.mentionAt = -1; notePicker.close()
-                            const words = String(p.name || "").split(/\s+/).filter(w => w)
-                            const style = 'style="color:' + theme.brandForeground1 + '; text-decoration:none"'
-                            const html = words.map(w => '<a href="' + theme.esc('mention:' + p.mri) + '" ' + style + '>' + theme.esc(w) + '</a>').join("&nbsp;") + "&#x2060;"
-                            noteText.remove(at, end)
-                            noteText.insert(at, html)
-                            noteText.cursorPosition = at + words.join(" ").length + 1
-                            noteText.forceActiveFocus()
-                        }
-                        // Teams' mention suggestions (as the compose picker: 300 wide,
-                        // "Suggestions", 47.3 px person rows), left of the editor.
-                        Popup {
-                            id: notePicker
-                            property int current: 0
-                            /// The queries asked since the page opened (an answer to
-                            /// an earlier visit's query isn't shown).
-                            property var asked: ({})
-                            // The newest answer (Teams' top-N people for "@" alone,
-                            // else its statusNote search; TASK-0439), every person
-                            // it gives, in its order.
-                            readonly property var people: {
-                                let v = null
-                                try { v = JSON.parse(backend.notePeopleJson || "null") } catch (e) {}
-                                if (!v || !asked[v.query]) return []
-                                return (v.people || []).map(p => ({ mri: p.mri, name: p.name || "", mail: p.mail || "" }))
-                            }
-                            readonly property real full: 43.2 + Math.max(1, people.length) * 47.3 + 8
-                            // The caret line in the page.
-                            readonly property real caretTop: 71 + 8 + noteText.cursorRectangle.y
-                            // Teams: 128 left of the editor, its bottom on the caret
-                            // line. A list too tall for that goes below the caret
-                            // line, its right edge at the caret, as tall as the
-                            // window allows (winpc, 2026-12-01: 14 people for "@").
-                            readonly property bool below: caretTop + 6 - full < -40
-                            readonly property real room: {
-                                const w = notePage.Window.window
-                                return w ? w.height - notePage.mapToItem(null, 0, caretTop + noteText.cursorRectangle.height - 1).y - 3 : full
-                            }
-                            x: below ? 16 + 8 + noteText.cursorRectangle.x - width : 16 - 128
-                            y: below ? caretTop + noteText.cursorRectangle.height - 1 : caretTop + 6 - height
-                            width: 300; padding: 0
-                            height: below ? Math.max(43.2 + 47.3 + 8, Math.min(full, room)) : full
-                            closePolicy: Popup.CloseOnPressOutside
-                            focus: false
-                            // Shown while people match: Teams' list closes on an
-                            // empty answer (and the next key asks again).
-                            // (Only while the note page is up, for the query being
-                            // typed.)
-                            onPeopleChanged: {
-                                current = 0
-                                if (noteText.mentionAt >= 0 && people.length && menu.visible && notePage.visible) { if (!opened) open() }
-                                else if (opened) close()
-                            }
-                            // Dismissed with people in it (Escape, a press outside):
-                            // that query is done; a search answer still on its way
-                            // doesn't bring it back. The next key looks again.
-                            onClosed: if (people.length) noteText.mentionAt = -1
-                            background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
-                            Text { x: 20; y: 10.7; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Suggestions"); font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
-                            // (Scrolls when the window can't hold every row.)
-                            ListView {
-                                id: noteRows
-                                y: 43.2; width: parent.width; height: notePicker.height - 43.2 - 8
-                                clip: true
-                                boundsBehavior: Flickable.StopAtBounds
-                                model: notePicker.people
-                                currentIndex: notePicker.current
-                                onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
-                                ScrollBar.vertical: ScrollBar { policy: noteRows.contentHeight > noteRows.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
-                                delegate: Rectangle {
-                                    id: np
-                                    required property var modelData
-                                    required property int index
-                                    width: 298.7; height: 47.3; radius: 2.5
-                                    color: index === notePicker.current ? theme.pick("#E6E6E6", "#3D3D3D", "#1AEBFF") : npHover.hovered ? theme.menuHover : "transparent"
-                                    Avatar { x: 19.6; y: 7.6; size: 32; name: np.modelData.name; photoId: np.modelData.mri }
-                                    Text { x: 59.7; y: 5.7; height: 20; verticalAlignment: Text.AlignVCenter; width: 220; elide: Text.ElideRight; textFormat: Text.PlainText; text: np.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(np, theme.text) }
-                                    Text { x: 59.7; y: 25.7; height: 16; verticalAlignment: Text.AlignVCenter; width: 220; elide: Text.ElideRight; textFormat: Text.PlainText; text: np.modelData.mail; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(np, theme.text) }
-                                    HoverHandler { id: npHover; cursorShape: Qt.PointingHandCursor }
-                                    TapHandler { onTapped: notePage.pickMention(np.modelData) }
-                                    Accessible.role: Accessible.ListItem; Accessible.name: np.modelData.name
+                    Loader {
+                        id: noteLoader
+                        active: false
+                        sourceComponent: Component {
+                            Item {
+                                id: notePage
+                                visible: menu.page === "note"
+                                Component.onCompleted: root.pr = Object.assign({}, root.pr, { notePage: notePage, noteText: noteText, notePicker: notePicker, pinBox: pinBox })
+                                width: 320; implicitHeight: 522 - 8
+                                property bool saving: false
+                                readonly property var clearAfter: [
+                                    { key: "Never", label: qsTr("Never") }, { key: "Today", label: qsTr("Today") }, { key: "OneHour", label: qsTr("1 hour") },
+                                    { key: "FourHours", label: qsTr("4 hours") }, { key: "ThisWeek", label: qsTr("This week") }
+                                ]
+                                // Teams focuses the editor when the page opens.
+                                function start() { saving = false; notePicker.asked = ({}); noteText.text = ""; noteText.insert(0, theme.esc(root.statusNote)); pinBox.checked = root.statusNotePinned; clearPick.current = 0; noteText.mentionAt = -1; notePicker.close(); noteText.forceActiveFocus() }
+                                // A picked person goes in as Teams' editor puts them: one token
+                                // per word of their name (sent as one mention), and no space
+                                // after it, only a word joiner (TASK-0449: ComposeBox's
+                                // afterPick, not counted or sent).
+                                function pickMention(p) {
+                                    const at = noteText.mentionAt, end = noteText.cursorPosition
+                                    if (at < 0) return
+                                    noteText.mentionAt = -1; notePicker.close()
+                                    const words = String(p.name || "").split(/\s+/).filter(w => w)
+                                    const style = 'style="color:' + theme.brandForeground1 + '; text-decoration:none"'
+                                    const html = words.map(w => '<a href="' + theme.esc('mention:' + p.mri) + '" ' + style + '>' + theme.esc(w) + '</a>').join("&nbsp;") + "&#x2060;"
+                                    noteText.remove(at, end)
+                                    noteText.insert(at, html)
+                                    noteText.cursorPosition = at + words.join(" ").length + 1
+                                    noteText.forceActiveFocus()
                                 }
-                            }
-                        }
-                        Rectangle {
-                            id: hcFill6
-                            x: 16; y: 16; width: 21; height: 21; radius: 4
-                            color: backHover.hovered ? theme.menuHover : "transparent"
-                            FluentIcon { x: 1; y: 1; name: "chevron-left-20"; size: 20; color: theme.onFill(hcFill6, theme.textStrong) }
-                            HoverHandler { id: backHover; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: menu.page = "main" }
-                            Accessible.role: Accessible.Button
-                            Accessible.name: qsTr("Back")
-                        }
-                        Text { x: 53; y: 17; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Set status message"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.text }
-                        Text { x: 53; y: 37; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.userMail; font.family: theme.font; font.pixelSize: theme.small; color: theme.textSecondary }
-                        Rectangle {
-                            x: 16; y: 71; width: 288; height: 240; radius: 3
-                            color: theme.editorFilled; border.color: theme.transparentStroke
-                            clip: true
-                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; color: theme.brand; visible: noteText.activeFocus }
-                            TextEdit {
-                                id: noteText
-                                x: 8; y: 8; width: parent.width - 16; height: parent.height - 16 - 20
-                                wrapMode: TextEdit.Wrap
-                                // Rich text: @mentions are tokens, as in Teams' editor.
-                                textFormat: TextEdit.RichText
-                                font.family: theme.font; font.pixelSize: theme.base; color: theme.text
-                                // "@" and what follows it, before the cursor, by Teams'
-                                // rule for the compose box's query (the status note
-                                // is Teams' compose editor with the same mentions
-                                // extension: an "@" at a word start within the last
-                                // 4 words, followed while the list is open). It has
-                                // no add-people mode, so no length limit
-                                // (isAddPeopleModeAtMentionsEnabled false; TASK-0437).
-                                property int mentionAt: -1
-                                property string mentionQuery: ""
-                                // Teams' count leaves the word joiners after picks
-                                // out ("s OST Test 2" is 12, winpc 2026-12-02).
-                                readonly property int count: length - (getText(0, length).match(/\u2060/g) || []).length
-                                onTextChanged: {
-                                    if (count > 280) { const p = cursorPosition; remove(length - (count - 280), length); cursorPosition = Math.min(p, length) }
-                                    const found = MentionQuery.find(getText(0, cursorPosition), notePicker.opened ? mentionAt : -1)
-                                    if (found) {
-                                        mentionAt = found.at; mentionQuery = found.query
-                                        // Every key asks, from the "@" alone (Teams'
-                                        // status-note provider: "@" its top-N people,
-                                        // else its search with the query as typed,
-                                        // the first no-break space a space; TASK-0439).
-                                        const q = ("@" + found.query).replace(" ", " ")
-                                        const a = Object.assign({}, notePicker.asked); a[q] = true; notePicker.asked = a
-                                        backend.noteMentionPeople(q)
-                                        if (notePicker.people.length && !notePicker.opened) notePicker.open()
-                                    } else { mentionAt = -1; if (notePicker.opened) notePicker.close() }
-                                }
-                                // Backspace right after a picked person takes their
-                                // last whole word, as the compose box does (Teams'
-                                // editor: TASK-0446, TASK-0449).
-                                function mentionHrefAt(i) {
-                                    if (i < 0 || i >= length) return ""
-                                    const m = getFormattedText(i, i + 1).match(/<a href="(mention[^"]*)"/)
-                                    return m ? m[1] : ""
-                                }
-                                Keys.onPressed: e => {
-                                    if (e.key === Qt.Key_Backspace && !(e.modifiers & (Qt.ControlModifier | Qt.AltModifier)) && selectionStart === selectionEnd) {
-                                        let k = cursorPosition
-                                        while (k > 0 && getText(k - 1, k) === "\u2060") k--
-                                        const cut = MentionQuery.mentionBackspace(i => getText(i, i + 1), mentionHrefAt, k, cursorPosition, length, false)
-                                        if (cut) { remove(cut.from, cut.to); e.accepted = true; return }
+                                // Teams' mention suggestions (as the compose picker: 300 wide,
+                                // "Suggestions", 47.3 px person rows), left of the editor.
+                                Popup {
+                                    id: notePicker
+                                    property int current: 0
+                                    /// The queries asked since the page opened (an answer to
+                                    /// an earlier visit's query isn't shown).
+                                    property var asked: ({})
+                                    // The newest answer (Teams' top-N people for "@" alone,
+                                    // else its statusNote search; TASK-0439), every person
+                                    // it gives, in its order.
+                                    readonly property var people: {
+                                        let v = null
+                                        try { v = JSON.parse(backend.notePeopleJson || "null") } catch (e) {}
+                                        if (!v || !asked[v.query]) return []
+                                        return (v.people || []).map(p => ({ mri: p.mri, name: p.name || "", mail: p.mail || "" }))
                                     }
-                                    if (!notePicker.opened) return
-                                    if (e.key === Qt.Key_Down) { notePicker.current = Math.min(notePicker.current + 1, notePicker.people.length - 1); e.accepted = true }
-                                    else if (e.key === Qt.Key_Up) { notePicker.current = Math.max(notePicker.current - 1, 0); e.accepted = true }
-                                    else if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Tab) && notePicker.people.length) { notePage.pickMention(notePicker.people[notePicker.current]); e.accepted = true }
-                                    else if (e.key === Qt.Key_Escape) { notePicker.close(); e.accepted = true }
+                                    readonly property real full: 43.2 + Math.max(1, people.length) * 47.3 + 8
+                                    // The caret line in the page.
+                                    readonly property real caretTop: 71 + 8 + noteText.cursorRectangle.y
+                                    // Teams: 128 left of the editor, its bottom on the caret
+                                    // line. A list too tall for that goes below the caret
+                                    // line, its right edge at the caret, as tall as the
+                                    // window allows (winpc, 2026-12-01: 14 people for "@").
+                                    readonly property bool below: caretTop + 6 - full < -40
+                                    readonly property real room: {
+                                        const w = notePage.Window.window
+                                        return w ? w.height - notePage.mapToItem(null, 0, caretTop + noteText.cursorRectangle.height - 1).y - 3 : full
+                                    }
+                                    x: below ? 16 + 8 + noteText.cursorRectangle.x - width : 16 - 128
+                                    y: below ? caretTop + noteText.cursorRectangle.height - 1 : caretTop + 6 - height
+                                    width: 300; padding: 0
+                                    height: below ? Math.max(43.2 + 47.3 + 8, Math.min(full, room)) : full
+                                    closePolicy: Popup.CloseOnPressOutside
+                                    focus: false
+                                    // Shown while people match: Teams' list closes on an
+                                    // empty answer (and the next key asks again).
+                                    // (Only while the note page is up, for the query being
+                                    // typed.)
+                                    onPeopleChanged: {
+                                        current = 0
+                                        if (noteText.mentionAt >= 0 && people.length && menu.visible && notePage.visible) { if (!opened) open() }
+                                        else if (opened) close()
+                                    }
+                                    // Dismissed with people in it (Escape, a press outside):
+                                    // that query is done; a search answer still on its way
+                                    // doesn't bring it back. The next key looks again.
+                                    onClosed: if (people.length) noteText.mentionAt = -1
+                                    background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+                                    Text { x: 20; y: 10.7; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Suggestions"); font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
+                                    // (Scrolls when the window can't hold every row.)
+                                    ListView {
+                                        id: noteRows
+                                        y: 43.2; width: parent.width; height: notePicker.height - 43.2 - 8
+                                        clip: true
+                                        boundsBehavior: Flickable.StopAtBounds
+                                        model: notePicker.people
+                                        currentIndex: notePicker.current
+                                        onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
+                                        ScrollBar.vertical: ScrollBar { policy: noteRows.contentHeight > noteRows.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+                                        delegate: Rectangle {
+                                            id: np
+                                            required property var modelData
+                                            required property int index
+                                            width: 298.7; height: 47.3; radius: 2.5
+                                            color: index === notePicker.current ? theme.pick("#E6E6E6", "#3D3D3D", "#1AEBFF") : npHover.hovered ? theme.menuHover : "transparent"
+                                            Avatar { x: 19.6; y: 7.6; size: 32; name: np.modelData.name; photoId: np.modelData.mri }
+                                            Text { x: 59.7; y: 5.7; height: 20; verticalAlignment: Text.AlignVCenter; width: 220; elide: Text.ElideRight; textFormat: Text.PlainText; text: np.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(np, theme.text) }
+                                            Text { x: 59.7; y: 25.7; height: 16; verticalAlignment: Text.AlignVCenter; width: 220; elide: Text.ElideRight; textFormat: Text.PlainText; text: np.modelData.mail; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(np, theme.text) }
+                                            HoverHandler { id: npHover; cursorShape: Qt.PointingHandCursor }
+                                            TapHandler { onTapped: notePage.pickMention(np.modelData) }
+                                            Accessible.role: Accessible.ListItem; Accessible.name: np.modelData.name
+                                        }
+                                    }
                                 }
-                                Text { visible: noteText.length === 0; text: qsTr("Type @ to mention someone in your status"); font: parent.font; color: theme.textSecondary }
-                                Accessible.name: qsTr("Type @ to mention someone in your status")
+                                Rectangle {
+                                    id: hcFill6
+                                    x: 16; y: 16; width: 21; height: 21; radius: 4
+                                    color: backHover.hovered ? theme.menuHover : "transparent"
+                                    FluentIcon { x: 1; y: 1; name: "chevron-left-20"; size: 20; color: theme.onFill(hcFill6, theme.textStrong) }
+                                    HoverHandler { id: backHover; cursorShape: Qt.PointingHandCursor }
+                                    TapHandler { onTapped: menu.page = "main" }
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: qsTr("Back")
+                                }
+                                Text { x: 53; y: 17; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Set status message"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.text }
+                                Text { x: 53; y: 37; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.userMail; font.family: theme.font; font.pixelSize: theme.small; color: theme.textSecondary }
+                                Rectangle {
+                                    x: 16; y: 71; width: 288; height: 240; radius: 3
+                                    color: theme.editorFilled; border.color: theme.transparentStroke
+                                    clip: true
+                                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; color: theme.brand; visible: noteText.activeFocus }
+                                    TextEdit {
+                                        id: noteText
+                                        x: 8; y: 8; width: parent.width - 16; height: parent.height - 16 - 20
+                                        wrapMode: TextEdit.Wrap
+                                        // Rich text: @mentions are tokens, as in Teams' editor.
+                                        textFormat: TextEdit.RichText
+                                        font.family: theme.font; font.pixelSize: theme.base; color: theme.text
+                                        // "@" and what follows it, before the cursor, by Teams'
+                                        // rule for the compose box's query (the status note
+                                        // is Teams' compose editor with the same mentions
+                                        // extension: an "@" at a word start within the last
+                                        // 4 words, followed while the list is open). It has
+                                        // no add-people mode, so no length limit
+                                        // (isAddPeopleModeAtMentionsEnabled false; TASK-0437).
+                                        property int mentionAt: -1
+                                        property string mentionQuery: ""
+                                        // Teams' count leaves the word joiners after picks
+                                        // out ("s OST Test 2" is 12, winpc 2026-12-02).
+                                        readonly property int count: length - (getText(0, length).match(/\u2060/g) || []).length
+                                        onTextChanged: {
+                                            if (count > 280) { const p = cursorPosition; remove(length - (count - 280), length); cursorPosition = Math.min(p, length) }
+                                            const found = MentionQuery.find(getText(0, cursorPosition), notePicker.opened ? mentionAt : -1)
+                                            if (found) {
+                                                mentionAt = found.at; mentionQuery = found.query
+                                                // Every key asks, from the "@" alone (Teams'
+                                                // status-note provider: "@" its top-N people,
+                                                // else its search with the query as typed,
+                                                // the first no-break space a space; TASK-0439).
+                                                const q = ("@" + found.query).replace(" ", " ")
+                                                const a = Object.assign({}, notePicker.asked); a[q] = true; notePicker.asked = a
+                                                backend.noteMentionPeople(q)
+                                                if (notePicker.people.length && !notePicker.opened) notePicker.open()
+                                            } else { mentionAt = -1; if (notePicker.opened) notePicker.close() }
+                                        }
+                                        // Backspace right after a picked person takes their
+                                        // last whole word, as the compose box does (Teams'
+                                        // editor: TASK-0446, TASK-0449).
+                                        function mentionHrefAt(i) {
+                                            if (i < 0 || i >= length) return ""
+                                            const m = getFormattedText(i, i + 1).match(/<a href="(mention[^"]*)"/)
+                                            return m ? m[1] : ""
+                                        }
+                                        Keys.onPressed: e => {
+                                            if (e.key === Qt.Key_Backspace && !(e.modifiers & (Qt.ControlModifier | Qt.AltModifier)) && selectionStart === selectionEnd) {
+                                                let k = cursorPosition
+                                                while (k > 0 && getText(k - 1, k) === "\u2060") k--
+                                                const cut = MentionQuery.mentionBackspace(i => getText(i, i + 1), mentionHrefAt, k, cursorPosition, length, false)
+                                                if (cut) { remove(cut.from, cut.to); e.accepted = true; return }
+                                            }
+                                            if (!notePicker.opened) return
+                                            if (e.key === Qt.Key_Down) { notePicker.current = Math.min(notePicker.current + 1, notePicker.people.length - 1); e.accepted = true }
+                                            else if (e.key === Qt.Key_Up) { notePicker.current = Math.max(notePicker.current - 1, 0); e.accepted = true }
+                                            else if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Tab) && notePicker.people.length) { notePage.pickMention(notePicker.people[notePicker.current]); e.accepted = true }
+                                            else if (e.key === Qt.Key_Escape) { notePicker.close(); e.accepted = true }
+                                        }
+                                        Text { visible: noteText.length === 0; text: qsTr("Type @ to mention someone in your status"); font: parent.font; color: theme.textSecondary }
+                                        Accessible.name: qsTr("Type @ to mention someone in your status")
+                                    }
+                                    Text {
+                                        anchors.right: parent.right; anchors.rightMargin: 8; y: 211; height: 20
+                                        verticalAlignment: Text.AlignVCenter
+                                        textFormat: Text.PlainText
+                                        text: noteText.count + " / 280"
+                                        font.family: theme.font; font.pixelSize: theme.base; color: theme.textSecondary
+                                    }
+                                }
+                                Item {
+                                    x: 16; y: 341; width: 238; height: 39
+                                    // Teams free has no "Show when people message me".
+                                    visible: !backend.personalAccount
+                                    Rectangle {
+                                        id: pinBox
+                                        property bool checked: false
+                                        x: 2; y: 10; width: 16; height: 16; radius: 2
+                                        color: checked ? theme.checkedFill : "transparent"; border.color: checked ? theme.checkedFill : theme.textSecondary; border.width: 1
+                                        FluentIcon { anchors.centerIn: parent; visible: pinBox.checked; name: "checkmark-12-filled"; size: 12; color: theme.onFill(pinBox, "white") }
+                                        Accessible.role: Accessible.CheckBox
+                                        Accessible.checked: checked
+                                        Accessible.name: qsTr("Show when people message me")
+                                    }
+                                    Text { x: 30; y: 8; text: qsTr("Show when people message me"); font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
+                                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                    TapHandler { onTapped: pinBox.checked = !pinBox.checked }
+                                }
+                                Rectangle {
+                                    x: 254; y: 349; width: 24; height: 24; radius: 4
+                                    visible: !backend.personalAccount
+                                    color: "transparent"
+                                    FluentIcon { x: 2; y: 2; name: "info-20"; size: 20; color: theme.textStrong }
+                                    HoverHandler { id: infoHover }
+                                    ToolTip {
+                                        visible: infoHover.hovered; width: 240
+                                        background: FluentSurface { depth: 16; radius: 4 }
+                                        contentItem: Text { text: qsTr("Your status message will show above the compose message box when someone sends you a message or @mentions you."); wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                                    }
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: qsTr("Your status message will show above the compose message box when someone sends you a message or @mentions you.")
+                                }
+                                Text { x: 16; y: 390; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Clear status message after"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.textStrong }
+                                Dropdown { id: clearPick; x: 16; y: 424; width: 288; options: notePage.clearAfter }
+                                // Teams' "Schedule out of office" link (16, 478) opens
+                                // Settings ▸ General ▸ Out of office.
+                                Text {
+                                    x: 18; y: 480; height: 20; verticalAlignment: Text.AlignVCenter
+                                    text: qsTr("Schedule out of office"); font.family: theme.font; font.pixelSize: theme.base; color: theme.brand
+                                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                                    TapHandler { onTapped: { menu.visible = false; root.openOutOfOffice() } }
+                                    Accessible.role: Accessible.Link
+                                    Accessible.name: qsTr("Schedule out of office")
+                                }
+                                PrimaryButton {
+                                    x: 191; y: 474
+                                    label: notePage.saving ? qsTr("Saving...") : qsTr("Done")
+                                    enabled: !notePage.saving && (noteText.getText(0, noteText.length).trim().length > 0 || root.statusNote.length > 0)
+                                    onClicked: { notePage.saving = true; root.setStatusNote(noteText.getText(0, noteText.length).trim().length ? noteText.text : "", pinBox.checked && !backend.personalAccount, notePage.clearAfter[clearPick.current].key) }
+                                }
                             }
-                            Text {
-                                anchors.right: parent.right; anchors.rightMargin: 8; y: 211; height: 20
-                                verticalAlignment: Text.AlignVCenter
-                                textFormat: Text.PlainText
-                                text: noteText.count + " / 280"
-                                font.family: theme.font; font.pixelSize: theme.base; color: theme.textSecondary
-                            }
-                        }
-                        Item {
-                            x: 16; y: 341; width: 238; height: 39
-                            // Teams free has no "Show when people message me".
-                            visible: !backend.personalAccount
-                            Rectangle {
-                                id: pinBox
-                                property bool checked: false
-                                x: 2; y: 10; width: 16; height: 16; radius: 2
-                                color: checked ? theme.checkedFill : "transparent"; border.color: checked ? theme.checkedFill : theme.textSecondary; border.width: 1
-                                FluentIcon { anchors.centerIn: parent; visible: pinBox.checked; name: "checkmark-12-filled"; size: 12; color: theme.onFill(pinBox, "white") }
-                                Accessible.role: Accessible.CheckBox
-                                Accessible.checked: checked
-                                Accessible.name: qsTr("Show when people message me")
-                            }
-                            Text { x: 30; y: 8; text: qsTr("Show when people message me"); font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
-                            HoverHandler { cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: pinBox.checked = !pinBox.checked }
-                        }
-                        Rectangle {
-                            x: 254; y: 349; width: 24; height: 24; radius: 4
-                            visible: !backend.personalAccount
-                            color: "transparent"
-                            FluentIcon { x: 2; y: 2; name: "info-20"; size: 20; color: theme.textStrong }
-                            HoverHandler { id: infoHover }
-                            ToolTip {
-                                visible: infoHover.hovered; width: 240
-                                background: FluentSurface { depth: 16; radius: 4 }
-                                contentItem: Text { text: qsTr("Your status message will show above the compose message box when someone sends you a message or @mentions you."); wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
-                            }
-                            Accessible.role: Accessible.Button
-                            Accessible.name: qsTr("Your status message will show above the compose message box when someone sends you a message or @mentions you.")
-                        }
-                        Text { x: 16; y: 390; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Clear status message after"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.textStrong }
-                        Dropdown { id: clearPick; x: 16; y: 424; width: 288; options: notePage.clearAfter }
-                        // Teams' "Schedule out of office" link (16, 478) opens
-                        // Settings ▸ General ▸ Out of office.
-                        Text {
-                            x: 18; y: 480; height: 20; verticalAlignment: Text.AlignVCenter
-                            text: qsTr("Schedule out of office"); font.family: theme.font; font.pixelSize: theme.base; color: theme.brand
-                            HoverHandler { cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: { menu.visible = false; root.openOutOfOffice() } }
-                            Accessible.role: Accessible.Link
-                            Accessible.name: qsTr("Schedule out of office")
-                        }
-                        PrimaryButton {
-                            x: 191; y: 474
-                            label: notePage.saving ? qsTr("Saving...") : qsTr("Done")
-                            enabled: !notePage.saving && (noteText.getText(0, noteText.length).trim().length > 0 || root.statusNote.length > 0)
-                            onClicked: { notePage.saving = true; root.setStatusNote(noteText.getText(0, noteText.length).trim().length ? noteText.text : "", pinBox.checked && !backend.personalAccount, notePage.clearAfter[clearPick.current].key) }
                         }
                     }
                 }

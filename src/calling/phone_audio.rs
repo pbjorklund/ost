@@ -902,6 +902,7 @@ pub fn failure_text(end: &Value) -> String {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -1244,3 +1245,7 @@ mod tests {
 #[cfg(test)]
 #[path = "phone_audio_more_tests.rs"]
 mod more_tests;
+
+#[cfg(test)]
+#[path = "phone_audio_reasons_tests.rs"]
+mod reasons_tests;

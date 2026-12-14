@@ -242,6 +242,7 @@ pub fn reader_html(raw: &str, kind: &str, cards: &[(String, Value)]) -> String {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use serde_json::json;

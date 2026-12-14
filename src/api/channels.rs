@@ -3432,6 +3432,7 @@ pub async fn invitations(client: &TeamsClient) -> Result<Vec<ChannelInvitation>>
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::super::messages::MessageView;
 

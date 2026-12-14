@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic
@@ -11,9 +12,11 @@ import com.ost.desktop
 // open in a window of their own.
 Item {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property string appName
     property string appIcon
-    property color appColor: theme.brand
+    property color appColor: root.th.brand
     property url home
     /// The app's own header (icon, name, Reload, Open in browser); off for
     /// a channel tab, which Teams shows bare under the channel's tabs.
@@ -25,7 +28,7 @@ Item {
     readonly property var view: webLoader.item
     readonly property var web: webLoader.item
     /// The surface colour (for the view's pop-up windows).
-    readonly property color surfaceColor: theme.surface
+    readonly property color surfaceColor: root.th.surface
     // ---- Personal apps (docs/spec/app-host.md "Personal apps") ---------
     // An app opened from the app bar (Whiteboard, Shifts, Clipchamp,
     // Copilot, the Office apps): Teams frames the app's personal tab (its
@@ -57,7 +60,7 @@ Item {
 
     /// A see-through page (Annotate: ink over the shared screen).
     property bool transparentPage: false
-    Rectangle { anchors.fill: parent; color: root.transparentPage ? "transparent" : theme.surface }
+    Rectangle { anchors.fill: parent; color: root.transparentPage ? "transparent" : root.th.surface }
 
     /// The app's Teams id: Teams' own app header (entity-header) then,
     /// with the app's tile from its definition and its "…" menu.
@@ -253,7 +256,7 @@ Item {
     }
     property var hostEvents: []
     /// TeamsJS's theme names.
-    readonly property string hostTheme: theme.highContrast ? "contrast" : theme.dark ? "dark" : "default"
+    readonly property string hostTheme: root.th.highContrast ? "contrast" : root.th.dark ? "dark" : "default"
     property bool hostLoading: false
     property string channelJs: ""
     function newGuid() {
@@ -420,20 +423,20 @@ Item {
         visible: root.headerShown
         width: parent.width
         height: !root.headerShown ? 0 : root.appId.length > 0 ? 61 : 52
-        color: theme.surface
+        color: root.th.surface
         // OST's header for apps it hosts without a Teams id.
         Row {
             visible: root.appId.length === 0
             x: 20; anchors.verticalCenter: parent.verticalCenter; spacing: 10
             FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: root.appIcon || "apps"; size: 22; color: root.appColor }
-            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.appName; font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; color: theme.text }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.appName; font.family: root.th.font; font.pixelSize: 18; font.weight: Font.Bold; color: root.th.text }
         }
         Row {
             visible: root.appId.length === 0
             anchors { right: parent.right; rightMargin: 16; verticalCenter: parent.verticalCenter }
             spacing: 4
-            HeaderButton { icon: "arrow-clockwise-20"; label: qsTr("Reload"); onClicked: web.reload() }
-            HeaderButton { icon: "open-20"; label: qsTr("Open in browser"); onClicked: backend.openExternal(String(web.url)) }
+            HeaderButton { icon: "arrow-clockwise-20"; label: qsTr("Reload"); onClicked: root.web.reload() }
+            HeaderButton { icon: "open-20"; label: qsTr("Open in browser"); onClicked: backend.openExternal(String(root.web.url)) }
         }
         // Teams' app header (entity-header, measured on winpc for Help,
         // 2026-11-09): 61 tall with a 0.67 #E0E0E0 line; the app's tile
@@ -445,7 +448,7 @@ Item {
             anchors.fill: parent
             Rectangle {
                 x: 20; y: 14.17; width: 32; height: 32; radius: 16
-                color: theme.pick("#FAFAFA", "#1F1F1F", "#000000")
+                color: root.th.pick("#FAFAFA", "#1F1F1F", "#000000")
                 // The tile, clipped round as Teams' image is; painted at twice
                 // the size so it stays sharp on scaled screens.
                 Canvas {
@@ -473,8 +476,8 @@ Item {
                 verticalAlignment: Text.AlignVCenter
                 textFormat: Text.PlainText
                 text: root.appName
-                font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: 18; font.weight: Font.Bold
+                color: root.th.text
                 Accessible.role: Accessible.Heading
                 Accessible.name: text
             }
@@ -488,13 +491,13 @@ Item {
                 anchors.right: teamsMore.left; y: 14.2
                 width: 116.4; height: 32
                 topLeftRadius: 4; bottomLeftRadius: 4
-                color: presentHover.hovered ? theme.menuHover : "transparent"
-                FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: "share-screen-start-20"; size: 20; color: theme.onFill(presentButton, presentHover.hovered ? theme.brand : theme.textStrong) }
+                color: presentHover.hovered ? root.th.menuHover : "transparent"
+                FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: "share-screen-start-20"; size: 20; color: root.th.onFill(presentButton, presentHover.hovered ? root.th.brand : root.th.textStrong) }
                 Text {
                     x: 32; anchors.verticalCenter: parent.verticalCenter
                     text: qsTr("Present now")
-                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                    color: theme.onFill(presentButton, presentHover.hovered ? theme.brand : theme.textStrong)
+                    font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                    color: root.th.onFill(presentButton, presentHover.hovered ? root.th.brand : root.th.textStrong)
                 }
                 HoverHandler { id: presentHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.presentRequested() }
@@ -505,7 +508,7 @@ Item {
                 id: teamsMore
                 anchors.right: parent.right; anchors.rightMargin: 7; y: 14.5
                 width: 32; height: 31.33; radius: 4
-                color: tmHover.hovered || appMenu.opened ? theme.menuHover : "transparent"
+                color: tmHover.hovered || appMenu.opened ? root.th.menuHover : "transparent"
                 // Under the button, its right edge on the button's (Teams'
                 // placement), bound to the menu's width: the menu measures
                 // its rows again as it opens (MenuPopup), and a width that
@@ -516,7 +519,7 @@ Item {
                     appMenu.open()
                 }
                 FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20
-                             color: theme.onFill(teamsMore, appMenu.opened ? theme.brand : theme.textStrong) }
+                             color: root.th.onFill(teamsMore, appMenu.opened ? root.th.brand : root.th.textStrong) }
                 HoverHandler { id: tmHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: teamsMore.openMenu() }
                 Accessible.role: Accessible.Button
@@ -539,7 +542,7 @@ Item {
         Rectangle {
             anchors.bottom: parent.bottom; width: parent.width
             height: root.appId.length > 0 ? 0.67 : 1
-            color: root.appId.length > 0 ? theme.pick("#E0E0E0", "#3D3D3D", "#000000") : theme.dividerSoft
+            color: root.appId.length > 0 ? root.th.pick("#E0E0E0", "#3D3D3D", "#000000") : root.th.dividerSoft
         }
     }
 
@@ -637,7 +640,7 @@ Item {
     // nothing it loads carries the apps' sign-in or keeps anything. Made
     // at the view's first print only.
     // A print that never finished loading doesn't block the next ones.
-    Timer { id: printWatchdog; interval: 60000; onTriggered: if (printer) { printer.pending = false; printer.expectLoad = false } }
+    Timer { id: printWatchdog; interval: 60000; onTriggered: if (root.printer) { root.printer.pending = false; root.printer.expectLoad = false } }
     // The printing view, made at the first print (TASK-0484).
     readonly property var printer: printerLoader.item
     // (WebAppPrinter.qml, by its address at the first print: Qt WebEngine
@@ -660,7 +663,7 @@ Item {
         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 24 }
         width: Math.min(parent.width - 32, printedRow.implicitWidth + 32)
         height: 48; radius: 8
-        color: theme.menu; border.color: theme.dividerSoft
+        color: root.th.menu; border.color: root.th.dividerSoft
         Timer { id: printedHide; interval: 15000; onTriggered: printedBar.visible = false }
         Row {
             id: printedRow
@@ -672,7 +675,7 @@ Item {
                 elide: Text.ElideMiddle
                 textFormat: Text.PlainText
                 text: qsTr("Saved %1 to Downloads").arg(printedBar.filePath.replace(/^.*\//, ""))
-                font.family: theme.font; font.pixelSize: theme.base; color: theme.text
+                font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text
             }
             HeaderButton { anchors.verticalCenter: parent.verticalCenter; icon: "open-20"; label: qsTr("Open")
                 onClicked: { printedBar.visible = false; backend.openLocalPath(printedBar.filePath) } }
@@ -736,7 +739,7 @@ Item {
         id: pageHeader
         visible: root.pageOnly
         anchors { top: header.bottom; left: parent.left; right: parent.right }
-        height: root.pageOnly ? 48 : 0; color: theme.surface
+        height: root.pageOnly ? 48 : 0; color: root.th.surface
         Row {
             x: 20; anchors.verticalCenter: parent.verticalCenter; spacing: 8
             Image { anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20; source: root.web ? root.web.icon : ""; sourceSize: Qt.size(40, 40) }
@@ -744,7 +747,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
                 text: root.web && root.web.title && root.web.title !== "Microsoft Loop" ? root.web.title.replace(/ - Loop$/, "") : root.appName
-                font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.text
+                font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.text
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: backend.openExternal(String(root.home)) }
             }
@@ -757,18 +760,18 @@ Item {
             PageButton { icon: "people-checkmark-20"; tip: qsTr("See who has access")
                 onClicked: accessPop.openFor(this, root.home) }
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.dividerSoft }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: root.th.dividerSoft }
         TextEdit { id: copier; visible: false }
         LoopAccessPopover { id: accessPop }
         Popup {
             id: locations
             x: parent.width - width - 16; y: parent.height
             padding: 12
-            background: Rectangle { radius: 8; color: theme.menu; border.color: theme.dividerSoft }
+            background: Rectangle { radius: 8; color: root.th.menu; border.color: root.th.dividerSoft }
             contentItem: Column {
                 spacing: 6
-                Text { text: qsTr("Shared locations"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.text }
-                Text { textFormat: Text.PlainText; text: root.location; font.family: theme.font; font.pixelSize: theme.base; color: theme.textStrong }
+                Text { text: qsTr("Shared locations"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.text }
+                Text { textFormat: Text.PlainText; text: root.location; font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.textStrong }
             }
         }
     }
@@ -799,7 +802,7 @@ Item {
         visible: root.addressRefused
         z: 2
         anchors.fill: webLoader
-        color: theme.surface
+        color: root.th.surface
         Column {
             anchors.centerIn: parent
             width: Math.min(parent.width - 32, 640)
@@ -814,19 +817,19 @@ Item {
                 horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; textFormat: Text.PlainText
                 text: qsTr("There was a problem reaching this app")
                 lineHeight: 40; lineHeightMode: Text.FixedHeight
-                font.family: theme.font; font.pixelSize: 32; font.weight: Font.DemiBold; color: theme.text
+                font.family: root.th.font; font.pixelSize: 32; font.weight: Font.DemiBold; color: root.th.text
                 Accessible.role: Accessible.Heading; Accessible.name: text
             }
             Item { width: 1; height: 56 }
             Rectangle {
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: 96; height: 32; radius: 4
-                color: retryHover.hovered ? theme.hover : "transparent"
+                color: retryHover.hovered ? root.th.hover : "transparent"
                 Row {
                     anchors.centerIn: parent
                     spacing: 6
-                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "arrow-clockwise-20"; size: 20; color: theme.text }
-                    Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Retry"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "arrow-clockwise-20"; size: 20; color: root.th.text }
+                    Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Retry"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
                 }
                 HoverHandler { id: retryHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { root.addressRefused = false; root.reload() } }
@@ -867,9 +870,9 @@ Item {
         property string icon
         property string tip
         signal clicked()
-        width: 32; height: 32; radius: theme.radius
-        color: pbh.hovered ? theme.rowHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: pb.icon; size: 20; color: theme.onFill(pb, theme.textStrong) }
+        width: 32; height: 32; radius: root.th.radius
+        color: pbh.hovered ? root.th.rowHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: pb.icon; size: 20; color: root.th.onFill(pb, root.th.textStrong) }
         HoverHandler { id: pbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: pb.clicked() }
         ToolTip.visible: pbh.hovered; ToolTip.text: tip; ToolTip.delay: 500
@@ -882,10 +885,10 @@ Item {
         property string label
         signal clicked()
         width: ibRow.implicitWidth + 32; height: 40; radius: 6
-        color: ibh.hovered ? theme.rowHover : theme.surface; border.color: theme.stroke
+        color: ibh.hovered ? root.th.rowHover : root.th.surface; border.color: root.th.stroke
         Row { id: ibRow; anchors.centerIn: parent; spacing: 8
-            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: ib.icon; size: 20; color: theme.onFill(ib, theme.textStrong) }
-            Text { visible: !!ib.label; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ib.label; font.family: theme.font; font.pixelSize: theme.base + 1; color: theme.onFill(ib, theme.text) }
+            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: ib.icon; size: 20; color: root.th.onFill(ib, root.th.textStrong) }
+            Text { visible: !!ib.label; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ib.label; font.family: root.th.font; font.pixelSize: root.th.base + 1; color: root.th.onFill(ib, root.th.text) }
         }
         HoverHandler { id: ibh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ib.clicked() }
@@ -897,11 +900,11 @@ Item {
         property string icon
         property string label
         signal clicked()
-        width: hbRow.implicitWidth + 16; height: 32; radius: theme.radius
-        color: hbh.hovered ? theme.rowHover : "transparent"
+        width: hbRow.implicitWidth + 16; height: 32; radius: root.th.radius
+        color: hbh.hovered ? root.th.rowHover : "transparent"
         Row { id: hbRow; anchors.centerIn: parent; spacing: 6
-            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: hb.icon; size: 18; color: theme.onFill(hb, theme.textStrong) }
-            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: hb.label; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(hb, theme.text) }
+            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: hb.icon; size: 18; color: root.th.onFill(hb, root.th.textStrong) }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: hb.label; font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.onFill(hb, root.th.text) }
         }
         HoverHandler { id: hbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: hb.clicked() }

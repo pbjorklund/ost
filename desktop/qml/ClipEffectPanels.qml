@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
@@ -18,6 +19,8 @@ import QtQuick.Dialogs
 // - Text menus (Font, Color, Text stroke / Text shadow, Text background).
 Item {
     id: panels
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     required property var fx
     required property var catalog
     /// The recorder is in screen mode (Backdrop is the camera's).
@@ -85,20 +88,20 @@ Item {
         property alias text: field.text
         function focusField() { field.forceActiveFocus() }
         width: parent ? parent.width : 0; height: 36; radius: 8
-        color: theme.pick("#FFFFFF", "#292929", "#000000")
-        border.color: theme.stroke; border.width: 0.67
+        color: panels.th.pick("#FFFFFF", "#292929", "#000000")
+        border.color: panels.th.stroke; border.width: 0.67
         TextField {
             id: field
             anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 10
             background: null
             placeholderText: qsTr("Search...")
-            placeholderTextColor: theme.textSecondary
-            font.family: theme.font; font.pixelSize: 14
-            color: theme.text
+            placeholderTextColor: panels.th.textSecondary
+            font.family: panels.th.font; font.pixelSize: 14
+            color: panels.th.text
             Accessible.description: qsTr("Results will update as you type.")
         }
         // Fluent's underline: brand while focused.
-        Rectangle { x: 4; width: parent.width - 8; y: parent.height - 2; height: 2; radius: 1; color: field.activeFocus ? theme.brand : "transparent" }
+        Rectangle { x: 4; width: parent.width - 8; y: parent.height - 2; height: 2; radius: 1; color: field.activeFocus ? panels.th.brand : "transparent" }
     }
     component Tile: Rectangle {
         id: tile
@@ -113,7 +116,7 @@ Item {
         Image { anchors.fill: parent; visible: !!tile.img; source: { backend.emoticonsVersion; return backend.picture(tile.img) }
             fillMode: Image.Stretch; asynchronous: true; smooth: true; opacity: status === Image.Ready ? 1 : 0.3 }
         FluentIcon { visible: tile.clearTile; anchors.centerIn: parent; name: "prohibited-20"; size: 28; color: "#242424" }
-        Rectangle { anchors.fill: parent; radius: 8; color: "transparent"; border.width: tile.selected ? 2.67 : 0; border.color: theme.hc("#242424", "#1AEBFF") }
+        Rectangle { anchors.fill: parent; radius: 8; color: "transparent"; border.width: tile.selected ? 2.67 : 0; border.color: panels.th.hc("#242424", "#1AEBFF") }
         HoverHandler { id: tHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: tile.clicked() }
         ToolTip.visible: tHover.hovered; ToolTip.delay: 300; ToolTip.text: tile.label
@@ -125,9 +128,9 @@ Item {
         property bool next: false
         signal clicked()
         width: 18; radius: 4
-        color: theme.pick("#FFFFFF", "#292929", "#000000")
-        border.color: theme.stroke; border.width: 0.67
-        FluentIcon { anchors.centerIn: parent; name: nb.next ? "chevron-right-20" : "chevron-left-20"; size: 20; color: theme.text }
+        color: panels.th.pick("#FFFFFF", "#292929", "#000000")
+        border.color: panels.th.stroke; border.width: 0.67
+        FluentIcon { anchors.centerIn: parent; name: nb.next ? "chevron-right-20" : "chevron-left-20"; size: 20; color: panels.th.text }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: nb.clicked() }
         Accessible.role: Accessible.Button
@@ -140,7 +143,7 @@ Item {
         visible: pages > 1
         Repeater {
             model: dots.pages
-            Text { required property int index; width: 18; height: 18; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; text: "•"; font.pixelSize: 24; color: index === dots.page ? theme.brand : theme.textSecondary }
+            Text { required property int index; width: 18; height: 18; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; text: "•"; font.pixelSize: 24; color: index === dots.page ? panels.th.brand : panels.th.textSecondary }
         }
     }
     /// A carousel of tiles with Previous / Next and page dots.
@@ -174,16 +177,16 @@ Item {
         background: Item {
             x: fs.leftPadding; y: (fs.height - 4) / 2
             width: fs.availableWidth; height: 4
-            Rectangle { anchors.fill: parent; radius: 2; color: theme.pick("#616161", "#ADADAD", "#FFFFFF") }
-            Rectangle { width: fs.visualPosition * parent.width; height: 4; radius: 2; color: theme.brandFill }
+            Rectangle { anchors.fill: parent; radius: 2; color: panels.th.pick("#616161", "#ADADAD", "#FFFFFF") }
+            Rectangle { width: fs.visualPosition * parent.width; height: 4; radius: 2; color: panels.th.brandFill }
         }
         handle: Rectangle {
             x: fs.leftPadding + fs.visualPosition * fs.availableWidth - 10
             y: (fs.height - 20) / 2
             width: 20; height: 20; radius: 10
-            color: theme.surface
-            border.color: theme.stroke; border.width: 1
-            Rectangle { anchors.centerIn: parent; width: fs.pressed ? 10 : 12; height: width; radius: width / 2; color: theme.brandFill }
+            color: panels.th.surface
+            border.color: panels.th.stroke; border.width: 1
+            Rectangle { anchors.centerIn: parent; width: fs.pressed ? 10 : 12; height: width; radius: width / 2; color: panels.th.brandFill }
         }
     }
     component SectionHead: Item {
@@ -192,12 +195,12 @@ Item {
         property bool more: true
         signal seeMore()
         width: parent ? parent.width : 0; height: 24
-        Text { y: 2; textFormat: Text.PlainText; text: sh.title; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading }
+        Text { y: 2; textFormat: Text.PlainText; text: sh.title; font.family: panels.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: panels.th.text; Accessible.role: Accessible.Heading }
         Row {
             visible: sh.more
             anchors.right: parent.right; y: 2; spacing: 4
-            Text { text: qsTr("See more"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-16"; size: 16; color: theme.text }
+            Text { text: qsTr("See more"); font.family: panels.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: panels.th.text }
+            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-16"; size: 16; color: panels.th.text }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: sh.seeMore() }
             Accessible.role: Accessible.Button
@@ -245,7 +248,7 @@ Item {
                             fillMode: Image.PreserveAspectCrop; asynchronous: true
                             opacity: status === Image.Ready ? 1 : 0.3
                         }
-                        RoundedCorners { x: 4.33; y: 3.3; width: parent.width - 8.67; height: 70; radius: 6; background: theme.pick(Qt.rgba(1, 1, 1, 0.95), Qt.rgba(0.16, 0.16, 0.16, 0.95), "#000000") }
+                        RoundedCorners { x: 4.33; y: 3.3; width: parent.width - 8.67; height: 70; radius: 6; background: panels.th.pick(Qt.rgba(1, 1, 1, 0.95), Qt.rgba(0.16, 0.16, 0.16, 0.95), "#000000") }
                         HoverHandler { id: gh; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: pg.picked(parent.modelData.it) }
                         ToolTip.visible: gh.hovered; ToolTip.delay: 500; ToolTip.text: modelData.it.name
@@ -312,8 +315,8 @@ Item {
                             required property string modelData
                             required property int index
                             width: 72; height: 40; radius: 8
-                            color: theme.pick(Qt.rgba(1, 1, 1, 0.5), Qt.rgba(1, 1, 1, 0.08), "#000000")
-                            Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: parent.modelData; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+                            color: panels.th.pick(Qt.rgba(1, 1, 1, 0.5), Qt.rgba(1, 1, 1, 0.08), "#000000")
+                            Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: parent.modelData; font.family: panels.th.font; font.pixelSize: 14; color: panels.th.textSecondary }
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: panels.bdMore = parent.index === 0 ? "images" : "videos" }
                             Accessible.role: Accessible.PageTab
@@ -342,24 +345,25 @@ Item {
                                 { label: qsTr("Blur"), icon: "video-background-effect-20-filled", act: "blur" }
                             ]
                             delegate: Rectangle {
+                                id: backdropTile
                                 required property var modelData
                                 width: 104.4; height: 62.7; radius: 10; color: "transparent"
                                 border.width: 1.33
                                 border.color: "transparent"
                                 Rectangle {
                                     anchors.fill: parent; anchors.margins: 1.33; radius: 4
-                                    color: abHover.hovered ? theme.menuHover : "transparent"
+                                    color: abHover.hovered ? panels.th.menuHover : "transparent"
                                 }
                                 Column {
                                     anchors.centerIn: parent; spacing: 2
-                                    FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; name: modelData.icon; size: 20; color: theme.text }
-                                    Text { anchors.horizontalCenter: parent.horizontalCenter; textFormat: Text.PlainText; text: modelData.label; font.family: theme.font; font.pixelSize: 16; color: theme.text }
+                                    FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; name: backdropTile.modelData.icon; size: 20; color: panels.th.text }
+                                    Text { anchors.horizontalCenter: parent.horizontalCenter; textFormat: Text.PlainText; text: backdropTile.modelData.label; font.family: panels.th.font; font.pixelSize: 16; color: panels.th.text }
                                 }
                                 HoverHandler { id: abHover; cursorShape: Qt.PointingHandCursor }
                                 TapHandler {
                                     onTapped: {
-                                        if (modelData.act === "none") panels.fx.backdrop = { kind: "none" }
-                                        else if (modelData.act === "blur") panels.fx.backdrop = { kind: "blur" }
+                                        if (backdropTile.modelData.act === "none") panels.fx.backdrop = { kind: "none" }
+                                        else if (backdropTile.modelData.act === "blur") panels.fx.backdrop = { kind: "blur" }
                                         else panels.uploadBackdrop()
                                     }
                                 }
@@ -374,12 +378,13 @@ Item {
                             { key: "videos", title: qsTr("Videos") }
                         ]
                         delegate: Column {
+                            id: bdSection
                             required property var modelData
                             width: bdCol.width
                             topPadding: 12
                             visible: panels.bdMore === "" || panels.bdMore === modelData.key
                             readonly property var all: panels.bdFound ? panels.bdFound[modelData.key] : modelData.key === "images" ? panels.bdImages : panels.bdVideos
-                            SectionHead { title: modelData.title; more: panels.bdMore === "" && parent.all.length > 24; onSeeMore: panels.bdMore = parent.modelData.key }
+                            SectionHead { title: bdSection.modelData.title; more: panels.bdMore === "" && parent.all.length > 24; onSeeMore: panels.bdMore = parent.modelData.key }
                             PictureGrid {
                                 items: panels.bdMore === "" ? parent.all.slice(0, 24) : parent.all
                                 onPicked: it => panels.applyBackdrop(it)
@@ -390,7 +395,7 @@ Item {
                         visible: !!panels.bdFound && !panels.bdFound.images.length && !panels.bdFound.videos.length
                         width: parent.width; topPadding: 16; horizontalAlignment: Text.AlignHCenter
                         text: qsTr("Your search had no results. Please try again.")
-                        font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
+                        font.family: panels.th.font; font.pixelSize: 14; color: panels.th.textSecondary
                     }
                 }
             }
@@ -433,13 +438,13 @@ Item {
                                 required property int index
                                 width: Math.max(72, catLabel.implicitWidth + 12); height: 40; radius: 8
                                 y: 1.6
-                                color: theme.pick(Qt.rgba(1, 1, 1, 0.5), Qt.rgba(1, 1, 1, 0.08), "#000000")
+                                color: panels.th.pick(Qt.rgba(1, 1, 1, 0.5), Qt.rgba(1, 1, 1, 0.08), "#000000")
                                 Text {
                                     id: catLabel
                                     anchors.centerIn: parent; textFormat: Text.PlainText; text: parent.modelData.name
-                                    font.family: theme.font; font.pixelSize: 14
+                                    font.family: panels.th.font; font.pixelSize: 14
                                     font.weight: parent.index === panels.stickerCat ? Font.DemiBold : Font.Normal
-                                    color: parent.index === panels.stickerCat ? theme.text : theme.textSecondary
+                                    color: parent.index === panels.stickerCat ? panels.th.text : panels.th.textSecondary
                                 }
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: { panels.stickerCat = parent.index; panels.stickerMore = parent.modelData.key } }
@@ -464,13 +469,14 @@ Item {
                     Repeater {
                         model: panels.stickerCats
                         delegate: Column {
+                            id: stickerSection
                             required property var modelData
                             width: stCol.width
                             readonly property var all: (panels.stickersFound || panels.stickers)[modelData.key] || []
                             visible: all.length > 0 && (panels.stickerMore === "" || panels.stickerMore === modelData.key)
-                            SectionHead { title: modelData.name; more: panels.stickerMore === "" && parent.all.length > 33; onSeeMore: panels.stickerMore = parent.modelData.key }
+                            SectionHead { title: stickerSection.modelData.name; more: panels.stickerMore === "" && parent.all.length > 33; onSeeMore: panels.stickerMore = parent.modelData.key }
                             StickerGrid {
-                                category: modelData.name
+                                category: stickerSection.modelData.name
                                 items: panels.stickerMore === "" ? parent.all.slice(0, 33) : parent.all
                                 onPicked: it => panels.addSticker(it)
                             }
@@ -480,7 +486,7 @@ Item {
                         visible: !!panels.stickersFound && !Object.keys(panels.stickersFound).some(k => panels.stickersFound[k].length)
                         width: parent.width; topPadding: 16; horizontalAlignment: Text.AlignHCenter
                         text: qsTr("Your search had no results. Please try again.")
-                        font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
+                        font.family: panels.th.font; font.pixelSize: 14; color: panels.th.textSecondary
                     }
                 }
             }
@@ -545,7 +551,7 @@ Item {
                 width: parent.width
                 topPadding: 8
                 visible: panels.fx.board >= 0
-                Text { text: qsTr("Split screen"); font.family: theme.font; font.pixelSize: 12; color: theme.text }
+                Text { text: qsTr("Split screen"); font.family: panels.th.font; font.pixelSize: 12; color: panels.th.text }
                 FluentSlider {
                     width: parent.width
                     from: 0; to: 100; stepSize: 1
@@ -567,7 +573,7 @@ Item {
         Column {
             width: parent.width
             spacing: 4
-            Text { x: 16; text: qsTr("Color picker"); font.family: theme.font; font.pixelSize: 12; color: theme.text }
+            Text { x: 16; text: qsTr("Color picker"); font.family: panels.th.font; font.pixelSize: 12; color: panels.th.text }
             // Black, the hue wheel from 360 down to 0, white.
             Item {
                 id: hue
@@ -603,7 +609,7 @@ Item {
                 Accessible.role: Accessible.Slider
                 Accessible.name: qsTr("Color picker")
             }
-            Text { x: 16; text: qsTr("Thickness"); font.family: theme.font; font.pixelSize: 12; color: theme.text }
+            Text { x: 16; text: qsTr("Thickness"); font.family: panels.th.font; font.pixelSize: 12; color: panels.th.text }
             FluentSlider {
                 x: 4; width: parent.width - 8
                 from: 1; to: 60; stepSize: 1
@@ -637,13 +643,13 @@ Item {
         Rectangle {
             width: parent.width; height: 360
             color: "transparent"
-            border.color: theme.pick("#616161", "#ADADAD", "#FFFFFF"); border.width: 2.67
+            border.color: panels.th.pick("#616161", "#ADADAD", "#FFFFFF"); border.width: 2.67
             Column {
                 anchors.horizontalCenter: parent.horizontalCenter; y: 60; spacing: 6
-                Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("Add photo"); font.family: theme.font; font.pixelSize: 45; font.weight: Font.DemiBold; color: theme.text }
-                FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; name: "image-add-24"; size: 72; color: theme.text }
-                Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("Drop an image file or click to browse."); font.family: theme.font; font.pixelSize: 19; font.weight: Font.Bold; color: theme.text }
-                Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("(PNG, JPG, and GIF formats supported)"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("Add photo"); font.family: panels.th.font; font.pixelSize: 45; font.weight: Font.DemiBold; color: panels.th.text }
+                FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; name: "image-add-24"; size: 72; color: panels.th.text }
+                Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("Drop an image file or click to browse."); font.family: panels.th.font; font.pixelSize: 19; font.weight: Font.Bold; color: panels.th.text }
+                Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("(PNG, JPG, and GIF formats supported)"); font.family: panels.th.font; font.pixelSize: 14; color: panels.th.text }
             }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: photoDialog.open() }
@@ -682,10 +688,10 @@ Item {
         property bool custom: false
         signal clicked()
         width: custom ? 60.8 : 72; height: 48; radius: 8
-        color: remove || custom ? theme.pick("#FFFFFF", "#292929", "#000000") : value
-        border.color: theme.stroke; border.width: remove || custom ? 0.67 : 0
-        FluentIcon { visible: sw.remove; anchors.centerIn: parent; name: "prohibited-20"; size: 28; color: theme.text }
-        Text { visible: sw.custom; anchors.centerIn: parent; text: qsTr("Custom"); font.family: theme.font; font.pixelSize: 12; color: theme.text }
+        color: remove || custom ? panels.th.pick("#FFFFFF", "#292929", "#000000") : value
+        border.color: panels.th.stroke; border.width: remove || custom ? 0.67 : 0
+        FluentIcon { visible: sw.remove; anchors.centerIn: parent; name: "prohibited-20"; size: 28; color: panels.th.text }
+        Text { visible: sw.custom; anchors.centerIn: parent; text: qsTr("Custom"); font.family: panels.th.font; font.pixelSize: 12; color: panels.th.text }
         HoverHandler { id: swh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: sw.clicked() }
         ToolTip.visible: swh.hovered; ToolTip.delay: 300; ToolTip.text: sw.label
@@ -706,7 +712,7 @@ Item {
                     width: aa.implicitWidth + 32; height: 40; radius: 8
                     color: "#333333"
                     border.width: panels.selText && panels.selText.style === modelData.id ? 2 : 0
-                    border.color: theme.hc("#242424", "#1AEBFF")
+                    border.color: panels.th.hc("#242424", "#1AEBFF")
                     Text { id: aa; anchors.centerIn: parent; text: "Aa"; font.family: parent.modelData.family; font.pixelSize: 16; color: "#FFFFFF" }
                     HoverHandler { id: fh; cursorShape: Qt.PointingHandCursor }
                     TapHandler {

@@ -132,7 +132,7 @@ static QImage ost_badged_icon(const QImage &logo, int size, int count, const QSt
     const qreal d = size * 16.0 / 24.0;
     if (count > 0) {
         const QString text = count > 99 ? QStringLiteral("99+") : QString::number(count);
-        QFont f(QStringLiteral("Selawik"));
+        QFont f(QStringLiteral("OST Sans"));
         f.setPixelSize(qMax(6, qRound(d * 0.56)));
         f.setWeight(QFont::Normal);
         const qreal tw = QFontMetricsF(f).horizontalAdvance(text);
@@ -289,9 +289,11 @@ extern "C" void ost_quit_application() noexcept
 }
 
 #include <QtCore/QMargins>
+#include <QtCore/QPointer>
 #include <QtGui/QScreen>
 #include <QtGui/qguiapplication_platform.h>
 #include <cstdint>
+#include <cstdlib>
 #include <dlfcn.h>
 
 // Teams' notification banners (its "custom notifications" window, measured
@@ -315,6 +317,9 @@ struct LayerShell
     // (Optional: older LayerShellQt may lack them.)
     void (*setExclusiveZone)(void *, int32_t);
     void (*setScreenConfiguration)(void *, int);
+    // (LayerShellQt 6.6: an explicit output, and not the active one.)
+    void (*setScreen)(void *, QScreen *);
+    void (*setWantsToBeOnActiveScreen)(void *, bool);
 };
 
 // GNOME's compositor has no layer shell.
@@ -324,75 +329,214 @@ bool gnome_family()
     return d.contains("gnome") || d.contains("unity") || d.contains("pantheon");
 }
 
-// Whether the Wayland compositor offers wlr-layer-shell (zwlr_layer_shell_v1):
-// its registry read once on a queue of our own, through libwayland-client's
-// exported calls (already loaded by Qt's Wayland plugin). A compositor
-// without it (Weston, WSLg's) would make every "layer" window an ordinary
-// one that it focuses when mapped: a banner that steals the keyboard.
+// The Wayland globals the banners need, read through one registry of our own
+// on a queue of our own, through libwayland-client's exported calls (already
+// loaded by Qt's Wayland plugin). A registry's resource on the compositor's
+// side lives until the client disconnects, so it's made once for the process
+// and kept: whether the compositor offers wlr-layer-shell
+// (zwlr_layer_shell_v1), and KDE Plasma's output order (kde_output_order_v1),
+// kept current from its events.
 struct WlRegistryListener
 {
     void (*global)(void *, void *, uint32_t, const char *, uint32_t);
     void (*global_remove)(void *, void *, uint32_t);
 };
-bool compositor_has_layer_shell()
+struct WlMessage
 {
-    static const bool has = [] {
+    const char *name;
+    const char *signature;
+    const void **types;
+};
+struct WlInterface
+{
+    const char *name;
+    int version;
+    int method_count;
+    const WlMessage *methods;
+    int event_count;
+    const WlMessage *events;
+};
+struct OutputOrderListener
+{
+    void (*output)(void *, void *, const char *);
+    void (*done)(void *, void *);
+};
+const void *wl_no_types[] = {nullptr};
+const WlMessage output_order_requests[] = {{"destroy", "", wl_no_types}};
+const WlMessage output_order_events[] = {{"output", "s", wl_no_types}, {"done", "", wl_no_types}};
+const WlInterface output_order_interface = {"kde_output_order_v1", 1, 1, output_order_requests, 2, output_order_events};
+struct WaylandGlobals
+{
+    void *display = nullptr;
+    void *queue = nullptr;
+    void *output_order = nullptr;
+    bool layer_shell = false;
+    // The outputs in KDE's order as of its last "done", and those named since.
+    QStringList order, order_pending;
+    int (*dispatch_queue_pending)(void *, void *) = nullptr;
+    void *(*marshal_constructor_versioned)(void *, uint32_t, const void *, uint32_t, ...) = nullptr;
+    int (*add_listener)(void *, void (**)(void), void *) = nullptr;
+};
+const OutputOrderListener output_order_listener {
+        [](void *data, void *, const char *output) {
+            if (output)
+                static_cast<WaylandGlobals *>(data)->order_pending.append(QString::fromUtf8(output));
+        },
+        [](void *data, void *) {
+            auto *g = static_cast<WaylandGlobals *>(data);
+            g->order = g->order_pending;
+            g->order_pending.clear();
+        },
+};
+const WlRegistryListener globals_listener {
+        [](void *data, void *registry, uint32_t name, const char *interface, uint32_t) {
+            auto *g = static_cast<WaylandGlobals *>(data);
+            if (!interface)
+                return;
+            if (std::strcmp(interface, "zwlr_layer_shell_v1") == 0)
+                g->layer_shell = true;
+            if (std::strcmp(interface, output_order_interface.name) == 0 && !g->output_order) {
+                // wl_registry.bind is request 0: (name, interface name, version, new_id).
+                g->output_order = g->marshal_constructor_versioned(registry, 0, &output_order_interface, 1, name,
+                                                                   output_order_interface.name, 1, nullptr);
+                if (g->output_order)
+                    g->add_listener(g->output_order,
+                                    reinterpret_cast<void (**)(void)>(
+                                            const_cast<OutputOrderListener *>(&output_order_listener)),
+                                    g);
+            }
+        },
+        [](void *, void *, uint32_t) {
+            // (A global went away: an output; KDE's order names what's left.)
+        },
+};
+// Null off Wayland, or where libwayland-client's calls aren't there.
+WaylandGlobals *wayland_globals()
+{
+    static WaylandGlobals *globals = []() -> WaylandGlobals * {
 #if QT_CONFIG(wayland)
         auto *wa = qGuiApp ? qGuiApp->nativeInterface<QNativeInterface::QWaylandApplication>() : nullptr;
         void *display = wa ? static_cast<void *>(wa->display()) : nullptr;
         if (!display)
-            return false;
+            return nullptr;
         void *lib = dlopen("libwayland-client.so.0", RTLD_NOW | RTLD_NOLOAD);
         if (!lib)
             lib = dlopen("libwayland-client.so.0", RTLD_NOW);
         if (!lib)
-            return false;
+            return nullptr;
         auto create_queue = reinterpret_cast<void *(*)(void *)>(dlsym(lib, "wl_display_create_queue"));
         auto create_wrapper = reinterpret_cast<void *(*)(void *)>(dlsym(lib, "wl_proxy_create_wrapper"));
         auto set_queue = reinterpret_cast<void (*)(void *, void *)>(dlsym(lib, "wl_proxy_set_queue"));
         auto marshal_constructor = reinterpret_cast<void *(*)(void *, uint32_t, const void *, ...)>(
                 dlsym(lib, "wl_proxy_marshal_constructor"));
-        auto add_listener
-                = reinterpret_cast<int (*)(void *, void (**)(void), void *)>(dlsym(lib, "wl_proxy_add_listener"));
         auto roundtrip_queue = reinterpret_cast<int (*)(void *, void *)>(dlsym(lib, "wl_display_roundtrip_queue"));
-        auto proxy_destroy = reinterpret_cast<void (*)(void *)>(dlsym(lib, "wl_proxy_destroy"));
         auto wrapper_destroy = reinterpret_cast<void (*)(void *)>(dlsym(lib, "wl_proxy_wrapper_destroy"));
         auto queue_destroy = reinterpret_cast<void (*)(void *)>(dlsym(lib, "wl_event_queue_destroy"));
         const void *registry_interface = dlsym(lib, "wl_registry_interface");
-        if (!create_queue || !create_wrapper || !set_queue || !marshal_constructor || !add_listener || !roundtrip_queue
-            || !proxy_destroy || !wrapper_destroy || !queue_destroy || !registry_interface)
-            return false;
-        void *queue = create_queue(display);
+        auto *g = new WaylandGlobals;
+        g->display = display;
+        g->dispatch_queue_pending
+                = reinterpret_cast<int (*)(void *, void *)>(dlsym(lib, "wl_display_dispatch_queue_pending"));
+        g->marshal_constructor_versioned = reinterpret_cast<void *(*)(void *, uint32_t, const void *, uint32_t, ...)>(
+                dlsym(lib, "wl_proxy_marshal_constructor_versioned"));
+        g->add_listener
+                = reinterpret_cast<int (*)(void *, void (**)(void), void *)>(dlsym(lib, "wl_proxy_add_listener"));
+        if (!create_queue || !create_wrapper || !set_queue || !marshal_constructor || !roundtrip_queue
+            || !wrapper_destroy || !queue_destroy || !registry_interface || !g->dispatch_queue_pending
+            || !g->marshal_constructor_versioned || !g->add_listener) {
+            delete g;
+            return nullptr;
+        }
+        g->queue = create_queue(display);
         void *wrapper = create_wrapper(display);
-        if (!queue || !wrapper)
-            return false;
-        set_queue(wrapper, queue);
+        if (!g->queue || !wrapper) {
+            if (wrapper)
+                wrapper_destroy(wrapper);
+            if (g->queue)
+                queue_destroy(g->queue);
+            delete g;
+            return nullptr;
+        }
+        set_queue(wrapper, g->queue);
         // wl_display.get_registry is request 1; its new_id argument is null.
         void *registry = marshal_constructor(wrapper, 1, registry_interface, nullptr);
-        bool found = false;
-        static const WlRegistryListener listener {
-                [](void *data, void *, uint32_t, const char *interface, uint32_t) {
-                    if (interface && std::strcmp(interface, "zwlr_layer_shell_v1") == 0)
-                        *static_cast<bool *>(data) = true;
-                },
-                [](void *, void *, uint32_t) {
-                    // (A global went away: nothing to look for.)
-                },
-        };
-        if (registry) {
-            add_listener(registry, reinterpret_cast<void (**)(void)>(const_cast<WlRegistryListener *>(&listener)),
-                         &found);
-            roundtrip_queue(display, queue);
-            proxy_destroy(registry);
-        }
         wrapper_destroy(wrapper);
-        queue_destroy(queue);
-        return found;
+        if (!registry) {
+            queue_destroy(g->queue);
+            delete g;
+            return nullptr;
+        }
+        g->add_listener(registry,
+                        reinterpret_cast<void (**)(void)>(const_cast<WlRegistryListener *>(&globals_listener)), g);
+        // The globals, then the bound output order's first list. Kept for the
+        // process (the registry and the order object stay on our queue).
+        roundtrip_queue(display, g->queue);
+        roundtrip_queue(display, g->queue);
+        return g;
 #else
-        return false;
+        return nullptr;
 #endif
     }();
-    return has;
+    return globals;
+}
+
+// Whether the Wayland compositor offers wlr-layer-shell. A compositor without
+// it (Weston, WSLg's) would make every "layer" window an ordinary one that it
+// focuses when mapped: a banner that steals the keyboard.
+bool compositor_has_layer_shell()
+{
+    const WaylandGlobals *g = wayland_globals();
+    return g && g->layer_shell;
+}
+
+// The desktop's primary output on KDE Plasma (Wayland): the first output its
+// kde_output_order_v1 names (System Settings' "Primary"; Qt doesn't read it,
+// so QGuiApplication::primaryScreen() is just the first output there). The
+// order's events that Qt's event thread has read since are applied first (the
+// order can change); empty where the compositor doesn't offer it.
+QString kde_primary_output()
+{
+    WaylandGlobals *g = wayland_globals();
+    if (!g)
+        return {};
+    g->dispatch_queue_pending(g->display, g->queue);
+    return g->order.isEmpty() ? QString() : g->order.first();
+}
+
+// The desktop's primary screen, as Teams uses Windows' primary monitor for
+// its toasts: KDE Plasma's primary (its output order) on Wayland; on other
+// Wayland compositors (Hyprland, Sway, ...), which have no primary output,
+// the leftmost one (then the topmost), since Qt's primaryScreen() there is
+// only the first output the compositor announced; on X11 RandR's primary
+// (Qt's primaryScreen()). `rule` names the rule that picked it.
+QScreen *desktop_primary_screen(QString *rule = nullptr)
+{
+    if (QGuiApplication::platformName().startsWith(QLatin1String("wayland"))) {
+        const QString name = kde_primary_output();
+        if (!name.isEmpty())
+            for (QScreen *sc : QGuiApplication::screens())
+                if (sc && sc->name() == name) {
+                    if (rule)
+                        *rule = QStringLiteral("KDE's primary output");
+                    return sc;
+                }
+        QScreen *left = nullptr;
+        for (QScreen *sc : QGuiApplication::screens()) {
+            if (!sc)
+                continue;
+            const QPoint p = sc->geometry().topLeft(), q = left ? left->geometry().topLeft() : QPoint();
+            if (!left || p.x() < q.x() || (p.x() == q.x() && p.y() < q.y()))
+                left = sc;
+        }
+        if (left) {
+            if (rule)
+                *rule = QStringLiteral("leftmost output");
+            return left;
+        }
+    }
+    if (rule)
+        *rule = QStringLiteral("Qt's primary screen");
+    return QGuiApplication::primaryScreen();
 }
 
 // LayerShellQt, where the compositor has a layer shell: never on GNOME
@@ -427,6 +571,10 @@ const LayerShell *layer_shell()
                 = reinterpret_cast<void (*)(void *, int32_t)>(sym("_ZN12LayerShellQt6Window16setExclusiveZoneEi"));
         ls.setScreenConfiguration = reinterpret_cast<void (*)(void *, int)>(
                 sym("_ZN12LayerShellQt6Window22setScreenConfigurationENS0_19ScreenConfigurationE"));
+        ls.setScreen
+                = reinterpret_cast<void (*)(void *, QScreen *)>(sym("_ZN12LayerShellQt6Window9setScreenEP7QScreen"));
+        ls.setWantsToBeOnActiveScreen = reinterpret_cast<void (*)(void *, bool)>(
+                sym("_ZN12LayerShellQt6Window26setWantsToBeOnActiveScreenEb"));
         return ls.get && ls.setAnchors && ls.setMargins && ls.setLayer && ls.setKeyboardInteractivity
                 && ls.setActivateOnShow && ls.setScope;
     }();
@@ -442,6 +590,88 @@ QWindow *window_titled(const char *title)
         if (w && w->title() == t)
             return w;
     return nullptr;
+}
+
+// X11: the window you were typing in when a banner took the keyboard, given
+// the keyboard back when the banner lets it go. Qt moves the keyboard to a
+// window itself (SetInputFocus) only when it takes it from one of that
+// window's transients, and the banner is the main window's transient only
+// while it holds the keyboard (NotificationBanners.qml; issue #401), which
+// ends as it lets go; otherwise Qt asks the window manager
+// (_NET_ACTIVE_WINDOW), which still counts the main window as active (the
+// banner is override-redirect) and does nothing, so the keys went nowhere.
+// Moving the keyboard between our own windows while one of them holds it is
+// ours to do (ICCCM 4.1.7).
+QPointer<QWindow> &banner_keys_from()
+{
+    static QPointer<QWindow> from;
+    return from;
+}
+void x11_give_keyboard(QWindow *to, QWindow *from)
+{
+#if QT_CONFIG(xcb)
+    auto *x11 = qGuiApp ? qGuiApp->nativeInterface<QNativeInterface::QX11Application>() : nullptr;
+    xcb_connection_t *c = x11 ? x11->connection() : nullptr;
+    void *lib = c ? dlopen("libxcb.so.1", RTLD_NOW | RTLD_NOLOAD) : nullptr;
+    if (!lib)
+        return;
+    struct XcbCookie
+    {
+        unsigned int sequence;
+    };
+    struct XcbInputFocusReply
+    {
+        uint8_t response_type;
+        uint8_t revert_to;
+        uint16_t sequence;
+        uint32_t length;
+        uint32_t focus;
+    };
+    struct XcbQueryTreeReply
+    {
+        uint8_t response_type;
+        uint8_t pad0;
+        uint16_t sequence;
+        uint32_t length;
+        uint32_t root;
+        uint32_t parent;
+    };
+    auto get_input_focus = reinterpret_cast<XcbCookie (*)(xcb_connection_t *)>(dlsym(lib, "xcb_get_input_focus"));
+    auto get_input_focus_reply = reinterpret_cast<XcbInputFocusReply *(*)(xcb_connection_t *, XcbCookie, void **)>(
+            dlsym(lib, "xcb_get_input_focus_reply"));
+    auto query_tree = reinterpret_cast<XcbCookie (*)(xcb_connection_t *, uint32_t)>(dlsym(lib, "xcb_query_tree"));
+    auto query_tree_reply = reinterpret_cast<XcbQueryTreeReply *(*)(xcb_connection_t *, XcbCookie, void **)>(
+            dlsym(lib, "xcb_query_tree_reply"));
+    auto set_input_focus = reinterpret_cast<XcbCookie (*)(xcb_connection_t *, uint8_t, uint32_t, uint32_t)>(
+            dlsym(lib, "xcb_set_input_focus"));
+    auto flush = reinterpret_cast<int (*)(xcb_connection_t *)>(dlsym(lib, "xcb_flush"));
+    if (!get_input_focus || !get_input_focus_reply || !query_tree || !query_tree_reply || !set_input_focus || !flush)
+        return;
+    // Only while the keyboard is still the banner's, or nobody's (None 0,
+    // PointerRoot 1, or the root window it reverts to when the banner
+    // unmaps first): Qt's focus window is null too when you switched to
+    // another application, and that switch stands.
+    const uint32_t banner = from ? static_cast<uint32_t>(from->winId()) : 0;
+    XcbInputFocusReply *r = get_input_focus_reply(c, get_input_focus(c), nullptr);
+    const uint32_t now = r ? r->focus : 0;
+    std::free(r);
+    uint32_t root = 0;
+    if (now > 1 && now != banner) {
+        XcbQueryTreeReply *t = query_tree_reply(c, query_tree(c, static_cast<uint32_t>(to->winId())), nullptr);
+        root = t ? t->root : 0;
+        std::free(t);
+    }
+    if (now > 1 && now != banner && now != root) {
+        qInfo("banner keyboard: left where it went (window 0x%x)", now);
+        return;
+    }
+    // (revert to the parent, as Qt's own; the current server time)
+    set_input_focus(c, 2, static_cast<uint32_t>(to->winId()), 0);
+    flush(c);
+#else
+    Q_UNUSED(to);
+    Q_UNUSED(from);
+#endif
 }
 
 } // namespace
@@ -479,7 +709,10 @@ extern "C" bool ost_banner_prepare(const char *title) noexcept
     void *s = ls->get(w);
     if (!s)
         return false;
-    ls->setLayer(s, 2); // LayerTop
+    // Above full-screen windows too: Teams 26334's toast shows over a
+    // full-screen window on the primary monitor (testpc2, 2026-12-12), and
+    // KWin keeps the top layer under one.
+    ls->setLayer(s, 3); // LayerOverlay
     // No keyboard at all until you ask for it (ost_banner_keys): KWin
     // focuses an on-demand layer surface as it maps, which took the
     // keyboard from the window you type in.
@@ -491,14 +724,30 @@ extern "C" bool ost_banner_prepare(const char *title) noexcept
 
 // Let the banner window titled `title` take the keyboard (`on`: Ctrl+Alt+T,
 // a click in Send a quick reply) or refuse it again (Wayland layer shell).
+// On X11, the window it took the keyboard from gets it back as it lets go,
+// unless the keyboard has gone elsewhere already (a click in another
+// window, a switch to another application).
 extern "C" void ost_banner_keys(const char *title, bool on) noexcept
 {
     if (!onGuiThread())
         return;
+    QWindow *w = window_titled(title);
+    if (QGuiApplication::platformName() == QLatin1String("xcb")) {
+        QWindow *focus = QGuiApplication::focusWindow();
+        if (on) {
+            if (focus && focus != w)
+                banner_keys_from() = focus;
+            return;
+        }
+        QWindow *back = banner_keys_from();
+        banner_keys_from() = nullptr;
+        if (back && back->isVisible() && (!focus || focus == w))
+            x11_give_keyboard(back, w);
+        return;
+    }
     const LayerShell *ls = layer_shell();
     if (!ls || !QGuiApplication::platformName().startsWith(QLatin1String("wayland")))
         return;
-    QWindow *w = window_titled(title);
     void *s = w ? ls->get(w) : nullptr;
     if (s)
         ls->setKeyboardInteractivity(s, on ? 2 : 0); // OnDemand : None
@@ -515,11 +764,18 @@ extern "C" void ost_banner_place(const char *title, const char *corner, int marg
         return;
     const QByteArray c(corner);
     const bool top = c.startsWith('T'), left = c.endsWith('L');
+    // Teams' toasts show in the primary monitor's corner wherever the main
+    // window is, and stay there when the window moves to another monitor
+    // (Teams 26304 on testpc2 with two monitors, 2026-12-12; issue #401).
+    QString rule;
+    QScreen *primary = desktop_primary_screen(&rule);
     if (QGuiApplication::platformName() == QLatin1String("xcb")) {
-        QScreen *screen = w->screen() ? w->screen() : QGuiApplication::primaryScreen();
+        QScreen *screen = primary ? primary : w->screen();
         // No screen at all (every output unplugged): nowhere to put it.
         if (!screen)
             return;
+        if (w->screen() != screen)
+            w->setScreen(screen);
         const QRect area = screen->availableGeometry();
         const int x = left ? area.left() : area.right() + 1 - w->width();
         const int y = top ? area.top() + margin : area.bottom() + 1 - margin - w->height();
@@ -533,6 +789,30 @@ extern "C" void ost_banner_place(const char *title, const char *corner, int marg
     void *s = ls->get(w);
     if (!s)
         return;
+    // Its output: the primary monitor, named to LayerShellQt (6.6: an
+    // explicit screen, not the active one, which follows the main window:
+    // live on KDE Plasma 2026-12-12); before 6.6, the QWindow's screen
+    // (ScreenFromQWindow, 0), set before the surface first maps.
+    // (Logged when the output it picks changes.)
+    static QString last;
+    const QString picked = QStringLiteral("%1 (%2; LayerShellQt 6.6 calls: %3)")
+                                   .arg(primary ? primary->name() : QStringLiteral("none"), rule,
+                                        ls->setScreen && ls->setWantsToBeOnActiveScreen ? QStringLiteral("yes")
+                                                                                        : QStringLiteral("no"));
+    if (picked != last) {
+        last = picked;
+        qInfo("banner output: %s", qPrintable(picked));
+    }
+    if (ls->setWantsToBeOnActiveScreen)
+        ls->setWantsToBeOnActiveScreen(s, false);
+    if (ls->setScreen && primary) {
+        ls->setScreen(s, primary);
+    } else {
+        if (primary && !w->isVisible() && w->screen() != primary)
+            w->setScreen(primary);
+        if (ls->setScreenConfiguration)
+            ls->setScreenConfiguration(s, 0);
+    }
     // Anchors: top 1, bottom 2, left 4, right 8.
     ls->setAnchors(s, (top ? 1 : 2) | (left ? 4 : 8));
     ls->setMargins(s, QMargins(0, top ? margin : 0, 0, top ? 0 : margin));

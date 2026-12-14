@@ -294,6 +294,7 @@ unsafe extern "C" fn ost_clip_mask_frame(p: *mut core::ffi::c_void, rgb: *const 
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

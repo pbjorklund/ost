@@ -517,3 +517,7 @@ async fn c() {
         ]
     );
 }
+
+#[cfg(test)]
+#[path = "call_slot_scopes_strip_tests.rs"]
+mod strip_tests;

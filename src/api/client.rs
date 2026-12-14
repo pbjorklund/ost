@@ -9,6 +9,53 @@ use crate::auth::token_hosts::{self, Audience};
 use crate::config::Config;
 use crate::net::TimedSend;
 
+/// Whether sign-in errors use the desktop app's words. The TUI and
+/// teams-cli tell someone to run `teams-cli login`; the desktop app signs
+/// in in its own window, so it says so instead (and tells "not signed in"
+/// apart from "expired"). The desktop app sets it at start
+/// ([`use_desktop_wording`]).
+static DESKTOP_WORDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Word sign-in errors for the desktop app from now on (see
+/// [`DESKTOP_WORDING`]).
+pub fn use_desktop_wording() {
+    DESKTOP_WORDING.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub(crate) fn desktop_wording() -> bool {
+    DESKTOP_WORDING.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The error when the stored sign-in needs renewing and has no refresh
+/// token. The TUI and teams-cli keep their wording; the desktop app tells
+/// "never signed in" (no token at all, a fresh profile) apart from
+/// "expired", and doesn't name teams-cli.
+fn no_refresh_token_message(desktop: bool, has_access_token: bool) -> &'static str {
+    match (desktop, has_access_token) {
+        (false, _) => "Token expired and no refresh token. Run 'teams-cli login'.",
+        (true, false) => "Not signed in.",
+        (true, true) => "The sign-in has expired and can't be renewed. Sign in to OST again.",
+    }
+}
+
+/// The end of a sign-in error: how to sign in again.
+pub(crate) fn sign_in_again() -> &'static str {
+    if desktop_wording() {
+        "Sign in to OST again."
+    } else {
+        "Run 'teams-cli login'."
+    }
+}
+
+/// The end of a "no token" error: how to sign in.
+pub(crate) fn sign_in_first() -> &'static str {
+    if desktop_wording() {
+        "Sign in to OST first."
+    } else {
+        "Run 'teams-cli login' first."
+    }
+}
+
 const GRAPH_BASE: &str = "https://graph.microsoft.com/v1.0";
 /// Teams web's User-Agent on Linux. AMS reads the platform from its
 /// `Teams/{version}/{platform}` part; SharePoint words friendly dates only
@@ -113,14 +160,20 @@ impl TeamsClient {
                         tracing::info!("Token refreshed");
                     }
                     Ok(false) => {
-                        bail!("No refresh token available. Run 'teams-cli login'.");
+                        bail!("No refresh token available. {}", sign_in_again());
                     }
                     Err(e) => {
-                        bail!("Token refresh failed: {:#}. Run 'teams-cli login'.", e);
+                        bail!("Token refresh failed: {:#}. {}", e, sign_in_again());
                     }
                 }
             } else {
-                bail!("Token expired and no refresh token. Run 'teams-cli login'.");
+                bail!(
+                    "{}",
+                    no_refresh_token_message(
+                        desktop_wording(),
+                        config.get_access_token().is_some()
+                    )
+                );
             }
         }
 
@@ -136,6 +189,7 @@ impl TeamsClient {
     /// A client over `config` as it is (no refresh), through this thread's
     /// test server ([`crate::test_support::MockServer`]).
     #[cfg(any(test, feature = "test-support"))]
+    #[cfg_attr(ost_coverage, coverage(off))]
     pub(crate) fn for_tests(config: Config) -> Self {
         Self {
             http: token_hosts::http_client(),
@@ -147,9 +201,9 @@ impl TeamsClient {
         let token = self
             .config
             .get_graph_token()
-            .context("No Graph token. Run 'teams-cli login' first.")?;
+            .with_context(|| format!("No Graph token. {}", sign_in_first()))?;
         if token.is_expired() {
-            bail!("Graph token expired. Run 'teams-cli login'.");
+            bail!("Graph token expired. {}", sign_in_again());
         }
         Ok(token.token)
     }
@@ -161,9 +215,9 @@ impl TeamsClient {
         let token = self
             .config
             .get_access_token()
-            .context("Not signed in. Run 'teams-cli login' first.")?;
+            .with_context(|| format!("Not signed in. {}", sign_in_first()))?;
         if token.is_expired() {
-            bail!("Access token expired. Run 'teams-cli login'.");
+            bail!("Access token expired. {}", sign_in_again());
         }
         Ok(token.token)
     }
@@ -177,9 +231,9 @@ impl TeamsClient {
         let token = self
             .config
             .get_skype_token()
-            .context("No Skype token. Run 'teams-cli login' first.")?;
+            .with_context(|| format!("No Skype token. {}", sign_in_first()))?;
         if token.is_expired() {
-            bail!("Skype token expired. Run 'teams-cli login'.");
+            bail!("Skype token expired. {}", sign_in_again());
         }
         Ok(token.token)
     }
@@ -616,8 +670,7 @@ impl TeamsClient {
             .get(url)
             .header("Authentication", format!("skypetoken={}", token));
         let resp = self
-            .chat_product(resp)
-            .send_timed()
+            .chat_send(url, self.chat_product(resp))
             .await
             .with_context(|| format!("Chat GET {} failed", url))?;
 
@@ -637,10 +690,11 @@ impl TeamsClient {
             .http
             .get(url)
             .header("Authentication", format!("skypetoken={}", token));
-        let resp = headers
+        let req = headers
             .iter()
-            .fold(self.chat_product(req), |r, (k, v)| r.header(*k, *v))
-            .send_timed()
+            .fold(self.chat_product(req), |r, (k, v)| r.header(*k, *v));
+        let resp = self
+            .chat_send(url, req)
             .await
             .with_context(|| format!("Chat GET {} failed", url))?;
         check_response(resp, url).await
@@ -662,8 +716,7 @@ impl TeamsClient {
             .header("Authentication", format!("skypetoken={}", token))
             .json(body);
         let resp = self
-            .chat_product(resp)
-            .send_timed()
+            .chat_send(url, self.chat_product(resp))
             .await
             .with_context(|| format!("Chat POST {} failed", url))?;
 
@@ -683,8 +736,7 @@ impl TeamsClient {
             .header("Content-Type", "application/json")
             .body(body.to_string());
         let resp = self
-            .chat_product(resp)
-            .send_timed()
+            .chat_send(url, self.chat_product(resp))
             .await
             .with_context(|| format!("Chat POST {} failed", url))?;
         check_response(resp, url).await
@@ -711,6 +763,8 @@ impl TeamsClient {
         for (k, v) in headers {
             req = req.header(*k, *v);
         }
+        // (Not through the shared throttle: the send pipeline keeps Teams'
+        // own per-message retry, Retry-After included.)
         req.send_timed()
             .await
             .with_context(|| format!("Chat POST {} failed", url))
@@ -925,11 +979,12 @@ impl TeamsClient {
             .request(method.clone(), url)
             .header("Authentication", format!("skypetoken={}", token));
         let req = self.chat_product(req);
-        let resp = headers
+        let req = headers
             .iter()
             .fold(req, |r, (k, v)| r.header(*k, *v))
-            .json(body)
-            .send_timed()
+            .json(body);
+        let resp = self
+            .chat_send(url, req)
             .await
             .with_context(|| format!("Chat {} {} failed", method, url))?;
         check_response(resp, url).await
@@ -951,11 +1006,144 @@ impl TeamsClient {
             .header("Authentication", format!("skypetoken={}", token))
             .json(body);
         let resp = self
-            .chat_product(resp)
-            .send_timed()
+            .chat_send(url, self.chat_product(resp))
             .await
             .with_context(|| format!("Chat {} {} failed", method, url))?;
         check_response(resp, url).await
+    }
+
+    /// Send a chat-service request through the service's shared throttle
+    /// ([`chat_gate`]): while the service has asked for a wait (a 429), a
+    /// call waits out the last two seconds of it or is refused at once as
+    /// throttled (an [`HttpError`] 429 with the time left), without
+    /// reaching the service; a reply's status opens or closes it again.
+    async fn chat_send(
+        &self,
+        url: &str,
+        req: reqwest::RequestBuilder,
+    ) -> Result<reqwest::Response> {
+        chat_gate::admit(url).await?;
+        let resp = req.send_timed().await?;
+        chat_gate::note(url, resp.status().as_u16(), retry_after(resp.headers()));
+        Ok(resp)
+    }
+}
+
+/// The chat service's throttle as Teams honours it (TASK-0728): its
+/// retry policy waits after a 429 for the reply's `Retry-After`, or for
+/// its own backoff when there is none (`0.5 × 4^n` s plus up to `2^n`
+/// s, at most 144 s; 26304's `nextDelay`), before the next call. Teams'
+/// calls share one service, so one 429 holds back every caller here:
+/// a host's gate stays closed until then, and each further 429 in a row
+/// lengthens it. Any other reply opens it.
+pub mod chat_gate {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+
+    struct Gate {
+        until: Instant,
+        refusals: u32,
+    }
+
+    static GATES: Mutex<Option<HashMap<String, Gate>>> = Mutex::new(None);
+
+    /// A wait this short is waited out rather than refused.
+    const WAIT_OUT: Duration = Duration::from_secs(2);
+    const MAX_BACKOFF: Duration = Duration::from_secs(144);
+
+    /// The gate a URL goes through: its scheme, host and port (in a test,
+    /// with the test's own server, so tests running side by side don't
+    /// share one).
+    fn key(url: &str) -> String {
+        let k = url::Url::parse(url)
+            .map(|u| {
+                format!(
+                    "{}://{}:{}",
+                    u.scheme(),
+                    u.host_str().unwrap_or_default(),
+                    u.port_or_known_default().unwrap_or(0)
+                )
+            })
+            .unwrap_or_default();
+        #[cfg(any(test, feature = "test-support"))]
+        if let Some(addr) = crate::auth::token_hosts::test_route::addr() {
+            return format!("{k}@{addr}");
+        }
+        k
+    }
+
+    /// Teams' backoff after the `n`th 429 in a row that named no wait
+    /// (without its random part: the low end of each step).
+    pub fn backoff(n: u32) -> Duration {
+        let e = n.saturating_sub(1).min(8) as i32;
+        let secs = 0.5 * 4f64.powi(e) + 0.5 * 2f64.powi(e);
+        Duration::from_secs_f64(secs).min(MAX_BACKOFF)
+    }
+
+    /// How long the gate for `url` stays closed from now (zero: open).
+    pub fn remaining(url: &str) -> Duration {
+        let now = Instant::now();
+        GATES
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .and_then(|m| m.get(&key(url)))
+            .map_or(Duration::ZERO, |g| g.until.saturating_duration_since(now))
+    }
+
+    /// Before a call: wait out a short rest, or refuse it as throttled.
+    /// (After a wait the gate is looked at again: another call's 429 may
+    /// have lengthened it meanwhile.)
+    pub async fn admit(url: &str) -> anyhow::Result<()> {
+        let mut left = remaining(url);
+        while !left.is_zero() && left <= WAIT_OUT {
+            tokio::time::sleep(left).await;
+            left = remaining(url);
+        }
+        if left.is_zero() {
+            return Ok(());
+        }
+        Err(super::HttpError {
+            status: 429,
+            url: url.to_string(),
+            body: format!(
+                "throttled: the chat service asked to wait {} s more",
+                left.as_secs()
+            ),
+            retry_after: Some(left),
+        }
+        .into())
+    }
+
+    /// After a reply: a 429 closes the gate (for its Retry-After, else the
+    /// backoff); anything else opens it once its wait is over.
+    pub fn note(url: &str, status: u16, retry_after: Option<Duration>) {
+        let mut gates = GATES.lock().unwrap_or_else(|e| e.into_inner());
+        let gates = gates.get_or_insert_with(HashMap::new);
+        let k = key(url);
+        if status != 429 {
+            // (Only a gate whose wait is over opens: an answer to a call
+            // sent before another call's 429 doesn't end that wait.)
+            if gates.get(&k).is_some_and(|g| Instant::now() >= g.until) {
+                gates.remove(&k);
+            }
+            return;
+        }
+        let refusals = gates.get(&k).map_or(0, |g| g.refusals) + 1;
+        let wait = retry_after
+            .unwrap_or_else(|| backoff(refusals))
+            .min(super::RETRY_AFTER_CAP);
+        tracing::warn!(
+            "chat service throttled ({k}): holding calls for {} ms",
+            wait.as_millis()
+        );
+        // (Never shorter than a wait already running: an earlier 429 may
+        // have asked for longer.)
+        let until = gates.get(&k).map_or(Instant::now() + wait, |g| {
+            g.until.max(Instant::now() + wait)
+        });
+        gates.insert(k, Gate { until, refusals });
     }
 }
 
@@ -963,6 +1151,12 @@ impl TeamsClient {
 async fn check_response(resp: reqwest::Response, url: &str) -> Result<reqwest::Response> {
     let status = resp.status();
     if status == reqwest::StatusCode::UNAUTHORIZED {
+        if desktop_wording() {
+            bail!(
+                "401 Unauthorized for {}. The sign-in may be invalid: sign in to OST again.",
+                url
+            );
+        }
         bail!(
             "401 Unauthorized for {}. Token may be invalid -- run 'teams-cli login'.",
             url
@@ -1034,6 +1228,17 @@ const RETRY_AFTER_CAP: std::time::Duration = std::time::Duration::from_secs(24 *
 /// fails the request.
 const MAX_RETRY_AFTER: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// Whether `e` is a throttle (HTTP 429) under whatever context wraps it:
+/// a service's answer, or the shared chat-service gate refusing at once
+/// (whose error a caller such as `chat_get` wraps, so its outer text
+/// doesn't say 429).
+pub fn is_throttled(e: &anyhow::Error) -> bool {
+    match e.chain().find_map(|c| c.downcast_ref::<HttpError>()) {
+        Some(h) => h.status == 429,
+        None => format!("{e:#}").contains("HTTP 429"),
+    }
+}
+
 /// How long to wait before asking again after the error `e`: for a
 /// throttled request (HTTP 429), the `Retry-After` it gave, else
 /// `fallback`. `None` for any other error, or for a wait longer than
@@ -1081,9 +1286,28 @@ where
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn the_desktop_app_words_a_missing_sign_in_without_teams_cli() {
+        // The TUI and teams-cli keep theirs.
+        for signed_in in [false, true] {
+            assert_eq!(
+                no_refresh_token_message(false, signed_in),
+                "Token expired and no refresh token. Run 'teams-cli login'."
+            );
+        }
+        // The desktop app: a fresh profile isn't "expired".
+        assert_eq!(no_refresh_token_message(true, false), "Not signed in.");
+        let expired = no_refresh_token_message(true, true);
+        assert!(
+            expired.contains("expired") && !expired.contains("teams-cli"),
+            "{expired}"
+        );
+    }
 
     fn throttled(retry_after: Option<Duration>) -> anyhow::Error {
         anyhow::Error::new(HttpError {
@@ -1093,6 +1317,25 @@ mod tests {
             retry_after,
         })
         .context("Group members unavailable")
+    }
+
+    /// TASK-0728 (Codex on #457): a throttle is one under any context, as
+    /// a gate refusal wrapped by chat_get; other errors aren't.
+    #[test]
+    fn a_wrapped_throttle_is_still_a_throttle() {
+        let e = throttled(None).context("Chat GET https://chat/x failed");
+        assert!(!e.to_string().contains("HTTP 429"));
+        assert!(is_throttled(&e));
+        assert!(is_throttled(&anyhow::anyhow!("HTTP 429 Too Many Requests")));
+        let other = anyhow::Error::new(HttpError {
+            status: 503,
+            url: "https://chat/x".into(),
+            body: String::new(),
+            retry_after: None,
+        })
+        .context("Chat GET https://chat/x failed");
+        assert!(!is_throttled(&other));
+        assert!(!is_throttled(&anyhow::anyhow!("connection reset")));
     }
 
     #[test]

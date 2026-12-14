@@ -453,6 +453,7 @@ pub fn utf16le_with_bom(text: &str) -> Vec<u8> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

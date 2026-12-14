@@ -492,6 +492,7 @@ fn dominant_speakers(m: &Value) -> Vec<i64> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

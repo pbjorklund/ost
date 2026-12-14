@@ -233,6 +233,7 @@ impl Recorder {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use std::time::Duration;
@@ -354,3 +355,7 @@ mod tests {
         assert_eq!((base, statuses), (65535, vec![1, 1]));
     }
 }
+
+#[cfg(test)]
+#[path = "twcc_sequence_tests.rs"]
+mod sequence_tests;

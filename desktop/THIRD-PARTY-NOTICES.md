@@ -10852,7 +10852,7 @@ Paths are relative to desktop/assets.
 | `icons/window-pop-in-20.svg` | The Pop in glyph of Teams' popped-out live captions window, copied from the Teams client so the window looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `lobby/guest-*.svg` | The eight avatars Teams gives a guest its join shield flagged, copied from the Teams web client so the lobby looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
 | `dialogs/meeting-lock*.svg`, `dialogs/meeting-unlock.svg` | The illustration of Teams' "Lock the meeting?" / "Unlock the meeting" dialog, copied from the Teams client so the dialog looks the same. Not covered by an open-source licence; review before redistributing | Microsoft |
-| `fonts/selawk*.ttf` | [Selawik](https://github.com/microsoft/Selawik) 1.01 | SIL Open Font License 1.1, see `fonts/LICENSE.txt` |
+| `fonts/OSTSans-*.ttf` | OST Sans 1.0, a modified [Selawik](https://github.com/microsoft/Selawik) 1.01 (renamed; the Semibold's advance widths scaled: `fonts/FONTLOG.txt`, built by `tools/fonts/build_ost_sans.py`) | SIL Open Font License 1.1, see `fonts/OFL.txt` |
 | `fonts/CascadiaMono-Regular.ttf` | [Cascadia Code](https://github.com/microsoft/cascadia-code) 2407.24 (the code font Teams uses) | SIL Open Font License 1.1, see `fonts/CASCADIA-LICENSE.txt` |
 | `logo.svg`, `logo.png`, `../packaging/io.github.RandyNorthrup.ost.png`, `../../docs/logo_ost.png` | The OST app icon: a wide, centred "OST" plate in front of three people (one at each side, one in the middle), shaded with soft gradients in Fluent UI's brand purples, the people in pale lavender; drawn for this project by `make_logo.py` (the wordmark is Selawik Bold, outlined). It is OST's own mark, not Microsoft's: no Teams logo artwork, letterform or exact logo colours are used | MIT, as the rest of OST |
 | `../../src/api/app_permission_strings.json`, `../../src/api/app_permission_categories.json`, `../../src/api/app_locales.json` | Teams' app permission sentences (en-us), its permission category map and its locale names table, copied from the Teams client so the app details dialog reads the same. Not covered by an open-source licence; review before redistributing | Microsoft |
@@ -11129,6 +11129,7 @@ icons/call-mic.svg: 1.1.347 assets/Mic/SVG/ic_fluent_mic_20_regular.svg
 icons/call-missed-16-filled.svg: 1.1.347 assets/Call Missed/SVG/ic_fluent_call_missed_16_filled.svg
 icons/call-missed-16.svg: 1.1.347 assets/Call Missed/SVG/ic_fluent_call_missed_16_regular.svg
 icons/call-missed-20.svg: 1.1.347 assets/Call Missed/SVG/ic_fluent_call_missed_20_regular.svg
+icons/call-missed-24-filled.svg: 1.1.347 assets/Call Missed/SVG/ic_fluent_call_missed_24_filled.svg
 icons/call-monitor-20.svg: 1.1.347 assets/People/SVG/ic_fluent_people_20_filled.svg
 icons/call-more-filled.svg: 1.1.347 assets/More Horizontal/SVG/ic_fluent_more_horizontal_20_filled.svg
 icons/call-more.svg: 1.1.347 assets/More Horizontal/SVG/ic_fluent_more_horizontal_20_regular.svg
@@ -11548,6 +11549,7 @@ icons/nmc-bubbles.svg: 1.1.347 assets/Chat/SVG/ic_fluent_chat_20_regular.svg
 icons/nmc-callme.svg: 1.1.347 assets/Call/SVG/ic_fluent_call_20_regular.svg
 icons/nmc-camera-off.svg: 1.1.347 assets/Video Off/SVG/ic_fluent_video_off_20_regular.svg
 icons/nmc-camera.svg: 1.1.347 assets/Video/SVG/ic_fluent_video_20_regular.svg
+icons/nmc-captions-filled.svg: 1.1.347 assets/Closed Caption/SVG/ic_fluent_closed_caption_20_filled.svg
 icons/nmc-captions.svg: 1.1.347 assets/Closed Caption/SVG/ic_fluent_closed_caption_20_regular.svg
 icons/nmc-chat.svg: 1.1.347 assets/Chat/SVG/ic_fluent_chat_20_regular.svg
 icons/nmc-controls.svg: 1.1.347 assets/Shield Settings/SVG/ic_fluent_shield_settings_20_regular.svg
@@ -12063,10 +12065,11 @@ SOFTWARE
 NOTE: Usage of the fonts and icons referenced in Fluent UI React is subject to the terms listed at https://aka.ms/fluentui-assets-license
 ````
 
-### Selawik (fonts/LICENSE.txt)
+### OST Sans, a modified Selawik (fonts/OFL.txt)
 
 ````text
 Copyright 2015, Microsoft Corporation (www.microsoft.com), with Reserved Font Name Selawik.  All Rights Reserved.  Selawik is a trademark of Microsoft Corporation in the United States and/or other countries.
+Copyright (c) 2026 Randy Northrup, for the modifications in OST Sans (see FONTLOG.txt). OST Sans uses no Reserved Font Name.
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
@@ -12157,6 +12160,56 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+````
+
+### OST Sans's changes from Selawik (fonts/FONTLOG.txt)
+
+````text
+FONTLOG for OST Sans
+====================
+
+OST Sans is OST's user-interface font where Segoe UI (Teams' font, which
+can't be redistributed) isn't installed. It is a modified version of
+Selawik 1.01 by Microsoft Corporation (https://github.com/microsoft/Selawik),
+under the SIL Open Font License 1.1 (OFL.txt). "Selawik" is a Reserved Font
+Name, so the modified fonts carry a new name.
+
+Why
+---
+Measured over 1,200 of OST's own UI strings at 12, 14 and 16 px (TASK-0724),
+Selawik's Regular and Bold advance widths match Segoe UI's to 0.1 %, as
+Teams desktop 26334 lays them out. Selawik Semibold runs 1.6 to 1.9 % wide:
+a 2.3-2.7 px mean difference per string. OST Sans makes that up.
+
+Changes from Selawik 1.01 (TASK-0727)
+-------------------------------------
+- All five files are renamed (name IDs 1, 3, 4, 6, 16): "Selawik" becomes
+  "OST Sans", "Selawik-*" becomes "OSTSans-*", and the files are
+  OSTSans-{Regular,Semibold,Bold,Semilight,Light}.ttf.
+- Name ID 0 keeps Microsoft's copyright notice and adds ours for the
+  modifications. Name ID 5 adds "OST Sans 1.0", and name ID 10 describes the
+  change. Name ID 7 (Selawik's trademark notice) is dropped, because the name
+  isn't used. Name IDs 13 and 14 (the OFL) are unchanged.
+- OSTSans-Semibold only: every advance width is scaled by 1/1.0165 and
+  rounded to whole font units. hhea.advanceWidthMax and OS/2.xAvgCharWidth
+  are recomputed. Glyph outlines, side bearings, kerning (GPOS) and
+  substitutions are untouched.
+- The DSIG table is dropped from every file, because Microsoft's signature
+  doesn't cover modified files.
+- Every other table is as upstream. Regular, Bold, Semilight and Light keep
+  Selawik's advance widths byte for byte (tools/fonts/test_ost_sans.py checks
+  this).
+
+How it's built
+--------------
+tools/fonts/build_ost_sans.py, with fontTools pinned by hash in
+tools/fonts/requirements.txt. It reads the upstream files in
+tools/fonts/upstream/, checks each against its pinned SHA-256, writes the
+five files here, and records their hashes in tools/fonts/ost-sans.sha256. The
+build is reproducible: the same inputs give byte-identical outputs, with
+head.modified kept as upstream's.
+
+1.0 (2026-12-12): first release.
 ````
 
 ### Cascadia Code (fonts/CASCADIA-LICENSE.txt)

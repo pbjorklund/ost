@@ -69,7 +69,7 @@ Flickable {
     /// CallsView's).
     property var callFromLines: []
     // (The theme and the backend, looked up once.)
-    readonly property var skin: theme
+    readonly property Theme skin: theme
     readonly property var api: backend
     /// The people you take calls for ([{id, name}]).
     property var delegators: []
@@ -159,9 +159,9 @@ Flickable {
     Rectangle {
         id: nameBox
         x: 16; y: 18; width: 347.3; height: Math.max(33.3, chipFlow.implicitHeight + 7.3); radius: 4
-        color: theme.hc(theme.dark ? "#2E2E2E" : "#F0F0F0", "#000000")
-        border.color: theme.highContrast ? theme.stroke : "transparent"
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: theme.brand; visible: nameField.activeFocus }
+        color: root.skin.hc(root.skin.dark ? "#2E2E2E" : "#F0F0F0", "#000000")
+        border.color: root.skin.highContrast ? root.skin.stroke : "transparent"
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: root.skin.brand; visible: nameField.activeFocus }
         Flow {
             id: chipFlow
             x: 12; y: root.chosen.length ? 3.65 : 0
@@ -177,12 +177,12 @@ Flickable {
                     // the name 8 after it, the dismiss 4 after the name, 6
                     // to the edge)
                     width: 2 + 24 + 8 + chipName.implicitWidth + 4 + 12 + 6; height: 26; radius: 4
-                    color: theme.hc(theme.dark ? "#2E2E2E" : "#F0F0F0", "#000000")
+                    color: root.skin.hc(root.skin.dark ? "#2E2E2E" : "#F0F0F0", "#000000")
                     Avatar { x: 2; anchors.verticalCenter: parent.verticalCenter; size: 24; name: chip.modelData.name; photoId: chip.modelData.id }
-                    Text { id: chipName; x: 34; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: chip.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
+                    Text { id: chipName; x: 34; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: chip.modelData.name; font.family: root.skin.font; font.pixelSize: 14; color: root.skin.textStrong }
                     FluentIcon {
                         x: chipName.x + chipName.implicitWidth + 4; anchors.verticalCenter: parent.verticalCenter
-                        name: "dismiss-12"; size: 12; color: theme.textStrong
+                        name: "dismiss-12"; size: 12; color: root.skin.textStrong
                         TapHandler { onTapped: root.unpick(chip.index) }
                     }
                     Accessible.role: Accessible.Button
@@ -195,15 +195,15 @@ Flickable {
                 width: root.chosen.length ? Math.max(60, contentWidth + 8) : chipFlow.width
                 height: root.chosen.length ? 26 : 33.3
                 verticalAlignment: TextInput.AlignVCenter
-                font.family: theme.font; font.pixelSize: theme.base
-                color: theme.text
+                font.family: root.skin.font; font.pixelSize: root.skin.base
+                color: root.skin.text
                 clip: true
                 onTextEdited: if (text.trim().length > 1) searchDelay.restart()
                 Keys.onReturnPressed: root.startCall()
                 Keys.onEnterPressed: root.startCall()
                 // Backspace in an empty box takes the last person off.
                 Keys.onPressed: e => { if (e.key === Qt.Key_Backspace && text.length === 0 && root.chosen.length) { root.unpick(root.chosen.length - 1); e.accepted = true } }
-                Text { visible: !nameField.text && !root.chosen.length; anchors.verticalCenter: parent.verticalCenter; text: root.pstn ? qsTr("Type a name or number") : qsTr("Type a name"); color: theme.textStrong; font: nameField.font }
+                Text { visible: !nameField.text && !root.chosen.length; anchors.verticalCenter: parent.verticalCenter; text: root.pstn ? qsTr("Type a name or number") : qsTr("Type a name"); color: root.skin.textStrong; font: nameField.font }
                 Accessible.name: root.pstn ? qsTr("Type a name or number") : qsTr("Type a name")
             }
         }
@@ -216,8 +216,8 @@ Flickable {
         z: 10
         x: 16; y: nameBox.y + nameBox.height + 2; width: nameBox.width
         height: Math.min(240, pplCol.implicitHeight + 8); radius: 8
-        color: theme.menu
-        border.color: theme.dividerSoft
+        color: root.skin.menu
+        border.color: root.skin.dividerSoft
         Column {
             id: pplCol
             x: 4; y: 4; width: parent.width - 8
@@ -226,13 +226,13 @@ Flickable {
                 Rectangle {
                     id: hcPerson
                     required property var modelData
-                    width: pplCol.width; height: 44; radius: theme.radius
-                    color: ph.hovered ? theme.rowHover : "transparent"
+                    width: pplCol.width; height: 44; radius: root.skin.radius
+                    color: ph.hovered ? root.skin.rowHover : "transparent"
                     Avatar { x: 8; anchors.verticalCenter: parent.verticalCenter; size: 28; name: parent.modelData.name; photoId: parent.modelData.id }
                     Column {
                         x: 46; anchors.verticalCenter: parent.verticalCenter
-                        Text { textFormat: Text.PlainText; text: parent.parent.modelData.name; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(hcPerson, theme.text) }
-                        Text { textFormat: Text.PlainText; text: parent.parent.modelData.mail || parent.parent.modelData.job_title || ""; font.family: theme.font; font.pixelSize: theme.small; color: theme.onFill(hcPerson, theme.textSecondary) }
+                        Text { textFormat: Text.PlainText; text: hcPerson.modelData.name; font.family: root.skin.font; font.pixelSize: root.skin.base; color: root.skin.onFill(hcPerson, root.skin.text) }
+                        Text { textFormat: Text.PlainText; text: hcPerson.modelData.mail || hcPerson.modelData.job_title || ""; font.family: root.skin.font; font.pixelSize: root.skin.small; color: root.skin.onFill(hcPerson, root.skin.textSecondary) }
                     }
                     HoverHandler { id: ph; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.pick(parent.modelData) }
@@ -258,7 +258,7 @@ Flickable {
                 readonly property bool longPressed: hold.fired
                 x: 63.7 + (index % 3) * 96; y: Math.floor(index / 3) * 70
                 width: 60; height: 60; radius: 4
-                color: keyTap.pressed ? theme.selected : kh.hovered ? theme.rowHover : "transparent"
+                color: keyTap.pressed ? root.skin.selected : kh.hovered ? root.skin.rowHover : "transparent"
                 activeFocusOnTab: true
                 Text {
                     id: digit
@@ -268,17 +268,17 @@ Flickable {
                     text: key.modelData[0]
                     // Teams' 22.5 px digits (pixel sizes are whole numbers
                     // here): 45 px drawn at half size.
-                    font.family: theme.font; font.pixelSize: 45; font.weight: Font.DemiBold
+                    font.family: root.skin.font; font.pixelSize: 45; font.weight: Font.DemiBold
                     scale: 0.5; transformOrigin: Item.Top
-                    color: theme.onFill(key, theme.pick("#4F52B2", "#7F85F5", "#FFFFFF"))
+                    color: root.skin.onFill(key, root.skin.pick("#4F52B2", "#7F85F5", "#FFFFFF"))
                 }
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
                     y: 38.9
                     textFormat: Text.PlainText
                     text: key.modelData[1]
-                    font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold
-                    color: theme.onFill(key, theme.pick("#4F52B2", "#7F85F5", "#FFFFFF"))
+                    font.family: root.skin.font; font.pixelSize: 10; font.weight: Font.DemiBold
+                    color: root.skin.onFill(key, root.skin.pick("#4F52B2", "#7F85F5", "#FFFFFF"))
                 }
                 HoverHandler { id: kh; cursorShape: Qt.PointingHandCursor }
                 // Holding 0 for a second types "+" (Teams' longKeyPressTimer).
@@ -360,16 +360,16 @@ Flickable {
     // Parked calls (Teams' UnparkCallButtonRenderer: an Enterprise Voice
     // user whose call park policy allows it), under a divider.
     readonly property bool parkShown: policy.park === true && policy.ev === true
-    Rectangle { visible: root.parkShown; x: 16; y: callButton.y + 50; width: 347.3; height: 1; color: theme.pick("#F0F0F0", "#2E2E2E", "#FFFFFF") }
+    Rectangle { visible: root.parkShown; x: 16; y: callButton.y + 50; width: 347.3; height: 1; color: root.skin.pick("#F0F0F0", "#2E2E2E", "#FFFFFF") }
     Rectangle {
         id: parkButton
         visible: root.parkShown
         y: callButton.y + 74.7
         anchors.horizontalCenter: callButton.horizontalCenter
         width: parkText.implicitWidth + 40; height: 31.3; radius: 4
-        color: pkh.hovered ? theme.rowHover : theme.input
-        border.color: theme.stroke
-        Text { id: parkText; anchors.centerIn: parent; text: qsTr("Parked calls"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(parkButton, theme.text) }
+        color: pkh.hovered ? root.skin.rowHover : root.skin.input
+        border.color: root.skin.stroke
+        Text { id: parkText; anchors.centerIn: parent; text: qsTr("Parked calls"); font.family: root.skin.font; font.pixelSize: root.skin.base; font.weight: Font.DemiBold; color: root.skin.onFill(parkButton, root.skin.text) }
         HoverHandler { id: pkh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.unpark() }
         Accessible.role: Accessible.Button
@@ -429,18 +429,18 @@ Flickable {
         visible: root.forwardShown
         x: 16; y: Math.max(root.height - 85.2, root.stackBottom); height: 33.3; radius: 4
         width: Math.min(300, forwardText.implicitWidth + 60.7)
-        color: frh.hovered ? theme.rowHover : "transparent"
+        color: frh.hovered ? root.skin.rowHover : "transparent"
         function openMenu() { forwardMenu.open() }
-        FluentIcon { x: 6.7; anchors.verticalCenter: parent.verticalCenter; name: "call-forward-20"; size: 20; color: theme.onFill(forwardRow, theme.textStrong) }
+        FluentIcon { x: 6.7; anchors.verticalCenter: parent.verticalCenter; name: "call-forward-20"; size: 20; color: root.skin.onFill(forwardRow, root.skin.textStrong) }
         Text {
             id: forwardText
             x: 36.7; anchors.verticalCenter: parent.verticalCenter
             width: Math.min(implicitWidth, 230); elide: Text.ElideRight
             textFormat: Text.PlainText
             text: root.forwardLabel
-            font.family: theme.font; font.pixelSize: 14; color: theme.onFill(forwardRow, theme.textStrong)
+            font.family: root.skin.font; font.pixelSize: 14; color: root.skin.onFill(forwardRow, root.skin.textStrong)
         }
-        FluentIcon { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.onFill(forwardRow, theme.textStrong) }
+        FluentIcon { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: root.skin.onFill(forwardRow, root.skin.textStrong) }
         HoverHandler { id: frh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: forwardRow.openMenu() }
         Accessible.role: Accessible.Button
@@ -481,18 +481,18 @@ Flickable {
         id: deviceRow
         x: 16; y: Math.max(root.height - 51.8, root.stackBottom + 33.4); height: 35.8; radius: 4
         width: Math.min(300, deviceText.implicitWidth + 60.7)
-        color: dvh.hovered ? theme.rowHover : "transparent"
+        color: dvh.hovered ? root.skin.rowHover : "transparent"
         function openMenu() { root.refreshDevices(); deviceMenu.open() }
-        FluentIcon { x: 6.7; anchors.verticalCenter: parent.verticalCenter; name: root.groupNow ? "headset-20" : "settings-20"; size: 20; color: theme.onFill(deviceRow, theme.textStrong) }
+        FluentIcon { x: 6.7; anchors.verticalCenter: parent.verticalCenter; name: root.groupNow ? "headset-20" : "settings-20"; size: 20; color: root.skin.onFill(deviceRow, root.skin.textStrong) }
         Text {
             id: deviceText
             x: 36.7; anchors.verticalCenter: parent.verticalCenter
             width: Math.min(implicitWidth, 230); elide: Text.ElideRight
             textFormat: Text.PlainText
             text: root.deviceLabel
-            font.family: theme.font; font.pixelSize: 14; color: theme.onFill(deviceRow, theme.textStrong)
+            font.family: root.skin.font; font.pixelSize: 14; color: root.skin.onFill(deviceRow, root.skin.textStrong)
         }
-        FluentIcon { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.onFill(deviceRow, theme.textStrong) }
+        FluentIcon { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: root.skin.onFill(deviceRow, root.skin.textStrong) }
         HoverHandler { id: dvh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: deviceRow.openMenu() }
         Accessible.role: Accessible.Button

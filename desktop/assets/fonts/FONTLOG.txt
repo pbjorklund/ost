@@ -1,0 +1,45 @@
+FONTLOG for OST Sans
+====================
+
+OST Sans is OST's user-interface font where Segoe UI (Teams' font, which
+can't be redistributed) isn't installed. It is a modified version of
+Selawik 1.01 by Microsoft Corporation (https://github.com/microsoft/Selawik),
+under the SIL Open Font License 1.1 (OFL.txt). "Selawik" is a Reserved Font
+Name, so the modified fonts carry a new name.
+
+Why
+---
+Measured over 1,200 of OST's own UI strings at 12, 14 and 16 px (TASK-0724),
+Selawik's Regular and Bold advance widths match Segoe UI's to 0.1 %, as
+Teams desktop 26334 lays them out. Selawik Semibold runs 1.6 to 1.9 % wide:
+a 2.3-2.7 px mean difference per string. OST Sans makes that up.
+
+Changes from Selawik 1.01 (TASK-0727)
+-------------------------------------
+- All five files are renamed (name IDs 1, 3, 4, 6, 16): "Selawik" becomes
+  "OST Sans", "Selawik-*" becomes "OSTSans-*", and the files are
+  OSTSans-{Regular,Semibold,Bold,Semilight,Light}.ttf.
+- Name ID 0 keeps Microsoft's copyright notice and adds ours for the
+  modifications. Name ID 5 adds "OST Sans 1.0", and name ID 10 describes the
+  change. Name ID 7 (Selawik's trademark notice) is dropped, because the name
+  isn't used. Name IDs 13 and 14 (the OFL) are unchanged.
+- OSTSans-Semibold only: every advance width is scaled by 1/1.0165 and
+  rounded to whole font units. hhea.advanceWidthMax and OS/2.xAvgCharWidth
+  are recomputed. Glyph outlines, side bearings, kerning (GPOS) and
+  substitutions are untouched.
+- The DSIG table is dropped from every file, because Microsoft's signature
+  doesn't cover modified files.
+- Every other table is as upstream. Regular, Bold, Semilight and Light keep
+  Selawik's advance widths byte for byte (tools/fonts/test_ost_sans.py checks
+  this).
+
+How it's built
+--------------
+tools/fonts/build_ost_sans.py, with fontTools pinned by hash in
+tools/fonts/requirements.txt. It reads the upstream files in
+tools/fonts/upstream/, checks each against its pinned SHA-256, writes the
+five files here, and records their hashes in tools/fonts/ost-sans.sha256. The
+build is reproducible: the same inputs give byte-identical outputs, with
+head.modified kept as upstream's.
+
+1.0 (2026-12-12): first release.

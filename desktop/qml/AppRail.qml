@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Effects
@@ -90,8 +91,8 @@ Rectangle {
     /// The separate view's Teams app: channels' unread @mentions and
     /// unread followed threads (Teams' 2026 badge model).
     property int unreadTeams: 0
-    color: theme.chrome
-    width: collapsed ? 0 : theme.railWidth
+    color: root.th.chrome
+    width: collapsed ? 0 : root.th.railWidth
     visible: !collapsed
     clip: true
 
@@ -355,7 +356,7 @@ Rectangle {
         }
     }
 
-    Rectangle { width: 1; height: parent.height; anchors.right: parent.right; color: theme.edge }
+    Rectangle { width: 1; height: parent.height; anchors.right: parent.right; color: root.th.edge }
 
     /// Keyboard focus on the app `from + step` away (dividers skipped), or
     /// the first app with `from` -1.
@@ -391,7 +392,7 @@ Rectangle {
     /// Open an app from the bar (More apps opens its flyout).
     function activate(key) { if (key === "more") moreApps.open(); else pick(key) }
     /// (Theme through one property, for the bar's delegates.)
-    readonly property var th: theme
+    readonly property Theme th: theme
     function dropAt(from, y) {
         dragFrom = -1
         const to = appAt(y)
@@ -420,63 +421,62 @@ Rectangle {
             delegate: Item {
                 id: railItem
                 required property var modelData
-                readonly property var rail: root
                 readonly property bool selected: !root.noneChosen && (root.split && (modelData.key === "chat" || modelData.key === "teams")
                     ? root.current === "chat" && root.collabPane === (modelData.key === "teams" ? "teams" : "chats")
                     : root.current === modelData.key)
                 width: root.width; height: modelData.divider ? (root.showNames ? 5 : 1) : root.showNames ? 56 : 40
                 enabled: !modelData.divider
-                Rectangle { visible: !!modelData.divider; x: 12; width: parent.width - 24; height: 1; anchors.verticalCenter: parent.verticalCenter; color: theme.divider }
+                Rectangle { visible: !!railItem.modelData.divider; x: 12; width: parent.width - 24; height: 1; anchors.verticalCenter: parent.verticalCenter; color: root.th.divider }
                 // With app names (Teams, measured): the chosen app's whole 68 x 56
                 // item is filled, its bar 3 x 47, the label 10 px under the icon.
                 Rectangle {
                     id: hcFill2
                     // High contrast fills the selected app's whole 68 x 44 item
                     // with #1AEBFF (Teams, measured), names or not.
-                    visible: (root.showNames || theme.highContrast) && (parent.selected || hover.hovered && root.showNames)
+                    visible: (root.showNames || root.th.highContrast) && (parent.selected || hover.hovered && root.showNames)
                     anchors.fill: parent
-                    color: parent.selected ? theme.hc(theme.surface, theme.hcHighlight) : theme.hover
+                    color: parent.selected ? root.th.hc(root.th.surface, root.th.hcHighlight) : root.th.hover
                 }
                 Rectangle {
                     visible: parent.selected
                     width: 3; height: root.showNames ? 47 : 32; radius: 2
                     anchors.verticalCenter: parent.verticalCenter
-                    color: theme.highContrast ? "#000000" : theme.brand
+                    color: root.th.highContrast ? "#000000" : root.th.brand
                 }
                 Rectangle {
                     id: hcFill1
                     visible: !root.showNames
                     anchors.centerIn: parent
-                    width: 40; height: 40; radius: theme.radius
-                    color: hover.hovered && !parent.selected ? theme.hover : "transparent"
+                    width: 40; height: 40; radius: root.th.radius
+                    color: hover.hovered && !parent.selected ? root.th.hover : "transparent"
                 }
                 // A colour mark as it is, the same selected or not: Teams
                 // free's Copilot 24 px; an app's colour icon 20 px (Teams'
                 // tile image size).
                 Image {
                     id: appColour
-                    visible: !!modelData.image
+                    visible: !!railItem.modelData.image
                     anchors.horizontalCenter: parent.horizontalCenter
                     y: root.showNames ? 8 + (24 - height) / 2 : (parent.height - height) / 2
-                    width: modelData.imageSize || 24; height: width; sourceSize: Qt.size(48, 48)
-                    source: { backend.emoticonsVersion; return backend.appPicture(modelData.image || "") }
+                    width: railItem.modelData.imageSize || 24; height: width; sourceSize: Qt.size(48, 48)
+                    source: { backend.emoticonsVersion; return backend.appPicture(railItem.modelData.image || "") }
                     asynchronous: true; smooth: true
                 }
                 FluentIcon {
-                    visible: !modelData.iconUrl && !modelData.image
+                    visible: !railItem.modelData.iconUrl && !railItem.modelData.image
                     anchors.horizontalCenter: parent.horizontalCenter
                     y: root.showNames ? 8 : (parent.height - height) / 2
                     size: 24
-                    name: modelData.iconUrl || modelData.image ? "" : parent.selected ? modelData.icon + "-filled" : modelData.icon
+                    name: railItem.modelData.iconUrl || railItem.modelData.image ? "" : parent.selected ? railItem.modelData.icon + "-filled" : railItem.modelData.icon
                     // Teams' tile colour (app_tile.mjs): #616161, brand
                     // when selected (measured on testpc1 2026-12-05).
-                    color: theme.onFill([hcFill1, hcFill2], AppTile.tint(parent.selected, theme))
+                    color: root.th.onFill([hcFill1, hcFill2], AppTile.tint(parent.selected, root.th))
                 }
                 Image {
                     id: appOutline
                     visible: false
                     width: 20; height: 20
-                    source: { backend.emoticonsVersion; return backend.appPicture(modelData.iconUrl || "") }
+                    source: { backend.emoticonsVersion; return backend.appPicture(railItem.modelData.iconUrl || "") }
                     asynchronous: true
                     sourceSize: Qt.size(48, 48)
                     smooth: true
@@ -487,11 +487,11 @@ Rectangle {
                     id: appOutlineFill
                     visible: false
                     width: 20; height: 20
-                    color: theme.onFill([hcFill1, hcFill2], AppTile.tint(parent.selected, theme))
+                    color: root.th.onFill([hcFill1, hcFill2], AppTile.tint(parent.selected, root.th))
                     layer.enabled: true
                 }
                 MultiEffect {
-                    visible: !!modelData.iconUrl
+                    visible: !!railItem.modelData.iconUrl
                     anchors.horizontalCenter: parent.horizontalCenter
                     y: root.showNames ? 10 : (parent.height - height) / 2
                     // Teams draws an app's outline icon 20 px (its manifest's
@@ -508,73 +508,73 @@ Rectangle {
                     maskSpreadAtMin: 1.0
                 }
                 Text {
-                    visible: root.showNames && modelData.key !== "more"
+                    visible: root.showNames && railItem.modelData.key !== "more"
                     x: 4; y: 34; width: parent.width - 8
                     horizontalAlignment: Text.AlignHCenter
                     elide: Text.ElideRight
                     textFormat: Text.PlainText
-                    text: modelData.label
-                    font.family: theme.font; font.pixelSize: 10; lineHeight: 14; lineHeightMode: Text.FixedHeight
-                    color: theme.onFill([hcFill1, hcFill2], parent.selected ? theme.brand : theme.textSecondary)
+                    text: railItem.modelData.label
+                    font.family: root.th.font; font.pixelSize: 10; lineHeight: 14; lineHeightMode: Text.FixedHeight
+                    color: root.th.onFill([hcFill1, hcFill2], parent.selected ? root.th.brand : root.th.textSecondary)
                 }
                 Rectangle {
                     id: hcFill3
-                    readonly property int count: modelData.key === "chat" ? root.unreadChats
-                        : railItem.modelData.key === "activity" ? railItem.rail.unreadActivity
-                        : railItem.modelData.key === "teams" && railItem.rail.split ? railItem.rail.unreadTeams : 0
+                    readonly property int count: railItem.modelData.key === "chat" ? root.unreadChats
+                        : railItem.modelData.key === "activity" ? root.unreadActivity
+                        : railItem.modelData.key === "teams" && root.split ? root.unreadTeams : 0
                     visible: count > 0
                     x: parent.width / 2 + 4; y: 6
                     width: Math.max(16, badgeText.implicitWidth + 8); height: 16; radius: 8
-                    color: theme.badge
-                    border.color: theme.chrome; border.width: 1
+                    color: root.th.badge
+                    border.color: root.th.chrome; border.width: 1
                     Text {
                         id: badgeText
                         anchors.centerIn: parent
                         textFormat: Text.PlainText
                         text: parent.count
-                        color: theme.onFill(hcFill3, "white")
-                        font.family: theme.font; font.pixelSize: theme.caption; font.weight: Font.DemiBold
+                        color: root.th.onFill(hcFill3, "white")
+                        font.family: root.th.font; font.pixelSize: root.th.caption; font.weight: Font.DemiBold
                     }
                 }
                 // The pointer on a web app's tile: Qt WebEngine loads (Main).
-                HoverHandler { id: hover; onHoveredChanged: if (hovered) railItem.rail.appHovered(railItem.modelData.key) }
+                HoverHandler { id: hover; onHoveredChanged: if (hovered) root.appHovered(railItem.modelData.key) }
                 // (One path for a click and an assistive technology's press:
                 // TASK-0662. A touch has no hover: the press, before the tap.)
-                function activate() { if (!railItem.modelData.divider) railItem.rail.activate(railItem.modelData.key) }
-                TapHandler { onPressedChanged: if (pressed) railItem.rail.appHovered(railItem.modelData.key); onTapped: railItem.activate() }
+                function activate() { if (!railItem.modelData.divider) root.activate(railItem.modelData.key) }
+                TapHandler { onPressedChanged: if (pressed) root.appHovered(railItem.modelData.key); onTapped: railItem.activate() }
                 // Keyboard (Teams' app bar: Ctrl+F6 lands on its first app;
                 // Up / Down move, Enter or Space opens, the 2 px ring).
                 Rectangle {
                     visible: railItem.activeFocus
                     anchors.centerIn: parent
-                    width: 44; height: 44; radius: railItem.rail.th.radius
-                    color: "transparent"; border.color: railItem.rail.th.text; border.width: 2
+                    width: 44; height: 44; radius: root.th.radius
+                    color: "transparent"; border.color: root.th.text; border.width: 2
                 }
                 // Teams' drag to reorder (its app bar's sortable list): a
                 // pinned app dragged up or down takes the place of the app
                 // it's dropped on, as Move up / Move down do (reorderApp).
                 DragHandler {
                     id: reorderDrag
-                    enabled: railItem.rail.movable(railItem.modelData)
+                    enabled: root.movable(railItem.modelData)
                     target: null
                     xAxis.enabled: false
                     onActiveChanged: {
-                        if (active) { railItem.rail.dragFrom = railItem.index; return }
-                        railItem.rail.dropAt(railItem.index, railItem.mapToItem(railItem.parent, 0, centroid.position.y).y)
+                        if (active) { root.dragFrom = railItem.index; return }
+                        root.dropAt(railItem.index, railItem.mapToItem(railItem.parent, 0, centroid.position.y).y)
                     }
-                    onCentroidChanged: if (active) railItem.rail.dragY = railItem.mapToItem(railItem.parent, 0, centroid.position.y).y
+                    onCentroidChanged: if (active) root.dragY = railItem.mapToItem(railItem.parent, 0, centroid.position.y).y
                 }
-                Keys.onUpPressed: railItem.rail.focusApp(railItem.index, -1)
-                Keys.onDownPressed: railItem.rail.focusApp(railItem.index, 1)
-                Keys.onReturnPressed: railItem.rail.activate(railItem.modelData.key)
-                Keys.onEnterPressed: railItem.rail.activate(railItem.modelData.key)
-                Keys.onSpacePressed: railItem.rail.activate(railItem.modelData.key)
+                Keys.onUpPressed: root.focusApp(railItem.index, -1)
+                Keys.onDownPressed: root.focusApp(railItem.index, 1)
+                Keys.onReturnPressed: root.activate(railItem.modelData.key)
+                Keys.onEnterPressed: root.activate(railItem.modelData.key)
+                Keys.onSpacePressed: root.activate(railItem.modelData.key)
                 required property int index
                 // Teams' app bar menu (TileContextMenu): beside the bar,
                 // centred on the tile ("after", align center), kept in the
                 // window.
                 TapHandler {
-                    enabled: modelData.key !== "more"
+                    enabled: railItem.modelData.key !== "more"
                     acceptedButtons: Qt.RightButton
                     onTapped: railItem.openMenu()
                 }
@@ -591,12 +591,12 @@ Rectangle {
                     id: railMenu
                     property var entries: []
                     items: entries
-                    onPicked: i => root.runMenu(modelData, entries[i].key)
+                    onPicked: i => root.runMenu(railItem.modelData, entries[i].key)
                 }
                 function menuForTest() { openMenu(); return railMenu.entries.map(e => e.separator ? "|" : e.label) }
                 function closeMenu() { railMenu.close() }
                 function pickForTest(label) { const i = railMenu.entries.findIndex(e => e.label === label); if (i < 0) return false; railMenu.close(); root.runMenu(modelData, railMenu.entries[i].key); return true }
-                ToolTipLabel { id: railTip; text: modelData.keys ? qsTr("%1 (%2)").arg(modelData.label).arg(modelData.keys) : modelData.label; shown: hover.hovered || railItem.tipShownForTest }
+                ToolTipLabel { id: railTip; text: railItem.modelData.keys ? qsTr("%1 (%2)").arg(railItem.modelData.label).arg(railItem.modelData.keys) : railItem.modelData.label; shown: hover.hovered || railItem.tipShownForTest }
                 property bool tipShownForTest: false
                 function tipForTest() { return railTip }
                 Accessible.role: modelData.divider ? Accessible.Separator : Accessible.Button
@@ -617,14 +617,14 @@ Rectangle {
         y: root.height - root.bottomReserve - height - 4
         Rectangle {
             anchors.centerIn: parent
-            width: 40; height: 40; radius: theme.radius
-            color: uh.hovered ? theme.hover : "transparent"
+            width: 40; height: 40; radius: root.th.radius
+            color: uh.hovered ? root.th.hover : "transparent"
         }
         FluentIcon {
             anchors.centerIn: parent
             size: 24
             name: uh.hovered ? "premium-24-filled" : "premium-24"
-            color: uh.hovered ? theme.brand : theme.icon
+            color: uh.hovered ? root.th.brand : root.th.icon
         }
         HoverHandler { id: uh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.upgradeRequested() }
@@ -712,21 +712,21 @@ Rectangle {
         readonly property bool noResults: appSearch.text.length > 0 && shown.length === 0
         readonly property bool fits: AppTile.flyoutListFits(root.moreAppsFor("").filter(e => !e.divider).length, noResults)
         onOpened: { appSearch.text = ""; appSearch.forceActiveFocus() }
-        background: FluentSurface { depth: 16; radius: 8; color: theme.menu }
+        background: FluentSurface { depth: 16; radius: 8; color: root.th.menu }
         readonly property var shown: root.moreAppsFor(appSearch.text)
         contentItem: Item {
             // Teams' filled search box: grey, a brand line under it while
             // focused.
             Rectangle {
-                x: 15; y: 13; width: 268; height: 32; radius: theme.radius
-                color: theme.inputFilledDark
-                Rectangle { visible: appSearch.activeFocus; anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: 2; radius: 1; color: theme.brand }
-                FluentIcon { x: 8; anchors.verticalCenter: parent.verticalCenter; name: "search-20"; size: 16; color: theme.textSecondary }
+                x: 15; y: 13; width: 268; height: 32; radius: root.th.radius
+                color: root.th.inputFilledDark
+                Rectangle { visible: appSearch.activeFocus; anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: 2; radius: 1; color: root.th.brand }
+                FluentIcon { x: 8; anchors.verticalCenter: parent.verticalCenter; name: "search-20"; size: 16; color: root.th.textSecondary }
                 TextInput {
                     id: appSearch
                     x: 32; width: (clearSearch.visible ? clearSearch.x - 4 : parent.width - 8) - x; anchors.verticalCenter: parent.verticalCenter
-                    font.family: theme.font; font.pixelSize: theme.base; color: theme.text; clip: true
-                    Text { visible: !appSearch.text; text: qsTr("Search apps"); color: theme.textSecondary; font: appSearch.font }
+                    font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text; clip: true
+                    Text { visible: !appSearch.text; text: qsTr("Search apps"); color: root.th.textSecondary; font: appSearch.font }
                     // Escape empties a search first, then closes (Teams).
                     Keys.onEscapePressed: { if (appSearch.text) appSearch.text = ""; else moreApps.close() }
                     Accessible.name: qsTr("Search apps")
@@ -740,12 +740,12 @@ Rectangle {
                     function clear() { appSearch.text = ""; appSearch.forceActiveFocus() }
                     visible: appSearch.text.length > 0
                     x: parent.width - 10 - width; anchors.verticalCenter: parent.verticalCenter
-                    width: 24; height: 24; radius: theme.radius
+                    width: 24; height: 24; radius: root.th.radius
                     color: "transparent"
                     FluentIcon {
                         anchors.centerIn: parent; size: 20
                         name: clearHover.hovered ? "dismiss-20-filled" : "dismiss-20"
-                        color: clearHover.hovered ? theme.brand : theme.textStrong
+                        color: clearHover.hovered ? root.th.brand : root.th.textStrong
                     }
                     HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: clearSearch.clear() }
@@ -771,7 +771,7 @@ Rectangle {
                     required property var modelData
                     readonly property Item row: flyoutRow
                     width: 269; height: modelData.divider ? 5 : 40
-                    Rectangle { visible: !!slot.modelData.divider; x: 2; y: 2; width: 268; height: 1; color: theme.dividerSoft }
+                    Rectangle { visible: !!slot.modelData.divider; x: 2; y: 2; width: 268; height: 1; color: root.th.dividerSoft }
                     FlyoutRow {
                         id: flyoutRow; visible: !slot.modelData.divider; entry: slot.modelData
                         onActivated: root.openFlyoutEntry(slot.modelData)
@@ -793,20 +793,20 @@ Rectangle {
                     x: 17; y: 61
                     textFormat: Text.PlainText
                     text: qsTr("No results found")
-                    font.family: theme.font; font.pixelSize: theme.base; color: theme.textStrong
+                    font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.textStrong
                 }
-                Rectangle { x: 17; y: 93; width: 266; height: 1; color: theme.dividerSoft }
+                Rectangle { x: 17; y: 93; width: 266; height: 1; color: root.th.dividerSoft }
                 Item {
                     id: searchInStore
                     function go() { const q = appSearch.text.trim(); moreApps.close(); root.storeSearchRequested(q) }
                     x: 17; y: 101; width: storeLink.x + storeLink.implicitWidth + 12; height: 32
-                    FluentIcon { x: 0; anchors.verticalCenter: parent.verticalCenter; size: 20; name: storeHover.hovered ? "add-square-20-filled" : "add-square-20"; color: theme.brand }
+                    FluentIcon { x: 0; anchors.verticalCenter: parent.verticalCenter; size: 20; name: storeHover.hovered ? "add-square-20-filled" : "add-square-20"; color: root.th.brand }
                     Text {
                         id: storeLink
                         x: 26; anchors.verticalCenter: parent.verticalCenter
                         textFormat: Text.PlainText
                         text: qsTr("Search in Store")
-                        font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.brand
+                        font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.brand
                     }
                     HoverHandler { id: storeHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: searchInStore.go() }
@@ -815,7 +815,7 @@ Rectangle {
                     Accessible.onPressAction: go()
                 }
             }
-            Rectangle { visible: storeRow.visible; x: 15; y: listView.y + listView.height + 4; width: 268; height: 1; color: theme.dividerSoft }
+            Rectangle { visible: storeRow.visible; x: 15; y: listView.y + listView.height + 4; width: 268; height: 1; color: root.th.dividerSoft }
             FlyoutRow {
                 id: storeRow
                 // An unpinned Store stays at the foot of a search unless
@@ -866,16 +866,16 @@ Rectangle {
         id: row
         property var entry: ({})
         function tileForTest() { return { label: entry.label, tile: tile.visible, at: [tile.x, Math.round(tile.y * 100) / 100, tile.width, tile.height], text: rowLabel.x } }
-        width: 269; height: 40; radius: theme.radius
-        color: rowHover.hovered ? theme.rowHover : "transparent"
+        width: 269; height: 40; radius: root.th.radius
+        color: rowHover.hovered ? root.th.rowHover : "transparent"
         // A platform app's colour icon; Teams' own apps a 28 px tile with
         // a hairline edge around the glyph.
         Rectangle {
             visible: !row.entry.tile
             x: 4; anchors.verticalCenter: parent.verticalCenter
             width: 28; height: 28; radius: 6
-            color: theme.surface; border.color: theme.stroke; border.width: 1
-            FluentIcon { anchors.centerIn: parent; name: row.entry.icon || "apps-20"; size: 20; color: theme.onFill(row, theme.text) }
+            color: root.th.surface; border.color: root.th.stroke; border.width: 1
+            FluentIcon { anchors.centerIn: parent; name: row.entry.icon || "apps-20"; size: 20; color: root.th.onFill(row, root.th.text) }
         }
         // A platform app's tile as Teams draws it (read on winpc
         // 2026-11-30, TASK-0402): its icon stretched over a 24 px <img> 4
@@ -887,7 +887,7 @@ Rectangle {
             visible: !!row.entry.tile
             x: 4; anchors.verticalCenter: parent.verticalCenter
             width: 24; height: 24
-            Rectangle { anchors.fill: parent; color: theme.pick("#FAFAFA", "#1F1F1F", "#000000") }
+            Rectangle { anchors.fill: parent; color: root.th.pick("#FAFAFA", "#1F1F1F", "#000000") }
             Image {
                 anchors.fill: parent; sourceSize: Qt.size(48, 48)
                 source: { backend.emoticonsVersion; return backend.appPicture(row.entry.tile || "") }
@@ -895,8 +895,8 @@ Rectangle {
             }
             RoundedCorners {
                 anchors.fill: parent; squircle: true
-                background: rowHover.hovered ? theme.rowHover : theme.menu
-                outline: theme.pick(Qt.rgba(0, 0, 0, 0.05), Qt.rgba(1, 1, 1, 0.1), "#FFFFFF")
+                background: rowHover.hovered ? root.th.rowHover : root.th.menu
+                outline: root.th.pick(Qt.rgba(0, 0, 0, 0.05), Qt.rgba(1, 1, 1, 0.1), "#FFFFFF")
             }
         }
         Text {
@@ -904,7 +904,7 @@ Rectangle {
             x: 40; width: parent.width - 48; anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             text: row.entry.label || ""; elide: Text.ElideRight
-            font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(row, theme.text)
+            font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.onFill(row, root.th.text)
         }
         HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered) row.warmUp() }
         // (Its user opens the entry, and loads Qt WebEngine ahead of a web
@@ -952,8 +952,8 @@ Rectangle {
         contentItem: Text {
             textFormat: Text.PlainText
             text: tipBox.text
-            color: theme.text
-            font.family: theme.font; font.pixelSize: theme.small; lineHeight: 16; lineHeightMode: Text.FixedHeight
+            color: root.th.text
+            font.family: root.th.font; font.pixelSize: root.th.small; lineHeight: 16; lineHeightMode: Text.FixedHeight
         }
     }
 }

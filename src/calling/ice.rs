@@ -1144,6 +1144,7 @@ impl IceAgent {
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     #[test]
     fn checks_from_another_fork_are_not_the_peer() {
@@ -1566,3 +1567,7 @@ a=candidate:1 1 UDP 2130706431 10.0.0.1 14606 typ host\r\n";
 #[cfg(test)]
 #[path = "ice_tests.rs"]
 mod agent_tests;
+
+#[cfg(test)]
+#[path = "ice_attributes_tests.rs"]
+mod attributes_tests;

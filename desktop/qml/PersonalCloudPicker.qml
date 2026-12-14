@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -14,6 +15,8 @@ import QtQuick.Controls.Basic
 // (your OneDrive's folders, recent files, Pictures and shared files).
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     parent: Overlay.overlay
     modal: true
     width: Math.round(Overlay.overlay.width * 0.76)
@@ -23,7 +26,7 @@ Popup {
     padding: 0
     closePolicy: Popup.CloseOnEscape
     Overlay.modal: Rectangle { color: Qt.rgba(37 / 255, 36 / 255, 36 / 255, 0.75) }
-    background: Rectangle { radius: 8; color: theme.surface }
+    background: Rectangle { radius: 8; color: root.th.surface }
     /// The picked files ({name, web_url, drive_id, id, kind}).
     signal attached(var files)
 
@@ -102,8 +105,8 @@ Popup {
     Rectangle {
         width: root.side; height: parent.height
         topLeftRadius: 8; bottomLeftRadius: 8
-        color: theme.pick("#F5F5F5", "#292929", "#000000")
-        Text { x: 24; y: 22; text: qsTr("OneDrive"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight; color: theme.text }
+        color: root.th.pick("#F5F5F5", "#292929", "#000000")
+        Text { x: 24; y: 22; text: qsTr("OneDrive"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight; color: root.th.text }
         Column {
             x: 16; y: 58; width: parent.width - 32
             spacing: 0
@@ -114,10 +117,10 @@ Popup {
                     required property var modelData
                     readonly property bool on: root.place === modelData.key
                     width: parent.width; height: 36; radius: 4
-                    color: on ? theme.pick("#EBEBEB", "#3D3D3D", "#1AEBFF") : plHover.hovered ? theme.menuHover : "transparent"
-                    Rectangle { visible: pl.on; x: -12; y: 8; width: 3; height: 20; radius: 1.5; color: theme.brand }
-                    FluentIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; size: 20; name: pl.modelData.icon; color: pl.on ? theme.brand : theme.text }
-                    Text { x: 36; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pl.modelData.label; font.family: theme.font; font.pixelSize: 14; font.weight: pl.on ? Font.DemiBold : Font.Normal; color: theme.text }
+                    color: on ? root.th.pick("#EBEBEB", "#3D3D3D", "#1AEBFF") : plHover.hovered ? root.th.menuHover : "transparent"
+                    Rectangle { visible: pl.on; x: -12; y: 8; width: 3; height: 20; radius: 1.5; color: root.th.brand }
+                    FluentIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; size: 20; name: pl.modelData.icon; color: pl.on ? root.th.brand : root.th.text }
+                    Text { x: 36; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pl.modelData.label; font.family: root.th.font; font.pixelSize: 14; font.weight: pl.on ? Font.DemiBold : Font.Normal; color: root.th.text }
                     HoverHandler { id: plHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.go(pl.modelData.key) }
                     Accessible.role: Accessible.PageTab
@@ -128,6 +131,7 @@ Popup {
     }
     // The place.
     Item {
+        id: listPane
         x: root.side; width: parent.width - root.side; height: parent.height
         Row {
             x: 23; y: 30
@@ -141,13 +145,13 @@ Popup {
                     spacing: 6
                     Text {
                         visible: crumb.index > 0
-                        text: ">"; font.family: theme.font; font.pixelSize: 20; color: theme.textSecondary
+                        text: ">"; font.family: root.th.font; font.pixelSize: 20; color: root.th.textSecondary
                     }
                     Text {
                         textFormat: Text.PlainText
                         text: crumb.modelData.name || ""
-                        font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight
-                        color: theme.text
+                        font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight
+                        color: root.th.text
                         HoverHandler { enabled: crumb.index < root.path.length; cursorShape: Qt.PointingHandCursor }
                         TapHandler { enabled: crumb.index < root.path.length; onTapped: { root.path = root.path.slice(0, crumb.index); root.load() } }
                     }
@@ -164,10 +168,10 @@ Popup {
         Item {
             id: cols
             x: 16; y: 96; width: parent.width - 46; height: 44
-            Text { x: parent.parent.nameX; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Name"); font.family: theme.font; font.pixelSize: 12; color: theme.text }
-            Text { x: parent.parent.timeX; anchors.verticalCenter: parent.verticalCenter; text: parent.parent.recentCols ? qsTr("Accessed") : qsTr("Modified"); font.family: theme.font; font.pixelSize: 12; color: theme.text }
-            Text { visible: parent.parent.showBy; x: parent.width * 0.62; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Modified by"); font.family: theme.font; font.pixelSize: 12; color: theme.text }
-            Rectangle { y: parent.height - 1; width: parent.width; height: 1; color: theme.divider }
+            Text { x: listPane.nameX; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Name"); font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
+            Text { x: listPane.timeX; anchors.verticalCenter: parent.verticalCenter; text: listPane.recentCols ? qsTr("Accessed") : qsTr("Modified"); font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
+            Text { visible: listPane.showBy; x: parent.width * 0.62; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Modified by"); font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
+            Rectangle { y: parent.height - 1; width: parent.width; height: 1; color: root.th.divider }
         }
         ListView {
             id: rows
@@ -180,19 +184,19 @@ Popup {
                 required property var modelData
                 readonly property bool sel: !!root.picked[modelData.id]
                 width: rows.width; height: 58
-                color: sel ? theme.pick("#EBEBEB", "#3D3D3D", "#1AEBFF") : rwHover.hovered ? theme.menuHover : "transparent"
-                FluentIcon { x: rows.parent.iconX; anchors.verticalCenter: parent.verticalCenter; size: 32; name: root.typeIcon(rw.modelData) }
+                color: sel ? root.th.pick("#EBEBEB", "#3D3D3D", "#1AEBFF") : rwHover.hovered ? root.th.menuHover : "transparent"
+                FluentIcon { x: listPane.iconX; anchors.verticalCenter: parent.verticalCenter; size: 32; name: root.typeIcon(rw.modelData) }
                 Column {
-                    x: rows.parent.nameX; anchors.verticalCenter: parent.verticalCenter
-                    width: Math.max(60, rows.parent.timeX - rows.parent.nameX - 10)
-                    Text { width: parent.width; textFormat: Text.PlainText; text: rw.modelData.name; elide: Text.ElideMiddle; font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                    Text { visible: rw.modelData.size > 0 && root.place === "myfiles"; textFormat: Text.PlainText; text: root.size(rw.modelData.size); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                    x: listPane.nameX; anchors.verticalCenter: parent.verticalCenter
+                    width: Math.max(60, listPane.timeX - listPane.nameX - 10)
+                    Text { width: parent.width; textFormat: Text.PlainText; text: rw.modelData.name; elide: Text.ElideMiddle; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+                    Text { visible: rw.modelData.size > 0 && root.place === "myfiles"; textFormat: Text.PlainText; text: root.size(rw.modelData.size); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
                 }
-                Text { x: rows.parent.timeX; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.ago(rw.modelData.time); font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                Text { visible: rows.parent.showBy; x: cols.width * 0.62; anchors.verticalCenter: parent.verticalCenter; width: parent.width - x - 8; elide: Text.ElideRight
+                Text { x: listPane.timeX; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.ago(rw.modelData.time); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+                Text { visible: listPane.showBy; x: cols.width * 0.62; anchors.verticalCenter: parent.verticalCenter; width: parent.width - x - 8; elide: Text.ElideRight
                     textFormat: Text.PlainText
-                    text: rw.modelData.modified_by; font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                Rectangle { y: parent.height - 1; width: parent.width; height: 1; color: theme.divider }
+                    text: rw.modelData.modified_by; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+                Rectangle { y: parent.height - 1; width: parent.width; height: 1; color: root.th.divider }
                 HoverHandler { id: rwHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.tap(rw.modelData) }
                 Accessible.role: Accessible.Row
@@ -203,7 +207,7 @@ Popup {
             visible: !root.loading && root.items.length === 0
             anchors.centerIn: rows
             text: qsTr("This folder is empty")
-            font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
+            font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary
         }
         BusyIndicator { anchors.centerIn: rows; running: root.loading; visible: running }
         Row {
@@ -213,8 +217,8 @@ Popup {
             Rectangle {
                 readonly property bool ok: root.pickedItems.length > 0
                 width: 80; height: 32; radius: 4
-                color: !ok ? theme.pick("#F0F0F0", "#3D3D3D", "#000000") : atHover.hovered ? theme.brandHover : theme.brandFill
-                Text { anchors.centerIn: parent; text: qsTr("Attach"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: parent.ok ? theme.textOnBrand : theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F") }
+                color: !ok ? root.th.pick("#F0F0F0", "#3D3D3D", "#000000") : atHover.hovered ? root.th.brandHover : root.th.brandFill
+                Text { anchors.centerIn: parent; text: qsTr("Attach"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: parent.ok ? root.th.textOnBrand : root.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") }
                 HoverHandler { id: atHover; enabled: parent.ok; cursorShape: Qt.PointingHandCursor }
                 TapHandler { enabled: parent.ok; onTapped: root.attach() }
                 Accessible.role: Accessible.Button
@@ -222,9 +226,9 @@ Popup {
             }
             Rectangle {
                 width: 80; height: 32; radius: 4
-                color: cnHover.hovered ? theme.menuHover : theme.surface
-                border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 1
-                Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                color: cnHover.hovered ? root.th.menuHover : root.th.surface
+                border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 1
+                Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
                 HoverHandler { id: cnHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.close() }
                 Accessible.role: Accessible.Button

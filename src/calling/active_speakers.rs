@@ -57,6 +57,7 @@ pub fn csrcs(rtp: &[u8]) -> Vec<u32> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

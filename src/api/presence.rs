@@ -807,6 +807,7 @@ pub async fn delete_endpoint(http: &reqwest::Client) -> Result<()> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod endpoint_tests {
     use super::*;
 
@@ -1069,6 +1070,7 @@ fn never_expiry(tz: &jiff::tz::TimeZone) -> Option<String> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod expiry_tests {
     use super::*;
 
@@ -1484,6 +1486,7 @@ fn parse_presences(v: &serde_json::Value, consumer: bool) -> Vec<UserPresence> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod presence_tests {
     use super::*;
 
@@ -1658,6 +1661,7 @@ mod presence_tests {
 mod net_tests;
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod kind_tests {
     use super::{Kind, label, statuses};
 

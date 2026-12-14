@@ -5801,12 +5801,12 @@ Rectangle {
                 }
             }
 
-            // A failed save, as Teams' Settings says it.
-            Text {
-                visible: !!settingsBackend.settingsError
-                text: qsTr("Couldn't save your setting. Try again.")
-                font.family: theme.font; font.pixelSize: 12; color: theme.danger
-            }
+            // (A failed save shows nothing, as in Teams desktop 26304: its
+            // settings app saves a preference optimistically and, when the
+            // service refuses (a 429 included), only logs it while the
+            // control goes back; settings_error still names the setting.
+            // TASK-0728, read from settings-app's read receipts and locale
+            // mutations.)
         }
     }
     /// Your presence, for the account card.

@@ -53,16 +53,19 @@ cargo test --features audio,video --lib   # engine
 cargo test -p ost-desktop                 # desktop backend
 cargo test -p ost-vfx                     # video effects
 node --test desktop/tests/*.test.mjs      # the desktop app's page scripts (Node 20+, no packages)
+sh tools/ci/qml-tests.sh                  # the QML unit tests (qmltestrunner, offscreen)
 ```
 
 **Tests come with the change.** New functionality, and every bug fix, comes
 with automated tests that fail without it: Rust unit tests next to the code
 (`#[cfg(test)]`), Node tests in `desktop/tests` for the desktop app's page
-scripts and other JavaScript, and for UI behaviour a test-harness check
-([docs/desktop.md](docs/desktop.md#test-harness)) described in the pull
-request. CI runs the unit and JavaScript tests on every pull request; a
-change to a parser of network input also adds its fuzz target or seeds
-([docs/fuzzing.md](docs/fuzzing.md)).
+scripts and other JavaScript, QML unit tests (`desktop/tests/tst_*.qml`,
+[docs/testing/qml-tests.md](docs/testing/qml-tests.md)) for a QML
+component's keys, focus and bindings, and for UI behaviour a test-harness
+check ([docs/desktop.md](docs/desktop.md#test-harness)) described in the
+pull request. CI runs the unit, QML and JavaScript tests on every pull
+request; a change to a parser of network input also adds its fuzz target
+or seeds ([docs/fuzzing.md](docs/fuzzing.md)).
 
 **Coverage target: 80% of statements** in the Rust code (the engine, the
 desktop backend and the video effects), measured with
@@ -72,14 +75,17 @@ reports it for every push to `main` and every week (the run's summary,
 plus an `lcov.info` artifact); run it locally with
 
 ```bash
+RUSTFLAGS="--cfg ost_coverage" RUSTC_BOOTSTRAP=teams_cli,ost_desktop,ost_vfx \
 cargo llvm-cov --lib --bins -p teams-cli -p ost-desktop -p ost-vfx \
-  --features teams-cli/audio,teams-cli/video,teams-cli/screencast --summary-only
+  --features teams-cli/audio,teams-cli/video,teams-cli/screencast --summary-only \
+  --ignore-filename-regex '(_tests|/src/test_support|desktop/src/call_slot_scopes)\.rs$'
 ```
 
-On 2026-12-05 it was 87.92% of lines with the device, portal and Qt-thread
-files left out, and 75.27% with nothing left out
+Only app code is measured: the tests themselves aren't counted. On
+2026-12-11 it was 87.27% of the lines of app code with the device, portal
+and Qt-thread files left out, and 69.88% of all app code
 ([docs/testing/coverage.md](docs/testing/coverage.md) lists the files and
-why). The workflow fails below its floor (87%, on the first figure); a
+why). The workflow fails below its floor (87.2%, on the first figure); a
 change shouldn't lower the coverage of the files it touches.
 
 **When the tests run.** Every suite runs on GitHub Actions; the workflow
@@ -87,7 +93,7 @@ files in [.github/workflows](.github/workflows) are the source of truth.
 
 | When | What runs | Workflow |
 |---|---|---|
-| Every pull request and every push to `main` | Format, Clippy, the build and the Rust unit tests, the JavaScript tests, the linters, the dependency audit, the release-build checks and the Ubuntu 26.10 package; CodeQL | `ci.yml`, `codeql.yml` |
+| Every pull request and every push to `main` | Format, Clippy, the build and the Rust unit tests, the JavaScript tests, the linters and the QML unit tests (qmltestrunner, offscreen, in the Lint job; failing when none is found), the dependency audit, the release-build checks and the Ubuntu 26.10 package; CodeQL | `ci.yml`, `codeql.yml` |
 | A pull request that changes code a fuzz target reaches, and `main` after one merges | Each fuzz target's seeds and fixed crashes, replayed | `fuzz-replay.yml` |
 | A pull request that changes the packaging, the build settings or the dependencies, and every Monday | The release packages built twice and compared byte for byte | `reproducible.yml` |
 | Every push to `main` and every Monday | The unit tests under coverage, failing below the floor | `coverage.yml` |
@@ -110,7 +116,7 @@ The style guides, by language:
 
 | Language | Style guide | Checked by |
 |---|---|---|
-| Rust | The [Rust Style Guide](https://doc.rust-lang.org/style-guide/) as rustfmt applies it (defaults), and [Clippy](https://doc.rust-lang.org/clippy/)'s default lints; every `unsafe` block has a `// SAFETY:` comment ([unsafe audit](docs/security/unsafe-audit.md)) | CI: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` |
+| Rust | The [Rust Style Guide](https://doc.rust-lang.org/style-guide/) as rustfmt applies it (defaults), and [Clippy](https://doc.rust-lang.org/clippy/)'s default lints; every `unsafe` block has a `// SAFETY:` comment ([unsafe audit](docs/security/unsafe-audit.md)); every `#[cfg(test)]` module, function and `impl` carries `#[cfg_attr(ost_coverage, coverage(off))]`, or the tests live in a `*_tests.rs` file ([coverage](docs/testing/coverage.md): test code isn't measured) | CI: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `tools/lint/lint.sh cov` |
 | QML | Qt's [QML Coding Conventions](https://doc.qt.io/qt-6/qml-codingconventions.html); every user-visible string in `qsTr()` | CI: [qmllint](https://doc.qt.io/qt-6/qtqml-tooling-qmllint.html) against [its baseline](tools/lint/qmllint-baseline.json) (no new findings); `qmlcachegen` compiles the QML at build time |
 | JavaScript | ESLint's recommended rules ([eslint.config.mjs](eslint.config.mjs)); the style of the surrounding file (ES modules, `const`/`let`, no dependencies) | CI: [ESLint](https://eslint.org/) (pinned in `tools/lint/package-lock.json`); `node --test` |
 | C++ (the Qt glue in `desktop/src/*.cpp`) | The [C++ Core Guidelines](https://isocpp.github.io/CppCoreGuidelines/), Qt's [coding style](https://wiki.qt.io/Qt_Coding_Style) ([.clang-format](.clang-format), 120 columns) | CI: clang-format, clang-tidy's bugprone, analyzer and performance checks ([desktop/src/.clang-tidy](desktop/src/.clang-tidy)); AddressSanitizer and UBSan every week ([sanitizers.yml](.github/workflows/sanitizers.yml)) |
@@ -196,8 +202,8 @@ Every pull request is reviewed before it's merged. The maintainer
 ([GOVERNANCE.md](GOVERNANCE.md)) reviews it, helped by automated checks and
 an automated review; a pull request merges when:
 
-- CI passes: format, Clippy with warnings as errors, the build, the unit
-  and JavaScript tests, the dependency audit and the package builds;
+- CI passes: format, Clippy with warnings as errors, the build, the unit,
+  QML and JavaScript tests, the dependency audit and the package builds;
   CodeQL reports nothing new;
 - every review comment is answered and its thread resolved;
 - the change does what its description says, and nothing else, and is

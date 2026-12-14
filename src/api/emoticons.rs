@@ -900,6 +900,7 @@ async fn fetch_anonymous_at(url: &str, max: usize) -> Result<(Vec<u8>, url::Url)
 
 /// `url`'s body through `http`, up to `max` (tests drive it directly).
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 async fn fetch_capped(http: &reqwest::Client, url: &str, max: usize) -> Result<Vec<u8>> {
     Ok(fetch_capped_at(http, url, max).await?.0)
 }
@@ -929,28 +930,36 @@ async fn fetch_capped_at(
 /// redirect to plain http. One for the process, so its connections are
 /// kept (TASK-0458).
 fn anonymous_client() -> Result<reqwest::Client> {
+    // A test's server answers this thread's requests, as it does the
+    // shared clients' (crate::test_support).
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some(c) = crate::auth::token_hosts::test_route::client(anonymous_builder()) {
+        return Ok(c);
+    }
     static CLIENT: std::sync::OnceLock<Option<reqwest::Client>> = std::sync::OnceLock::new();
     CLIENT
-        .get_or_init(|| {
-            reqwest::Client::builder()
-                .tls_version_min(reqwest::tls::Version::TLS_1_2)
-                .dns_resolver(std::sync::Arc::new(crate::net::PublicDns))
-                .connect_timeout(crate::auth::token_hosts::CONNECT_TIMEOUT)
-                .read_timeout(crate::auth::token_hosts::READ_TIMEOUT)
-                .redirect(reqwest::redirect::Policy::custom(|a| {
-                    if a.previous().len() >= 10 {
-                        a.error("too many redirects")
-                    } else if crate::net::public_https_url(a.url()) {
-                        a.follow()
-                    } else {
-                        a.stop()
-                    }
-                }))
-                .build()
-                .ok()
-        })
+        .get_or_init(|| anonymous_builder().build().ok())
         .clone()
         .context("No client for pictures")
+}
+
+/// [`anonymous_client`]'s settings: public addresses only (by name and as
+/// resolved), up to ten redirects that stay on public https addresses.
+fn anonymous_builder() -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        .tls_version_min(reqwest::tls::Version::TLS_1_2)
+        .dns_resolver(std::sync::Arc::new(crate::net::PublicDns))
+        .connect_timeout(crate::auth::token_hosts::CONNECT_TIMEOUT)
+        .read_timeout(crate::auth::token_hosts::READ_TIMEOUT)
+        .redirect(reqwest::redirect::Policy::custom(|a| {
+            if a.previous().len() >= 10 {
+                a.error("too many redirects")
+            } else if crate::net::public_https_url(a.url()) {
+                a.follow()
+            } else {
+                a.stop()
+            }
+        }))
 }
 
 /// An emoticon image on disk, downloading it the first time.
@@ -995,6 +1004,7 @@ async fn image_file_with(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -1408,6 +1418,7 @@ mod tests {
 mod net_tests;
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod gzip_picture_tests {
     #[test]
     fn gzip_pictures_inflate_within_the_cap() {
@@ -1421,3 +1432,7 @@ mod gzip_picture_tests {
         assert!(crate::net::gunzip_capped(b"not gzip", 1024).is_err());
     }
 }
+
+#[cfg(test)]
+#[path = "emoticons_fun_media_tests.rs"]
+mod fun_media_tests;

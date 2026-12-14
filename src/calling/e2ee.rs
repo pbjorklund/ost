@@ -87,6 +87,7 @@ pub fn security_numbers(fingerprint_a: &[u8; 32], fingerprint_b: &[u8; 32]) -> V
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

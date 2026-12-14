@@ -27,12 +27,20 @@ import QtQuick
 //   Dismiss;
 // - callDropped / callDroppedMeeting and networkReconnect /
 //   networkReconnectMeeting (TASK-0628, docs/spec/call-and-meeting-window.md
-//   §12a2): the call's media went, without or after reconnecting.
+//   §12a2): the call's media went, without or after reconnecting;
+// - acceptedElsewhere (TASK-0628): Teams' CallAcceptedElsewhereScreen
+//   (components-calling-call-accepted-elsewhere-screen, 26304): the filled
+//   call-missed glyph (fontSizeBase600, 24) and "Call was answered by
+//   <name>" (else "Call was answered elsewhere") as a bold "larger" h1
+//   (24/32), centred, then Dismiss alone (focused); Teams' gaps:
+//   gap.medium between them.
 Rectangle {
     id: rs
-    /// "deniedFromLobby", "notAdmittedForLongTime", "removed" or
-    /// "notAllowedToJoinBreakoutRoom".
+    /// "deniedFromLobby", "notAdmittedForLongTime", "removed",
+    /// "notAllowedToJoinBreakoutRoom", ... (`spec`'s keys).
     property string reason: ""
+    /// Who answered the call elsewhere ("acceptedElsewhere"), if known.
+    property string answeredBy: ""
     signal retry()
     signal dismiss()
     color: theme.pane
@@ -56,19 +64,23 @@ Rectangle {
         // NetworkReconnectError: the call-missed glyph, "Call back" for a
         // call, "Rejoin" for a meeting).
         networkReconnect: { icon: "call-missed-20", title: qsTr("Call dropped"), description: qsTr("Sorry we couldn't reconnect your call. Make sure you have an internet connection and try calling back."), retry: qsTr("Call back") },
-        networkReconnectMeeting: { icon: "call-missed-20", title: qsTr("Call dropped"), description: qsTr("Sorry we couldn't get you back into the meeting. Make sure you have an internet connection and try to rejoin."), retry: qsTr("Rejoin") }
+        networkReconnectMeeting: { icon: "call-missed-20", title: qsTr("Call dropped"), description: qsTr("Sorry we couldn't get you back into the meeting. Make sure you have an internet connection and try to rejoin."), retry: qsTr("Rejoin") },
+        // Answered on another device or by someone else on the line
+        // (Teams' calling_call_answered_by_on_call_end /
+        // calling_call_answered_elsewhere_on_call_end): its own sizes.
+        acceptedElsewhere: { icon: "call-missed-24-filled", title: rs.answeredBy !== "" ? qsTr("Call was answered by %1").arg(rs.answeredBy) : qsTr("Call was answered elsewhere"), description: "", retry: "", titleSize: 24, titleLine: 32, bold: true, gap: 12 }
     })[reason] || { icon: "", title: "", description: "", retry: "" }
 
     Column {
         anchors.centerIn: parent
         width: Math.min(parent.width - 40, implicitWidth)
-        spacing: 30
+        spacing: rs.spec.gap || 30
         Column {
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: 15
             Row {
                 anchors.horizontalCenter: parent.horizontalCenter
-                spacing: 15
+                spacing: rs.spec.gap || 15
                 FluentIcon {
                     visible: rs.spec.icon !== ""
                     anchors.verticalCenter: parent.verticalCenter
@@ -78,8 +90,8 @@ Rectangle {
                     id: title
                     textFormat: Text.PlainText
                     text: rs.spec.title
-                    font.family: theme.font; font.pixelSize: 18; font.weight: Font.DemiBold
-                    lineHeight: 25.7; lineHeightMode: Text.FixedHeight
+                    font.family: theme.font; font.pixelSize: rs.spec.titleSize || 18; font.weight: rs.spec.bold ? Font.Bold : Font.DemiBold
+                    lineHeight: rs.spec.titleLine || 25.7; lineHeightMode: Text.FixedHeight
                     color: theme.text
                     wrapMode: Text.Wrap
                     width: Math.min(implicitWidth, rs.width - 80)

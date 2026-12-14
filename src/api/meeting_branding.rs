@@ -138,6 +138,7 @@ pub async fn tenant_backgrounds(client: &TeamsClient) -> Result<Vec<TenantBackgr
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

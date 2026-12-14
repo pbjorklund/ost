@@ -41,9 +41,12 @@ load_note() {
 }
 tunnel_up() { ss -ltn "sport = :$LPORT" | grep -q LISTEN || ssh -f -N -o ExitOnForwardFailure=yes -L "$LPORT:127.0.0.1:$RPORT" "$H" 2>/dev/null; }
 tunnel_down() { for p in $(ss -ltnpH "sport = :$LPORT" | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u); do [ "$(ps -o comm= -p "$p")" = ssh ] && kill "$p"; done; }
+# The record's UTC time to the millisecond: %N in full, less its last six digits
+# (uutils' date drops %N's leading zeros for %3N: see ci_guard.sh).
+utc_ms() { local t; t=$(date -u +%Y-%m-%dT%H:%M:%S.%N); echo "${t%??????}Z"; }
 emit() { # metric key value run load [note]
   printf '{"client":"teams-desktop","host":"testpc1","metric":"%s","run":%s,"%s":%s,"load":"%s","ts":"%s"%s}\n' \
-    "$1" "$4" "$2" "$3" "$5" "$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)" "${6:+,\"note\":\"$6\"}" | tee -a "$OUT"
+    "$1" "$4" "$2" "$3" "$5" "$(utc_ms)" "${6:+,\"note\":\"$6\"}" | tee -a "$OUT"
 }
 field() { tr -d , | sed -n "s/.*$1=\([0-9.]*\).*/\1/p"; }   # PowerShell prints 1,538.6
 with_buildlock() { # run "$@" holding the build lock if it is free (never wait for it)

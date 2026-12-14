@@ -326,6 +326,7 @@ pub fn add_days(d: civil::Date, n: i64) -> civil::Date {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -507,3 +508,7 @@ mod tests {
         assert_eq!(format(&(&t + days(1)), "%m-%d %H:%M"), "11-01 11:00");
     }
 }
+
+#[cfg(test)]
+#[path = "clock_parse_tests.rs"]
+mod parse_tests;

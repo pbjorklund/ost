@@ -374,6 +374,7 @@ fn run(stop: &Arc<AtomicBool>) -> Result<()> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

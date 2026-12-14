@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -20,6 +21,8 @@ import QtQuick.Controls.Basic
 // 720..780 and 780..1440; Custom is its start..end.
 Popup {
     id: pop
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property var form: null
     width: series ? 606 : 526; height: 296.67
     /// A series: weekdays instead of a month (Outlook's form, 606 wide; the
@@ -28,7 +31,7 @@ Popup {
     readonly property real tx: series ? 80 : 0
     padding: 0
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-    background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+    background: FluentSurface { depth: 16; radius: 4; color: pop.th.surface }
     property date month: new Date()
     onOpened: { const d = new Date(); month = new Date(d.getFullYear(), d.getMonth(), 1) }
     readonly property var presets: [[0, 720], [720, 780], [780, 1440]]
@@ -53,12 +56,12 @@ Popup {
         customFrom = a; customTo = Math.max(a + 15, b)
         if (custom && form) form.acceptTimes = form.acceptTimes.filter(x => x !== custom).concat([[customFrom, customTo]]).sort((x, y) => x[0] - y[0])
     }
-    function minLabel(m) { const d = new Date(2000, 0, 1, Math.floor(m / 60), m % 60); return m >= 1440 ? theme.fmtTime(new Date(2000, 0, 1, 0, 0), "h:mm AP") : theme.fmtTime(d, "h:mm AP") }
+    function minLabel(m) { const d = new Date(2000, 0, 1, Math.floor(m / 60), m % 60); return m >= 1440 ? pop.th.fmtTime(new Date(2000, 0, 1, 0, 0), "h:mm AP") : pop.th.fmtTime(d, "h:mm AP") }
 
     Text { x: 16.67; y: 16.67; width: 492.67; height: 16; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
-           text: qsTr("You and attendees will be notified if Copilot automatically reschedules this event."); font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
-    Text { x: 16.67; y: 47.33; height: 21.33; verticalAlignment: Text.AlignVCenter; text: qsTr("Select acceptable day(s):"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
-    Text { visible: !pop.series; x: 26.67; y: 76.33; height: 18.67; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: theme.fmtDate(pop.month, "MMMM yyyy"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+           text: qsTr("You and attendees will be notified if Copilot automatically reschedules this event."); font.family: pop.th.font; font.pixelSize: 12; color: pop.th.textStrong }
+    Text { x: 16.67; y: 47.33; height: 21.33; verticalAlignment: Text.AlignVCenter; text: qsTr("Select acceptable day(s):"); font.family: pop.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: pop.th.text }
+    Text { visible: !pop.series; x: 26.67; y: 76.33; height: 18.67; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: pop.th.fmtDate(pop.month, "MMMM yyyy"); font.family: pop.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: pop.th.text }
     Repeater {
         model: [["arrow-up-16", -1, 164.67, qsTr("Go to previous month")], ["arrow-down-16", 1, 192.67, qsTr("Go to next month")]]
         Item {
@@ -66,7 +69,7 @@ Popup {
             required property var modelData
             visible: !pop.series; x: modelData[2] - 6; y: 72.33; width: 24; height: 24
             readonly property bool off: modelData[1] < 0 && pop.month <= new Date(new Date().getFullYear(), new Date().getMonth(), 1)
-            FluentIcon { anchors.centerIn: parent; name: nav.modelData[0]; size: 12; color: nav.off ? theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : theme.textSecondary }
+            FluentIcon { anchors.centerIn: parent; name: nav.modelData[0]; size: 12; color: nav.off ? pop.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : pop.th.textSecondary }
             TapHandler { enabled: !nav.off; onTapped: pop.month = new Date(pop.month.getFullYear(), pop.month.getMonth() + nav.modelData[1], 1) }
             Accessible.role: Accessible.Button
             Accessible.name: nav.modelData[3]
@@ -79,7 +82,7 @@ Popup {
             visible: !pop.series; x: 16.67 + index * 28; y: 103.67; width: 28; height: 24
             horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
             textFormat: Text.PlainText
-            text: Qt.locale().dayName(index, Locale.NarrowFormat); font.family: theme.font; font.pixelSize: 12; color: theme.text
+            text: Qt.locale().dayName(index, Locale.NarrowFormat); font.family: pop.th.font; font.pixelSize: 12; color: pop.th.text
         }
     }
     Repeater {
@@ -99,21 +102,21 @@ Popup {
             Rectangle {
                 visible: cell.picked
                 anchors.fill: parent
-                color: theme.pick("#DCE0FA", "#2F2F4A", "#1AEBFF")
+                color: pop.th.pick("#DCE0FA", "#2F2F4A", "#1AEBFF")
                 radius: !cell.prevPicked || !cell.nextPicked ? 4 : 0
                 Rectangle { visible: cell.prevPicked && !cell.nextPicked; width: 6; height: parent.height; color: parent.color }
                 Rectangle { visible: cell.nextPicked && !cell.prevPicked; x: parent.width - 6; width: 6; height: parent.height; color: parent.color }
             }
             Rectangle {
                 visible: cell.today
-                x: 2; y: 2; width: 24; height: 24; radius: 12; color: theme.brand
+                x: 2; y: 2; width: 24; height: 24; radius: 12; color: pop.th.brand
             }
             Text {
                 anchors.centerIn: parent
                 textFormat: Text.PlainText
                 text: cell.day.getDate()
-                font.family: theme.font; font.pixelSize: 12; font.weight: cell.today ? Font.DemiBold : Font.Normal
-                color: cell.today ? "white" : cell.past ? theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : !cell.inMonth ? theme.pick("#707070", "#ADADAD", "#FFFFFF") : theme.text
+                font.family: pop.th.font; font.pixelSize: 12; font.weight: cell.today ? Font.DemiBold : Font.Normal
+                color: cell.today ? "white" : cell.past ? pop.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : !cell.inMonth ? pop.th.pick("#707070", "#ADADAD", "#FFFFFF") : pop.th.text
             }
             TapHandler {
                 enabled: !cell.past
@@ -124,7 +127,7 @@ Popup {
                 }
             }
             Accessible.role: Accessible.CheckBox
-            Accessible.name: theme.fmtDate(cell.day, "d, MMMM, yyyy")
+            Accessible.name: pop.th.fmtDate(cell.day, "d, MMMM, yyyy")
             Accessible.checked: cell.picked
         }
     }
@@ -140,12 +143,12 @@ Popup {
             readonly property bool required: !!pop.form && pop.form.seriesWeekdays.indexOf(index) >= 0
             readonly property bool picked: required || (!!pop.form && pop.form.acceptWeekdays.indexOf(index) >= 0)
             x: 16.67 + index * 42; y: 68.67; width: 32; height: 31.33; radius: height / 2
-            color: picked ? theme.pick("#EBEBEB", "#3D3D3D", "#1AEBFF") : wdHover.hovered ? theme.rowHover : "transparent"
+            color: picked ? pop.th.pick("#EBEBEB", "#3D3D3D", "#1AEBFF") : wdHover.hovered ? pop.th.rowHover : "transparent"
             Text {
                 anchors.centerIn: parent
                 textFormat: Text.PlainText
-                text: Qt.locale().dayName(wd.index, Locale.NarrowFormat); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                color: wd.picked ? theme.text : theme.textStrong
+                text: Qt.locale().dayName(wd.index, Locale.NarrowFormat); font.family: pop.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                color: wd.picked ? pop.th.text : pop.th.textStrong
             }
             HoverHandler { id: wdHover; cursorShape: wd.required ? Qt.ArrowCursor : Qt.PointingHandCursor }
             TapHandler {
@@ -162,7 +165,7 @@ Popup {
             Accessible.checkable: true
         }
     }
-    Text { x: 230.67 + pop.tx; y: 47.33; height: 21.33; verticalAlignment: Text.AlignVCenter; text: qsTr("Select acceptable time(s):"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
+    Text { x: 230.67 + pop.tx; y: 47.33; height: 21.33; verticalAlignment: Text.AlignVCenter; text: qsTr("Select acceptable time(s):"); font.family: pop.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: pop.th.text }
     Repeater {
         model: [qsTr("Morning (before 12:00 PM)"), qsTr("Midday (12:00 PM - 1:00 PM)"), qsTr("Afternoon (after 1:00 PM)"), qsTr("Custom")]
         Item {
@@ -173,10 +176,10 @@ Popup {
             x: 230.67 + pop.tx; y: 66.67 + index * 42; width: 270; height: 36
             Rectangle {
                 x: 8; y: 10; width: 16; height: 16; radius: 2
-                color: trow.on ? theme.checkedFill : "transparent"; border.width: 0.67; border.color: trow.on ? theme.checkedFill : theme.textSecondary
+                color: trow.on ? pop.th.checkedFill : "transparent"; border.width: 0.67; border.color: trow.on ? pop.th.checkedFill : pop.th.textSecondary
                 FluentIcon { visible: trow.on; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: "white" }
             }
-            Text { x: 32; height: 36; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: trow.modelData; font.family: theme.font; font.pixelSize: 14; color: trow.on ? theme.text : theme.textSecondary }
+            Text { x: 32; height: 36; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: trow.modelData; font.family: pop.th.font; font.pixelSize: 14; color: trow.on ? pop.th.text : pop.th.textSecondary }
             TapHandler { onTapped: trow.index < 3 ? pop.toggleTime(pop.presets[trow.index]) : pop.toggleCustom() }
             Accessible.role: Accessible.CheckBox
             Accessible.name: trow.modelData
@@ -189,10 +192,10 @@ Popup {
             id: tbox
             required property var modelData
             x: modelData[0] + pop.tx; y: 236.67; width: 105.33; height: 33.33; radius: 2
-            color: "transparent"; border.width: 0.67; border.color: theme.pick("#BDBDBD", "#666666", "#FFFFFF")
+            color: "transparent"; border.width: 0.67; border.color: pop.th.pick("#BDBDBD", "#666666", "#FFFFFF")
             opacity: pop.custom ? 1 : 0.6
-            Text { x: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pop.minLabel(tbox.modelData[1] ? pop.customFrom : pop.customTo); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
-            FluentIcon { x: 84.67; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.textSecondary }
+            Text { x: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pop.minLabel(tbox.modelData[1] ? pop.customFrom : pop.customTo); font.family: pop.th.font; font.pixelSize: 14; color: pop.th.textSecondary }
+            FluentIcon { x: 84.67; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: pop.th.textSecondary }
             TapHandler { enabled: !!pop.custom; onTapped: timeMenu.open() }
             MenuPopup {
                 id: timeMenu
@@ -204,5 +207,5 @@ Popup {
             Accessible.name: tbox.modelData[1] ? qsTr("Start time") : qsTr("End time")
         }
     }
-    FluentIcon { x: 376 + pop.tx; y: 243.33; name: "arrow-right-20"; size: 20; color: theme.textStrong }
+    FluentIcon { x: 376 + pop.tx; y: 243.33; name: "arrow-right-20"; size: 20; color: pop.th.textStrong }
 }

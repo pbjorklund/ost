@@ -319,6 +319,7 @@ pub async fn remove_from_message(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -400,3 +401,7 @@ mod tests {
 #[cfg(test)]
 #[path = "url_preview_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "url_preview_thumbnail_tests.rs"]
+mod thumbnail_tests;

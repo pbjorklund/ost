@@ -302,6 +302,7 @@ pub fn feedback_categories(kinds: &[String]) -> Vec<&'static str> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

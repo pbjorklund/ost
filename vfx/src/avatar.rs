@@ -336,6 +336,7 @@ fn run_lipsync(samples: &[i16], rate: u32) {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

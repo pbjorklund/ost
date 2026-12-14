@@ -69,6 +69,48 @@ async fn a_meeting_id_resolves_to_its_meeting() {
     assert_eq!(server.requests_to(&leave).len(), 1, "the probe is left");
 }
 
+/// Joined with an ID before the push channel has connected (OST just
+/// started): the join waits for it and goes on once it's there, its
+/// callbacks under that endpoint (TASK-0803).
+#[tokio::test]
+async fn a_join_by_id_before_the_push_channel_connects_goes_on_once_it_does() {
+    let _clear = NoEndpoint;
+    let server = MockServer::start();
+    connected(&server);
+    // Not connected yet.
+    crate::trouter::test_endpoint::set(None);
+    let leave = format!("{CONV}/leave");
+    server.json(
+        "POST",
+        EPCONV,
+        201,
+        json!({
+            "conversationController": CONV,
+            "subject": "Weekly sync",
+            "links": { "leave": leave },
+            "groupChat": { "threadId": "19:meeting_Qnk=@thread.v2" }
+        }),
+    );
+    server.on("DELETE", &leave, |_| Reply::status(204));
+    let connects = tokio::spawn(async {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        crate::trouter::test_endpoint::set(Some((SURL.into(), "epid-1".into())));
+    });
+    let started = std::time::Instant::now();
+    let (link, subject) = resolve_meeting_id("123456", "pw").await.unwrap();
+    connects.await.unwrap();
+    assert!(started.elapsed() >= std::time::Duration::from_millis(100));
+    assert_eq!(subject, "Weekly sync");
+    assert_eq!(link.thread_id, "19:meeting_Qnk=@thread.v2");
+    let sent = server.requests_to(EPCONV);
+    assert_eq!(sent.len(), 1);
+    assert!(
+        sent[0].json().to_string().contains(SURL),
+        "{}",
+        sent[0].json()
+    );
+}
+
 #[tokio::test]
 async fn a_meeting_held_in_its_lobby_is_joined_by_its_id() {
     let _clear = NoEndpoint;

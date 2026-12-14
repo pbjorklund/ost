@@ -176,6 +176,7 @@ pub fn attachment_bytes(reply: &Value) -> Result<(Vec<u8>, String)> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use serde_json::json;

@@ -45,6 +45,7 @@ pub(crate) async fn watch(changed: impl Fn(bool)) {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     #[test]
     fn only_a_disconnected_or_sleeping_machine_is_offline() {

@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -25,6 +26,8 @@ import QtQuick.Controls.Basic
 // names that one person.
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// {title, start, organizer}
     property var meeting: ({})
     /// [{id, name}] who can be reported.
@@ -48,8 +51,8 @@ Popup {
     padding: 0
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
-    Overlay.modal: Rectangle { color: theme.hc("#66000000", "#000000") }
+    background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
+    Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#000000") }
     readonly property bool sending: chatBackend.reportResult === "sending"
     readonly property bool failed: chatBackend.reportResult === "error" && opened
     property var chosen: []
@@ -63,12 +66,12 @@ Popup {
         }
     }
 
-    Text { x: 24.67; y: 24.67; height: 31.33; verticalAlignment: Text.AlignVCenter; text: root.personMode ? qsTr("Report this person") : qsTr("Report a security concern"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text }
+    Text { x: 24.67; y: 24.67; height: 31.33; verticalAlignment: Text.AlignVCenter; text: root.personMode ? qsTr("Report this person") : qsTr("Report a security concern"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text }
     Rectangle {
         id: hcFill1
         x: 543.33; y: 24.67; width: 32; height: 31.33; radius: 4
-        color: closeHover.hovered ? theme.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(hcFill1, theme.textStrong) }
+        color: closeHover.hovered ? root.th.menuHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill1, root.th.textStrong) }
         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.close() }
         Accessible.role: Accessible.Button
@@ -78,7 +81,7 @@ Popup {
     FluentSurface {
         x: 24.67; y: 64; width: 550.67; height: root.personMode ? 48 : 76
         depth: 2; radius: 4
-        color: root.personMode ? theme.pick("#F5F5F5", "#1F1F1F", "#000000") : theme.pick("#E8EBFA", "#2B2B40", "#000000")
+        color: root.personMode ? root.th.pick("#F5F5F5", "#1F1F1F", "#000000") : root.th.pick("#E8EBFA", "#2B2B40", "#000000")
     }
     // The person reported.
     Rectangle {
@@ -95,22 +98,22 @@ Popup {
             verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
             textFormat: Text.PlainText
             text: root.person ? root.person.name || "" : ""
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+            color: root.th.text
         }
     }
     // The meeting.
     Rectangle {
         visible: !root.personMode
         x: 24.67; y: 64; width: 550.67; height: 76; radius: 4
-        color: theme.pick("#E8EBFA", "#2B2B40", "#000000")
+        color: root.th.pick("#E8EBFA", "#2B2B40", "#000000")
         clip: true
-        Rectangle { width: 6; height: parent.height; color: theme.brandFill }
+        Rectangle { width: 6; height: parent.height; color: root.th.brandFill }
         Column {
             x: 18; y: 8
-            Text { width: 500; elide: Text.ElideRight; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.meeting.title || ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-            Text { height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.meeting.start || ""; font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
-            Text { height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.meeting.organizer || ""; font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
+            Text { width: 500; elide: Text.ElideRight; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.meeting.title || ""; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+            Text { height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.meeting.start || ""; font.family: root.th.font; font.pixelSize: 12; color: root.th.textStrong }
+            Text { height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.meeting.organizer || ""; font.family: root.th.font; font.pixelSize: 12; color: root.th.textStrong }
         }
     }
     // Sending failed: Teams says so under the card.
@@ -119,37 +122,37 @@ Popup {
         x: 24.67; y: (root.personMode ? 112 : 140) + 16; height: 20; width: 550.67
         verticalAlignment: Text.AlignVCenter
         text: qsTr("Failed to submit report. Please try again.")
-        font.family: theme.font; font.pixelSize: 14
-        color: theme.redForeground1
+        font.family: root.th.font; font.pixelSize: 14
+        color: root.th.redForeground1
     }
     // The explanation.
     Rectangle {
         x: 25.33; y: root.textTop; width: 549.33; height: 92; radius: 4
-        color: theme.inputFilled; border.color: theme.transparentStroke
+        color: root.th.inputFilled; border.color: root.th.transparentStroke
         clip: true
         TextEdit {
             id: why
             x: 12; y: 6; width: parent.width - 24; height: parent.height - 12
             wrapMode: TextEdit.Wrap
-            font.family: theme.font; font.pixelSize: 14; color: theme.text
+            font.family: root.th.font; font.pixelSize: 14; color: root.th.text
             selectByMouse: true
             onTextChanged: if (length > 250) remove(250, length)
-            Text { visible: !why.text; text: qsTr("Enter an explanation (optional)"); font: why.font; color: theme.textSecondary }
+            Text { visible: !why.text; text: qsTr("Enter an explanation (optional)"); font: why.font; color: root.th.textSecondary }
             Accessible.role: Accessible.EditableText
             Accessible.name: qsTr("Enter an explanation (optional)")
         }
-        Rectangle { visible: why.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; color: theme.brand }
+        Rectangle { visible: why.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; color: root.th.brand }
     }
-    Text { x: 24.67; y: root.counterTop; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: qsTr("%1/%2 maximum characters").arg(why.length).arg(250); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
-    Text { visible: !root.personMode; x: 24.67; y: root.counterTop + 36; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Report participants (optional)"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+    Text { x: 24.67; y: root.counterTop; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: qsTr("%1/%2 maximum characters").arg(why.length).arg(250); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
+    Text { visible: !root.personMode; x: 24.67; y: root.counterTop + 36; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Report participants (optional)"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
     // The participant picker.
     Rectangle {
         id: picker
         visible: !root.personMode
         x: 24.67; y: root.counterTop + 60.67; width: 550.67; height: 32; radius: 4
-        color: theme.surface
-        border.color: theme.stroke; border.width: 0.67
-        Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: 0.67; color: theme.textSecondary }
+        color: root.th.surface
+        border.color: root.th.stroke; border.width: 0.67
+        Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: 0.67; color: root.th.textSecondary }
         Row {
             x: 12.67; anchors.verticalCenter: parent.verticalCenter
             spacing: 2
@@ -160,15 +163,15 @@ Popup {
                     required property var modelData
                     height: 20; radius: 10
                     width: pillRow.implicitWidth + 4
-                    color: theme.menuHover
+                    color: root.th.menuHover
                     Row {
                         id: pillRow
                         x: 1.67; anchors.verticalCenter: parent.verticalCenter
                         spacing: 6
-                        Avatar { size: 16; name: modelData.name; photoId: modelData.id || "" }
-                        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: modelData.name; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill2, theme.textStrong) }
+                        Avatar { size: 16; name: hcFill2.modelData.name; photoId: hcFill2.modelData.id || "" }
+                        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: hcFill2.modelData.name; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(hcFill2, root.th.textStrong) }
                     }
-                    TapHandler { onTapped: root.chosen = root.chosen.filter(p => p.id !== modelData.id) }
+                    TapHandler { onTapped: root.chosen = root.chosen.filter(p => p.id !== hcFill2.modelData.id) }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Remove %1").arg(modelData.name)
                 }
@@ -177,23 +180,23 @@ Popup {
                 id: search
                 width: picker.width - 12.67 - 30 - x
                 anchors.verticalCenter: parent.verticalCenter
-                font.family: theme.font; font.pixelSize: 14; color: theme.text
+                font.family: root.th.font; font.pixelSize: 14; color: root.th.text
                 clip: true
                 onTextChanged: if (activeFocus) list.open()
                 onActiveFocusChanged: if (activeFocus) list.open()
-                Text { visible: !search.text; text: qsTr("Search participants"); font: search.font; color: theme.textSecondary }
+                Text { visible: !search.text; text: qsTr("Search participants"); font: search.font; color: root.th.textSecondary }
                 Accessible.role: Accessible.ComboBox
                 Accessible.name: qsTr("Search participants")
             }
         }
-        FluentIcon { x: parent.width - 28; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 16; color: theme.textSecondary }
+        FluentIcon { x: parent.width - 28; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 16; color: root.th.textSecondary }
         TapHandler { onTapped: { search.forceActiveFocus(); list.visible ? list.close() : list.open() } }
         Popup {
             id: list
             y: picker.height + 3; x: 0
             width: picker.width; padding: 4
             height: Math.min(300, col.implicitHeight + 8)
-            background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+            background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
             readonly property var matches: root.people.filter(p => !root.chosen.some(c => c.id === p.id)
                 && p.name.toLowerCase().indexOf(search.text.toLowerCase()) >= 0)
             Flickable {
@@ -210,8 +213,8 @@ Popup {
                             id: opt
                             required property var modelData
                             width: col.width; height: 32; radius: 4
-                            color: oh.hovered ? theme.menuHover : "transparent"
-                            Text { x: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: opt.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(opt, theme.text) }
+                            color: oh.hovered ? root.th.menuHover : "transparent"
+                            Text { x: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: opt.modelData.name; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(opt, root.th.text) }
                             HoverHandler { id: oh; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: { root.chosen = root.chosen.concat([opt.modelData]); search.text = ""; list.close() } }
                             Accessible.role: Accessible.ListItem
@@ -227,15 +230,15 @@ Popup {
         wrapMode: Text.Wrap
         lineHeight: 16; lineHeightMode: Text.FixedHeight
         text: qsTr("This message will be shared for review. The review process is fully determined by your organization.")
-        font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
+        font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary
     }
     Row {
         x: 375.33; y: root.buttonsTop; spacing: 8
         Rectangle {
             id: hcFill3
             width: 96; height: 31.33; radius: 4
-            color: cancelHover.hovered && !root.sending ? theme.menuHover : theme.surface; border.color: theme.stroke; border.width: 0.67
-            Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, root.sending ? theme.disabled : theme.text) }
+            color: cancelHover.hovered && !root.sending ? root.th.menuHover : root.th.surface; border.color: root.th.stroke; border.width: 0.67
+            Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill3, root.sending ? root.th.disabled : root.th.text) }
             HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { enabled: !root.sending; onTapped: root.close() }
             Accessible.role: Accessible.Button
@@ -244,8 +247,8 @@ Popup {
         Rectangle {
             id: hcFill4
             width: 96; height: 31.33; radius: 4
-            color: root.sending ? theme.bgDisabled : reportHover.hovered ? theme.brandHover : theme.brandFill
-            Text { anchors.centerIn: parent; text: qsTr("Report"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill4, root.sending ? theme.disabled : "white") }
+            color: root.sending ? root.th.bgDisabled : reportHover.hovered ? root.th.brandHover : root.th.brandFill
+            Text { anchors.centerIn: parent; text: qsTr("Report"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill4, root.sending ? root.th.disabled : "white") }
             HoverHandler { id: reportHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { enabled: !root.sending; onTapped: root.chatThread ? chatBackend.reportMeetingChat(root.chatThread, root.chatIcal, why.text, JSON.stringify(root.chosen.map(p => p.id))) : callBackend.reportMeeting(why.text, JSON.stringify(root.chosen.map(p => p.id))) }
             Accessible.role: Accessible.Button

@@ -73,7 +73,13 @@ test("the SBOM is CycloneDX 1.6 with every component and the root's dependencies
   assert.match(bom.serialNumber, /^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
   assert.equal(bom.metadata.timestamp, "2025-12-02T00:00:00Z");
   assert.equal(bom.metadata.component.version, "0.4.3");
-  assert.equal(bom.components.length, 6);
+  assert.equal(bom.components.length, 7);
+  // OST Sans (TASK-0727): the shipped files' hashes and Selawik as its ancestor.
+  const font = bom.components.find((c) => c["bom-ref"] === "font:ost-sans@1.0");
+  assert.deepEqual(font.licenses, [{ license: { id: "OFL-1.1" } }]);
+  assert.equal(font.hashes.length, 5);
+  assert.equal(font.pedigree.ancestors[0].name, "selawik");
+  assert.equal(font.pedigree.ancestors[0].hashes.length, 5);
   const refs = bom.components.map((c) => c["bom-ref"]);
   assert.equal(new Set(refs).size, refs.length, "bom-refs are unique");
   const root = bom.dependencies.find((d) => d.ref === bom.metadata.component["bom-ref"]);

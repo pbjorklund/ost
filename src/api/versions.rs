@@ -108,6 +108,7 @@ pub async fn act(site: &str, file_url: &str, label: &str, restore: bool) -> Resu
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

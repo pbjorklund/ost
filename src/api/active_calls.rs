@@ -185,6 +185,7 @@ pub async fn user_calls(client: &TeamsClient) -> Result<Vec<UserCall>> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

@@ -549,6 +549,7 @@ pub fn generate_black_iframe() -> Vec<Vec<u8>> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

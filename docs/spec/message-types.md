@@ -229,6 +229,11 @@ Sent from Teams web into "OST group test" and read back raw. Both are plain `Ric
   - x-large is 24/34.3 (lines are 1.4286 × the size).
   - Quote box: white, 0.67 #D1D1D1 border, radius 4, padding 7/15, margin 7/0, fit to its text. The bar is 2.67 wide at (3, 3), its height the box − 6, radius 1.5, #D1D1D1.
   - The empty CodeBlockEditor paragraph isn't drawn.
+  - **When a `<pre>` gets the card** (Teams 26334, CodeBlockEditorDeserializer, module 613592): Teams renders the header for the CodeBlockEditor paragraph itself. With `enableCodeBlockHeaderExtension` on, and only if that paragraph's next sibling is a `<pre>`, it draws the header (`code-block-editor-deserialized-header-element`: the language from the pre, Copy) and marks the message `isCodeBlockMessage`. A `<pre>` with no marker before it (sent by the API or another client) gets no header. It's a plain box:
+    - as wide as its longest line, the bubble keeping its own width;
+    - NeutralBackground1 (#FFFFFF, Dark #292929, High contrast #000000), a 1 px border (#D1D1D1 / #666666 / white), radius 0 0 8 8;
+    - padding 8 0 4 (the code flush left), Cascadia Mono 14/24, no line numbers;
+    - 10 under the text before it, the bubble ending 19 under it (measured on testpc2, TASK-0711).
 - **Code card** (`code-block-editor-deserialized-*`):
   - it fills the message width;
   - a 32 px header: white, radius 8 8 0 0, holding the code icon at 10.7, the language name 12/16 #616161 at 36.7 (Teams' names: Plain Text, JavaScript, C#…), and Copy (24 × 23.3, copy-20) 6 from the end;
@@ -700,6 +705,9 @@ Sent from Teams web into "OST group test" and read back raw. Both are plain `Ric
 - Requires itemid, preview, name and mri; otherwise the default HTML is kept.
 - With `isReplyDeleted` (when `enableQuotedReplyServiceGeneration`, live true) → tombstone `data-tid="quoted-reply-deleted-tombstone"`, italic **"This message has been deleted."**, padding `5px 11px 5px 1px`.
 - **Card** (`data-tid="quoted-reply-card"`, `data-message-object="quoted-reply"`, role group, tabIndex 0). Two styles, depending on `enableStandardizedMessageChiclets` (live ?):
+  - Measured on Teams desktop 26334 (testpc2, 2026-12-12, TASK-0710), in a reply's bubble:
+    - The container is NeutralBackground1 (#FFFFFF, Dark #242424, High contrast #000000), radius 4, padding 8 8 8 16, with no border or shadow. A 2 px bar sits 4 in: #C7C7C7, Dark #757575, High contrast #1AEBFF.
+    - In it: a 16 px quote glyph (#616161) at 16; the sender's name (12 px #616161) 20 after it, the name the chat knows for the quote's MRI (Teams doesn't show the name text the quote carries); the time 8 after the name (Teams' message format: the time alone for today); and the quoted text (14 px) under them, 16 in.
 
 | style | look |
 |---|---|

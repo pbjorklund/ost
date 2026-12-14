@@ -930,3 +930,104 @@ async fn suggestions_name_their_teams_free_people() {
         1
     );
 }
+
+const LIVE_MT: &str = "https://teams.live.com/api/mt";
+
+/// A Teams free account (a personal Microsoft account) on Teams free's
+/// middle tier.
+fn personal() -> teams_cli::config::Config {
+    use teams_cli::identity::{AccountIdentity, AccountKind};
+    let mut c = teams_cli::test_support::signed_in_config();
+    c.set_identity(AccountIdentity {
+        kind: AccountKind::Personal,
+        mri: "8:live:.cid.0000000000000a01".into(),
+        object_id: "00000000-0000-0000-0000-000000000a01".into(),
+        tenant_id: None,
+        display_name: Some("Pat Personal".into()),
+        upn: Some("pat@outlook.test".into()),
+    });
+    c.set_region_gtms(json!({
+        "chatService": "https://teams.live.com/api/chatsvc/consumer",
+        "middleTier": LIVE_MT,
+    }));
+    c
+}
+
+/// Teams free's People: your contacts (named from their profiles, with
+/// whether you blocked them) and your block list by name; presence that
+/// can't be read leaves it empty.
+#[tokio::test]
+async fn teams_free_people_are_contacts_and_blocked_names() {
+    let server = MockServer::start();
+    let client = server.sign_in_with(personal());
+    let friend = "8:live:.cid.0000000000000b02";
+    let blocked = "8:live:.cid.0000000000000c03";
+    let offline = "8:tfloffnetwork:email:sam@example.test";
+    server.json(
+        "GET",
+        &format!("{LIVE_MT}/beta/contacts/buddylist"),
+        200,
+        json!({ "value": [{ "id": "TflContacts", "groupType": "TflContacts", "buddies": [
+            { "mri": friend, "displayName": friend },
+            { "mri": blocked, "displayName": "Bo Blocked" },
+            { "mri": offline, "displayName": "Sam" }
+        ] }] }),
+    );
+    server.json(
+        "GET",
+        &format!("{LIVE_MT}/beta/userSettings/blocklist"),
+        200,
+        json!({ "value": [blocked] }),
+    );
+    server.json(
+        "POST",
+        &format!("{LIVE_MT}/beta/users/fetchShortProfile"),
+        200,
+        json!({ "value": [
+            { "mri": friend, "displayName": "Fran Friend" },
+            { "mri": blocked, "displayName": "Bo Blocked" }
+        ] }),
+    );
+    let v = personal_people_json(&client, "Contacts synced".into())
+        .await
+        .unwrap();
+    assert_eq!(v["personal"], true);
+    assert_eq!(v["notice"], "Contacts synced");
+    assert!(v["at"].as_i64().unwrap() > 0);
+    let contacts = v["contacts"].as_array().unwrap();
+    let by = |m: &str| contacts.iter().find(|c| c["mri"] == m).unwrap();
+    assert_eq!(by(friend)["name"], "Fran Friend");
+    assert_eq!(by(friend)["blocked"], false);
+    assert_eq!(by(blocked)["blocked"], true);
+    assert_eq!(
+        by(offline)["presence"],
+        "",
+        "no presence for who isn't on Teams"
+    );
+    assert_eq!(
+        v["blocked"],
+        json!([{ "mri": blocked, "name": "Bo Blocked" }])
+    );
+
+    // A personal account's profile card says whether they're a contact
+    // and whether they're blocked (it offers Block contact).
+    let card = tfl_profile_card(&client, blocked).await.unwrap();
+    assert_eq!(card["displayName"], "Bo Blocked");
+    assert_eq!(card["contact"], true);
+    assert_eq!(card["blocked"], true);
+    let stranger = "8:live:.cid.0000000000000d04";
+    let card = tfl_profile_card(&client, stranger).await.unwrap();
+    assert_eq!(card["contact"], false);
+    assert_eq!(card["blocked"], false);
+
+    // Without the contact list there's nothing to show.
+    let server = MockServer::start();
+    let client = server.sign_in_with(personal());
+    server.json(
+        "GET",
+        &format!("{LIVE_MT}/beta/contacts/buddylist"),
+        500,
+        json!({}),
+    );
+    assert!(personal_people_json(&client, String::new()).await.is_err());
+}

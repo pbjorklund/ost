@@ -351,6 +351,7 @@ pub fn composite(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -449,3 +450,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "presenter_mode_composite_tests.rs"]
+mod composite_tests;

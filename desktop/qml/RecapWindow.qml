@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic
@@ -26,6 +27,8 @@ import "pinned_nav.mjs" as PinnedNav
 // on AI summary (Teams' defaultRightTab).
 Window {
     id: win
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// The recap card's recap (api::recaps::RecapRef as JSON).
     property var recap: ({})
     /// "transcript", "mentions" (a mention on Meeting Recaps' Home), "notes"
@@ -44,7 +47,7 @@ Window {
     signal toast(var d)
     title: recap.subject || ""
     width: 1283; height: 730
-    color: theme.surface
+    color: win.th.surface
     readonly property string tag: "recap" + Math.floor(Math.random() * 1e9) + ":"
 
     // The extras (Teams 991291): Open in Clipchamp's address, Manage's
@@ -76,7 +79,7 @@ Window {
     property string notesState: ""
     property bool copilotOpen: false
     property var copilotLaunch: null
-    readonly property string hostTheme: theme.highContrast ? "contrast" : theme.dark ? "dark" : "default"
+    readonly property string hostTheme: win.th.highContrast ? "contrast" : win.th.dark ? "dark" : "default"
     // A recording-less recap (Teams' ODSPTranscript: only a transcript)
     // has no recording card; its file is known once the meeting is read.
     readonly property bool recording: !data_ || data_.recording !== false
@@ -245,9 +248,9 @@ Window {
         const a = new Date(recap.start_ms || 0), b = new Date(recap.end_ms || 0)
         if (!recap.start_ms) return ""
         const loc = Qt.locale()
-        const first = a.toLocaleDateString(loc, "dddd, MMMM d, yyyy") + " " + theme.time(a)
+        const first = a.toLocaleDateString(loc, "dddd, MMMM d, yyyy") + " " + win.th.time(a)
         const same = a.toDateString() === b.toDateString()
-        return qsTr("%1 - %2", "calendar:k6vk7q5v3").arg(first).arg((same ? "" : b.toLocaleDateString(loc, "dddd, MMMM d") + " ") + theme.time(b))
+        return qsTr("%1 - %2", "calendar:k6vk7q5v3").arg(first).arg((same ? "" : b.toLocaleDateString(loc, "dddd, MMMM d") + " ") + win.th.time(b))
     }
 
     ChildWindowTitleBar { id: titleRow; title: win.title }
@@ -256,7 +259,7 @@ Window {
     Rectangle {
         id: header
         y: titleRow.height; width: parent.width; height: 61
-        color: theme.surface
+        color: win.th.surface
         IconBtn { x: 20; y: 18.2; width: 20; height: 24; icon: "home-20"; tip: qsTr("Meeting Recaps"); onClicked: win.goToChat() }
         Text {
             x: 60; y: 17.2; width: parent.width - 80
@@ -264,18 +267,18 @@ Window {
             textFormat: Text.PlainText
             text: win.recap.subject || ""
             lineHeight: 24; lineHeightMode: Text.FixedHeight
-            font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; color: theme.text
+            font.family: win.th.font; font.pixelSize: 18; font.weight: Font.Bold; color: win.th.text
             Accessible.role: Accessible.Heading; Accessible.name: text
         }
     }
     Rectangle {
         anchors { top: header.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
-        color: theme.pick("#F5F5F5", "#141414", "#000000")
+        color: win.th.pick("#F5F5F5", "#141414", "#000000")
         // The band.
         Text {
             x: 12; y: 14; textFormat: Text.PlainText; text: win.dateRange()
             lineHeight: 20; lineHeightMode: Text.FixedHeight
-            font.family: theme.font; font.pixelSize: 14; color: theme.text
+            font.family: win.th.font; font.pixelSize: 14; color: win.th.text
         }
         Row {
             anchors { right: parent.right; rightMargin: 20 }
@@ -315,7 +318,7 @@ Window {
             id: left
             visible: win.recording
             x: 13; y: 49; width: win.recording ? Math.max(320, parent.width - 13 - 507.7 - 13) : 0; height: parent.height - y - 14
-            radius: 8; color: theme.surface; clip: true
+            radius: 8; color: win.th.surface; clip: true
             Rectangle {
                 id: player
                 width: parent.width; height: Math.min(414, parent.height - 160)
@@ -354,7 +357,7 @@ Window {
                         id: manageRow
                         anchors.centerIn: parent; spacing: 4
                         FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "settings-20"; size: 20; color: "white" }
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Manage"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: "white" }
+                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Manage"); font.family: win.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: "white" }
                         FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: "white" }
                     }
                     HoverHandler { id: manageHover; cursorShape: Qt.PointingHandCursor }
@@ -394,7 +397,7 @@ Window {
                 anchors.horizontalCenter: parent.horizontalCenter; y: player.height + 90
                 text: qsTr("Speaker info isn't available for this meeting.")
                 lineHeight: 22.86; lineHeightMode: Text.FixedHeight
-                font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; color: theme.text
+                font.family: win.th.font; font.pixelSize: 16; font.weight: Font.Bold; color: win.th.text
             }
             // Topics and Chapters (AI): Teams' words when it has none, with
             // its Learn more.
@@ -405,15 +408,15 @@ Window {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: win.leftPill === "Topics" ? qsTr("Topics aren't available for this meeting") : qsTr("Chapters aren't available for this meeting")
                     lineHeight: 22.86; lineHeightMode: Text.FixedHeight
-                    font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; color: theme.text
+                    font.family: win.th.font; font.pixelSize: 16; font.weight: Font.Bold; color: win.th.text
                 }
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
                     textFormat: Text.StyledText
                     text: (win.leftPill === "Topics" ? qsTr("In some situations, AI isn't able to generate topics.") : qsTr("In some situations, AI isn't able to generate chapters."))
-                          + " <a href=\"https://support.microsoft.com/office/meeting-recap-in-microsoft-teams-c2e3a0fe-504f-4b2c-bf85-504938f110ef\" style=\"color:" + theme.brandForeground1 + "; text-decoration:none\">" + qsTr("Learn more") + "</a>"
+                          + " <a href=\"https://support.microsoft.com/office/meeting-recap-in-microsoft-teams-c2e3a0fe-504f-4b2c-bf85-504938f110ef\" style=\"color:" + win.th.brandForeground1 + "; text-decoration:none\">" + qsTr("Learn more") + "</a>"
                     lineHeight: 28; lineHeightMode: Text.FixedHeight
-                    font.family: theme.font; font.pixelSize: 14; color: theme.text
+                    font.family: win.th.font; font.pixelSize: 14; color: win.th.text
                     onLinkActivated: link => backend.openExternal(link)
                     HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 }
@@ -424,12 +427,12 @@ Window {
         Rectangle {
             id: files
             x: win.recording ? left.x + left.width + 7.6 : 12; y: 49; width: parent.width - x - (win.recording ? 13 : 12); height: 89.3
-            radius: 8; color: theme.surface
-            border.color: theme.pick(Qt.rgba(0, 0, 0, 0.05), "#333333", "#FFFFFF"); border.width: 0.67
+            radius: 8; color: win.th.surface
+            border.color: win.th.pick(Qt.rgba(0, 0, 0, 0.05), "#333333", "#FFFFFF"); border.width: 0.67
             Text {
                 x: 15.7; y: 12.7; text: qsTr("Shared files")
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
+                font.family: win.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: win.th.text
                 Accessible.role: Accessible.Heading; Accessible.name: text
             }
             Rectangle {
@@ -437,10 +440,10 @@ Window {
                 // Teams' two-column file grid (226.2 in the 495.7 column,
                 // 609 across a transcript-only recap's full width).
                 x: 15.7; y: 42.7; width: (files.width - 43.3) / 2; height: 32; radius: 4
-                color: attHover.hovered ? theme.rowHover : theme.surface
-                border.color: theme.pick("#F0F0F0", "#333333", "#FFFFFF"); border.width: 0.67
-                FluentIcon { x: 12; anchors.verticalCenter: parent.verticalCenter; name: "people-list-20"; size: 20; color: theme.brand }
-                Text { x: 44.6; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Attendance"); font.family: theme.font; font.pixelSize: 12; color: theme.text }
+                color: attHover.hovered ? win.th.rowHover : win.th.surface
+                border.color: win.th.pick("#F0F0F0", "#333333", "#FFFFFF"); border.width: 0.67
+                FluentIcon { x: 12; anchors.verticalCenter: parent.verticalCenter; name: "people-list-20"; size: 20; color: win.th.brand }
+                Text { x: 44.6; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Attendance"); font.family: win.th.font; font.pixelSize: 12; color: win.th.text }
                 HoverHandler { id: attHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: win.openAttendance() }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Attendance")
@@ -449,8 +452,8 @@ Window {
         Rectangle {
             id: right
             x: files.x; y: files.y + files.height + 8; width: files.width; height: parent.height - y - 14
-            radius: 8; color: theme.surface; clip: true
-            border.color: theme.pick(Qt.rgba(0, 0, 0, 0.05), "#333333", "#FFFFFF"); border.width: 0.67
+            radius: 8; color: win.th.surface; clip: true
+            border.color: win.th.pick(Qt.rgba(0, 0, 0, 0.05), "#333333", "#FFFFFF"); border.width: 0.67
             // Teams shows four pills and puts the fifth under "+1"
             // (Transcript or Mentions, whichever isn't chosen).
             // (Custom summary asks Copilot: not offered while the
@@ -487,7 +490,7 @@ Window {
                     MenuItem { required property var modelData; text: modelData.t; onTriggered: win.rightPill = modelData.k }
                 }
             }
-            Rectangle { y: 52.7; width: parent.width; height: 0.67; color: theme.divider }
+            Rectangle { y: 52.7; width: parent.width; height: 0.67; color: win.th.divider }
             // AI summary (Teams 26304's AI notes and tasks panels, measured on
             // winpc 2026-11-21 with OST TEST 240 recap meeting): under the
             // line, "AI-generated content may be incorrect" with Copy all at
@@ -532,7 +535,7 @@ Window {
                 Text {
                     x: 20.7; y: 14.7; width: parent.width - 80
                     text: qsTr("AI-generated content may be incorrect"); elide: Text.ElideRight
-                    lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
+                    lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: win.th.font; font.pixelSize: 14; color: win.th.textSecondary
                 }
                 IconBtn {
                     visible: aiPage.notes.length + aiPage.tasks.length > 0
@@ -553,7 +556,7 @@ Window {
                             width: parent.width; height: 59.2
                             Text {
                                 y: 27.6; text: qsTr("Meeting notes")
-                                lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text
+                                lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: win.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: win.th.text
                                 Accessible.role: Accessible.Heading; Accessible.name: text
                             }
                             Text {
@@ -561,8 +564,8 @@ Window {
                                 visible: aiPage.notes.some(n => (n.details || []).length > 0)
                                 anchors.right: parent.right; y: 27.6
                                 text: aiPage.allOpen ? qsTr("Collapse all") : qsTr("Expand all")
-                                lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                                color: expandHover.hovered ? theme.brand : theme.pick("#424242", "#D6D6D6", "#FFFFFF")
+                                lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: win.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                                color: expandHover.hovered ? win.th.brand : win.th.pick("#424242", "#D6D6D6", "#FFFFFF")
                                 HoverHandler { id: expandHover; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: aiPage.setAll(!aiPage.allOpen) }
                                 Accessible.role: Accessible.Button; Accessible.name: text
@@ -572,7 +575,7 @@ Window {
                             visible: !!win.aiNotes && aiPage.notes.length === 0
                             width: parent.width; wrapMode: Text.Wrap
                             text: qsTr("We didn't find any notes for this meeting.")
-                            lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 14; color: theme.text
+                            lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: win.th.font; font.pixelSize: 14; color: win.th.text
                         }
                         Repeater {
                             model: aiPage.notes
@@ -587,14 +590,14 @@ Window {
                                     FluentIcon {
                                         visible: (topic.modelData.details || []).length > 0
                                         x: 4; y: 9; size: 14
-                                        name: topic.opened ? "caret-down-12-filled" : "caret-right-12-filled"; color: theme.text
+                                        name: topic.opened ? "caret-down-12-filled" : "caret-right-12-filled"; color: win.th.text
                                     }
                                     Text {
                                         id: l1Text
                                         x: 29; y: 6; width: parent.width - 29
                                         textFormat: Text.StyledText; wrapMode: Text.Wrap
-                                        text: (topic.modelData.title ? "<b>" + theme.esc(topic.modelData.title) + ":</b> " : "") + theme.esc(topic.modelData.summary)
-                                        lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 14; color: theme.text
+                                        text: (topic.modelData.title ? "<b>" + win.th.esc(topic.modelData.title) + ":</b> " : "") + win.th.esc(topic.modelData.summary)
+                                        lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: win.th.font; font.pixelSize: 14; color: win.th.text
                                     }
                                     HoverHandler { enabled: (topic.modelData.details || []).length > 0; cursorShape: Qt.PointingHandCursor }
                                     TapHandler { enabled: (topic.modelData.details || []).length > 0; onTapped: aiPage.toggle(topic.index) }
@@ -605,13 +608,13 @@ Window {
                                     Item {
                                         required property var modelData
                                         width: topic.width; height: Math.max(32, l2Text.implicitHeight + 12)
-                                        Text { x: 30; y: 6; text: "•"; lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                                        Text { x: 30; y: 6; text: "•"; lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: win.th.font; font.pixelSize: 14; color: win.th.text }
                                         Text {
                                             id: l2Text
                                             x: 46.9; y: 6; width: parent.width - 46.9
                                             textFormat: Text.StyledText; wrapMode: Text.Wrap
-                                            text: "<b>" + theme.esc(parent.modelData.topic) + ":</b> " + theme.esc(parent.modelData.text)
-                                            lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 14; color: theme.text
+                                            text: "<b>" + win.th.esc(parent.modelData.topic) + ":</b> " + win.th.esc(parent.modelData.text)
+                                            lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: win.th.font; font.pixelSize: 14; color: win.th.text
                                         }
                                     }
                                 }
@@ -621,14 +624,14 @@ Window {
                         Item { width: 1; height: 45.7 }
                         Text {
                             text: qsTr("Follow-up tasks"); height: !!win.aiNotes && aiPage.tasks.length === 0 ? 41.7 : 36.6
-                            lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text
+                            lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: win.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: win.th.text
                             Accessible.role: Accessible.Heading; Accessible.name: text
                         }
                         Text {
                             visible: !!win.aiNotes && aiPage.tasks.length === 0
                             width: parent.width; wrapMode: Text.Wrap
                             text: qsTr("We didn't find any tasks for this meeting.")
-                            lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 14; color: theme.text
+                            lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: win.th.font; font.pixelSize: 14; color: win.th.text
                         }
                         Repeater {
                             model: aiPage.tasks
@@ -637,14 +640,14 @@ Window {
                                 required property int index
                                 // (Teams' rows: 25 tall, 2 apart.)
                                 width: aiColumn.width; height: taskText.implicitHeight + (index === aiPage.tasks.length - 1 ? 5 : 7)
-                                Text { x: 10; y: 0; text: "•"; lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                                Text { x: 10; y: 0; text: "•"; lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: win.th.font; font.pixelSize: 14; color: win.th.text }
                                 Text {
                                     id: taskText
                                     x: 31; width: parent.width - 31
                                     textFormat: Text.StyledText; wrapMode: Text.Wrap
-                                    text: (parent.modelData.title ? "<b>" + theme.esc(parent.modelData.title) + ":</b> " : "") + theme.esc(parent.modelData.text)
-                                          + (parent.modelData.title && parent.modelData.owner ? " (" + theme.esc(parent.modelData.owner) + ")" : "")
-                                    lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 14; color: theme.text
+                                    text: (parent.modelData.title ? "<b>" + win.th.esc(parent.modelData.title) + ":</b> " : "") + win.th.esc(parent.modelData.text)
+                                          + (parent.modelData.title && parent.modelData.owner ? " (" + win.th.esc(parent.modelData.owner) + ")" : "")
+                                    lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: win.th.font; font.pixelSize: 14; color: win.th.text
                                 }
                             }
                         }
@@ -664,8 +667,8 @@ Window {
                 x: 22.7; y: 64; width: parent.width - x - 18.6; height: 31.3
                 sourceComponent: LoopChromeBar {
                     readName: true; link: win.notesUrl
-                    iconUrl: notesPage.item ? notesPage.item.iconUrl : ""
-                    iconState: notesPage.item ? notesPage.item.iconState : "pending"
+                    iconUrl: notesPage.item ? (notesPage.item as LoopPage).iconUrl : ""
+                    iconState: notesPage.item ? (notesPage.item as LoopPage).iconState : "pending"
                 }
             }
             Loader {
@@ -681,12 +684,12 @@ Window {
                 Image {
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: 192; height: 192; sourceSize: Qt.size(384, 384)
-                    source: "../assets/illustrations/meeting-notes" + (theme.dark || theme.highContrast ? "-d-" : "-l-") + "standard.svg"
+                    source: "../assets/illustrations/meeting-notes" + (win.th.dark || win.th.highContrast ? "-d-" : "-l-") + "standard.svg"
                 }
                 Item { width: 1; height: 24 }
-                Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("Add meeting notes for everyone"); lineHeight: 22.86; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; color: theme.text }
+                Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("Add meeting notes for everyone"); lineHeight: 22.86; lineHeightMode: Text.FixedHeight; font.family: win.th.font; font.pixelSize: 16; font.weight: Font.Bold; color: win.th.text }
                 Item { width: 1; height: 8 }
-                Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: qsTr("Anyone can contribute to the notes, anytime."); lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: qsTr("Anyone can contribute to the notes, anytime."); lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: win.th.font; font.pixelSize: 14; color: win.th.text }
                 Item { width: 1; height: 20 }
                 Rectangle {
                     id: addNotes
@@ -694,14 +697,14 @@ Window {
                     // Teams' outlined Add notes (124.4 x 31.3): the 20 px
                     // Loop icon and the label 14/600.
                     width: addNotesRow.implicitWidth + 24; height: 31.3; radius: 4
-                    color: addNotesHover.hovered ? theme.rowHover : theme.surface
-                    border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
+                    color: addNotesHover.hovered ? win.th.rowHover : win.th.surface
+                    border.color: win.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
                     opacity: win.notesState === "making" ? 0.5 : 1
                     Row {
                         id: addNotesRow
                         anchors.centerIn: parent; spacing: 6
                         Image { anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20; sourceSize: Qt.size(40, 40); source: "../assets/icons/ft-loop-20.svg" }
-                        Text { id: addNotesText; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Add notes"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(addNotes, theme.text) }
+                        Text { id: addNotesText; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Add notes"); font.family: win.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: win.th.onFill(addNotes, win.th.text) }
                     }
                     HoverHandler { id: addNotesHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler {
@@ -715,7 +718,7 @@ Window {
                     visible: win.notesState === "error"
                     width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
                     text: qsTr("Something went wrong. Try again.")
-                    font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
+                    font.family: win.th.font; font.pixelSize: 12; color: win.th.textSecondary
                 }
             }
             // Mentions (Teams' recap Mentions: the catch-up service's
@@ -727,32 +730,33 @@ Window {
                 clip: true; spacing: 16
                 model: win.mentions ? win.mentions.items : []
                 delegate: Item {
+                    id: mentionItem
                     required property var modelData
                     width: mentionList.width; height: mCol.implicitHeight
-                    Avatar { x: 0; y: 0; size: 32; name: modelData.speaker || "?"; photoId: modelData.speakerId ? Mri.work(modelData.speakerId) : "" }
+                    Avatar { x: 0; y: 0; size: 32; name: mentionItem.modelData.speaker || "?"; photoId: mentionItem.modelData.speakerId ? Mri.work(mentionItem.modelData.speakerId) : "" }
                     Column {
                         id: mCol
                         x: 44; width: parent.width - 44; spacing: 4
                         Row {
                             spacing: 4
-                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "mention-16"; size: 16; color: theme.brand }
+                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "mention-16"; size: 16; color: win.th.brand }
                             Text {
                                 textFormat: Text.StyledText
-                                text: "<b>" + theme.esc(modelData.speaker || "") + "</b> " + qsTr("mentioned you")
-                                font.family: theme.font; font.pixelSize: 14; color: theme.text
+                                text: "<b>" + win.th.esc(mentionItem.modelData.speaker || "") + "</b> " + qsTr("mentioned you")
+                                font.family: win.th.font; font.pixelSize: 14; color: win.th.text
                             }
                         }
                         Text {
                             width: parent.width; wrapMode: Text.Wrap; textFormat: Text.StyledText
-                            readonly property string raw: String(modelData.text || "")
+                            readonly property string raw: String(mentionItem.modelData.text || "")
                             text: {
-                                const t = raw, a = modelData.nameStart, n = modelData.nameLength
-                                const e = x => theme.esc(x)
+                                const t = raw, a = mentionItem.modelData.nameStart, n = mentionItem.modelData.nameLength
+                                const e = x => win.th.esc(x)
                                 if (a >= 0 && n > 0 && a + n <= t.length) return e(t.slice(0, a)) + "<b>" + e(t.slice(a, a + n)) + "</b>" + e(t.slice(a + n))
                                 return e(t)
                             }
                             lineHeight: 20; lineHeightMode: Text.FixedHeight
-                            font.family: theme.font; font.pixelSize: 14; color: theme.text
+                            font.family: win.th.font; font.pixelSize: 14; color: win.th.text
                         }
                     }
                 }
@@ -767,7 +771,7 @@ Window {
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: 192; height: 192; sourceSize: Qt.size(384, 384)
                     // Teams: the warning on an error, its tag otherwise.
-                    source: "../assets/illustrations/" + (win.mentions && win.mentions.error ? "warning" : "tag") + (theme.dark || theme.highContrast ? "-d-" : "-l-") + "standard.svg"
+                    source: "../assets/illustrations/" + (win.mentions && win.mentions.error ? "warning" : "tag") + (win.th.dark || win.th.highContrast ? "-d-" : "-l-") + "standard.svg"
                 }
                 Item { visible: !!win.mentions; width: 1; height: 24 }
                 Text {
@@ -779,7 +783,7 @@ Window {
                     text: !win.mentions ? "" : win.mentions.error ? qsTr("We couldn't load mentions")
                         : (win.data_ && (win.data_.transcript || []).length === 0 && !win.mentions.found) ? qsTr("Know if your name came up") : qsTr("We didn't find mentions of you")
                     lineHeight: 22.86; lineHeightMode: Text.FixedHeight
-                    font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; color: theme.text
+                    font.family: win.th.font; font.pixelSize: 16; font.weight: Font.Bold; color: win.th.text
                 }
                 Item { width: 1; height: 8 }
                 Text {
@@ -787,14 +791,14 @@ Window {
                     width: parent.width; horizontalAlignment: Text.AlignHCenter
                     text: qsTr("Something went wrong. Try again.")
                     lineHeight: 28; lineHeightMode: Text.FixedHeight
-                    font.family: theme.font; font.pixelSize: 14; color: theme.text
+                    font.family: win.th.font; font.pixelSize: 14; color: win.th.text
                 }
                 Text {
                     visible: !!win.mentions && !win.mentions.error && win.data_ && (win.data_.transcript || []).length === 0 && !win.mentions.found
                     width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
                     text: qsTr("Turn on recording and transcription, and AI will find mentions of you in the transcript.")
                     lineHeight: 20; lineHeightMode: Text.FixedHeight
-                    font.family: theme.font; font.pixelSize: 14; color: theme.text
+                    font.family: win.th.font; font.pixelSize: 14; color: win.th.text
                 }
             }
             // Custom summary (Teams' customize-notes panel): the template
@@ -847,12 +851,12 @@ Window {
                                 readonly property bool menuShown: !!modelData.odb && (cardHover.hovered || win.menuFor === modelData.key)
                                 readonly property Item moreButton: moreBtn
                                 width: cards.cardWidth; height: 50.7; radius: 4
-                                color: chosen ? theme.pick("#EBEBEB", "#383838") : cardHover.hovered ? theme.rowHover : theme.surface
+                                color: chosen ? win.th.pick("#EBEBEB", "#383838") : cardHover.hovered ? win.th.rowHover : win.th.surface
                                 FluentSurface { z: -1; anchors.fill: parent; depth: 2; radius: 4 }
                                 Row {
                                     x: 16; anchors.verticalCenter: parent.verticalCenter; spacing: 8
-                                    FluentIcon { visible: !!card.modelData.create; anchors.verticalCenter: parent.verticalCenter; name: "add-20"; size: 20; color: theme.onFill(card, theme.text) }
-                                    Text { width: card.width - 16 - (card.modelData.create ? 44 : 40); elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: card.modelData.t; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(card, theme.text) }
+                                    FluentIcon { visible: !!card.modelData.create; anchors.verticalCenter: parent.verticalCenter; name: "add-20"; size: 20; color: win.th.onFill(card, win.th.text) }
+                                    Text { width: card.width - 16 - (card.modelData.create ? 44 : 40); elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: card.modelData.t; font.family: win.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: win.th.onFill(card, win.th.text) }
                                 }
                                 HoverHandler { id: cardHover; cursorShape: Qt.PointingHandCursor }
                                 TapHandler {
@@ -865,13 +869,13 @@ Window {
                                     visible: !card.modelData.create
                                     anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
                                     width: 32; height: 32
-                                    FluentIcon { visible: card.chosen && !card.menuShown; anchors.centerIn: parent; name: "checkmark-20"; size: 20; color: theme.onFill(card, theme.brandForeground1) }
+                                    FluentIcon { visible: card.chosen && !card.menuShown; anchors.centerIn: parent; name: "checkmark-20"; size: 20; color: win.th.onFill(card, win.th.brandForeground1) }
                                     Rectangle {
                                         id: moreBtn
                                         visible: card.menuShown
                                         anchors.centerIn: parent; width: 25; height: 25; radius: 4
-                                        color: moreHover.hovered ? theme.menuHover : "transparent"
-                                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 16; color: theme.onFill(moreBtn, theme.textStrong) }
+                                        color: moreHover.hovered ? win.th.menuHover : "transparent"
+                                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 16; color: win.th.onFill(moreBtn, win.th.textStrong) }
                                         HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
                                         TapHandler { onTapped: win.openTemplateMenu(moreBtn, card.modelData) }
                                         Accessible.role: Accessible.Button; Accessible.name: qsTr("Actions")
@@ -900,14 +904,14 @@ Window {
                             visible: win.summaryState === "" || win.summaryState === "error"
                             anchors.horizontalCenter: parent.horizontalCenter
                             width: 192; height: 192; sourceSize: Qt.size(384, 384)
-                            source: "../assets/illustrations/" + (win.summaryState === "error" ? "warning" : "meeting-notes") + (theme.dark || theme.highContrast ? "-d-" : "-l-") + "standard.svg"
+                            source: "../assets/illustrations/" + (win.summaryState === "error" ? "warning" : "meeting-notes") + (win.th.dark || win.th.highContrast ? "-d-" : "-l-") + "standard.svg"
                         }
                         Text {
                             visible: win.summaryState === ""
                             width: parent.width; horizontalAlignment: Text.AlignHCenter; topPadding: 16
                             text: qsTr("Pick a template or create your own")
                             lineHeight: 22.86; lineHeightMode: Text.FixedHeight
-                            font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; color: theme.text
+                            font.family: win.th.font; font.pixelSize: 16; font.weight: Font.Bold; color: win.th.text
                         }
                         // Teams' loading card (radius 8, shadow 2, 40 tall, 8
                         // around it).
@@ -915,12 +919,12 @@ Window {
                             id: sumLoading
                             visible: win.summaryState === "generating"
                             x: 8; width: parent.width - 16; height: 40; radius: 8
-                            color: theme.surface; clip: true
+                            color: win.th.surface; clip: true
                             FluentSurface { z: -1; anchors.fill: parent; depth: 2; radius: 8 }
-                            Text { x: 8; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Generating your summary..."); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(sumLoading, theme.text) }
+                            Text { x: 8; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Generating your summary..."); font.family: win.th.font; font.pixelSize: 14; color: win.th.onFill(sumLoading, win.th.text) }
                             Rectangle {
                                 id: sumBar
-                                y: parent.height - 2; height: 2; width: parent.width * 0.33; radius: 1; color: theme.brand
+                                y: parent.height - 2; height: 2; width: parent.width * 0.33; radius: 1; color: win.th.brand
                                 NumberAnimation on x { running: sumLoading.visible; loops: Animation.Infinite; from: -sumBar.width; to: sumLoading.width; duration: 3000 }
                             }
                             Accessible.role: Accessible.ProgressBar; Accessible.name: qsTr("Generating your summary...")
@@ -928,25 +932,25 @@ Window {
                         Column {
                             visible: win.summaryState === "error"
                             width: parent.width; topPadding: 16; spacing: 8
-                            Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("We couldn't load custom AI summary"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; color: theme.text }
-                            Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("Something went wrong. Try again."); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                            Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("We couldn't load custom AI summary"); font.family: win.th.font; font.pixelSize: 16; font.weight: Font.Bold; color: win.th.text }
+                            Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("Something went wrong. Try again."); font.family: win.th.font; font.pixelSize: 14; color: win.th.text }
                         }
-                        Text { visible: win.summaryState === "done"; text: qsTr("AI-generated content may be incorrect"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                        Text { visible: win.summaryState === "done"; text: qsTr("AI-generated content may be incorrect"); font.family: win.th.font; font.pixelSize: 12; color: win.th.textSecondary }
                         Text {
                             visible: win.summaryState === "done"
                             width: parent.width; wrapMode: Text.Wrap; textFormat: Text.MarkdownText
-                            text: theme.safeMarkdown(win.summaryText)
-                            font.family: theme.font; font.pixelSize: 14; color: theme.text
+                            text: win.th.safeMarkdown(win.summaryText)
+                            font.family: win.th.font; font.pixelSize: 14; color: win.th.text
                             onLinkActivated: link => { if (link.indexOf("https://") === 0) backend.openExternal(link) }
                         }
                         Rectangle {
                             id: copyAll
                             visible: win.summaryState === "done"
                             width: copyRow.implicitWidth + 16; height: 32; radius: 4
-                            color: copyHover.hovered ? theme.rowHover : "transparent"
+                            color: copyHover.hovered ? win.th.rowHover : "transparent"
                             Row { id: copyRow; anchors.centerIn: parent; spacing: 6
-                                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "copy-20"; size: 20; color: theme.onFill(copyAll, theme.textStrong) }
-                                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Copy all"); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(copyAll, theme.textStrong) }
+                                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "copy-20"; size: 20; color: win.th.onFill(copyAll, win.th.textStrong) }
+                                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Copy all"); font.family: win.th.font; font.pixelSize: 14; color: win.th.onFill(copyAll, win.th.textStrong) }
                             }
                             HoverHandler { id: copyHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: backend.copyText(win.summaryText) }
@@ -963,10 +967,11 @@ Window {
                 clip: true; spacing: 12
                 model: win.data_ ? win.data_.transcript : []
                 delegate: Column {
+                    id: cueItem
                     required property var modelData
                     width: transcriptList.width
-                    Text { textFormat: Text.PlainText; text: modelData.speaker || ""; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
-                    Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: modelData.text || ""; lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Text { textFormat: Text.PlainText; text: cueItem.modelData.speaker || ""; font.family: win.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: win.th.text }
+                    Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: cueItem.modelData.text || ""; lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: win.th.font; font.pixelSize: 14; color: win.th.text }
                 }
             }
             Column {
@@ -976,18 +981,18 @@ Window {
                 Image {
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: 128; height: 128; sourceSize: Qt.size(256, 256)
-                    source: "../assets/illustrations/meeting-notes" + (theme.dark || theme.highContrast ? "-d-" : "-l-") + "standard.svg"
+                    source: "../assets/illustrations/meeting-notes" + (win.th.dark || win.th.highContrast ? "-d-" : "-l-") + "standard.svg"
                 }
                 Item { width: 1; height: 24 }
-                Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("No transcript available"); lineHeight: 22.86; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; color: theme.text }
+                Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("No transcript available"); lineHeight: 22.86; lineHeightMode: Text.FixedHeight; font.family: win.th.font; font.pixelSize: 16; font.weight: Font.Bold; color: win.th.text }
                 Item { width: 1; height: 8 }
-                Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: qsTr("The transcript for this meeting was never created, has expired, or has been deleted."); lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: qsTr("The transcript for this meeting was never created, has expired, or has been deleted."); lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: win.th.font; font.pixelSize: 14; color: win.th.text }
             }
             Row {
                 visible: win.rightPill === "Transcript"
                 anchors { right: parent.right; rightMargin: 12; bottom: parent.bottom; bottomMargin: 0 }
                 height: 31.3
-                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Is this transcript useful?"); font.family: theme.font; font.pixelSize: 12; color: theme.text }
+                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Is this transcript useful?"); font.family: win.th.font; font.pixelSize: 12; color: win.th.text }
                 IconBtn { width: 32; height: 31.3; icon: "copilot-like-20"; tip: qsTr("Useful") }
                 IconBtn { width: 32; height: 31.3; icon: "copilot-dislike-20"; tip: qsTr("Not useful") }
             }
@@ -1000,15 +1005,15 @@ Window {
         id: copilotPane
         visible: win.copilotOpen
         x: files.x; y: header.y + header.height + files.y; width: files.width; height: win.contentItem.height - y - 14
-        radius: 8; color: theme.surface; clip: true
-        border.color: theme.pick(Qt.rgba(0, 0, 0, 0.05), "#333333", "#FFFFFF"); border.width: 0.67
+        radius: 8; color: win.th.surface; clip: true
+        border.color: win.th.pick(Qt.rgba(0, 0, 0, 0.05), "#333333", "#FFFFFF"); border.width: 0.67
         Rectangle {
             id: copilotHeader
             width: parent.width; height: 44; color: "transparent"
-            FluentIcon { x: 16; y: 12; size: 20; name: "copilot-color-48"; color: theme.text }
-            Text { x: 44; y: 12; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Copilot"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+            FluentIcon { x: 16; y: 12; size: 20; name: "copilot-color-48"; color: win.th.text }
+            Text { x: 44; y: 12; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Copilot"); font.family: win.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: win.th.text }
             IconBtn { x: parent.width - 44; y: 6; width: 32; height: 31.3; icon: "dismiss-20"; tip: qsTr("Close Copilot"); onClicked: win.copilotOpen = false }
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: win.th.divider }
         }
         BusyIndicator { anchors.centerIn: parent; running: win.copilotOpen && !win.copilotLaunch; visible: running }
         Loader {
@@ -1088,14 +1093,14 @@ Window {
         height: 35.3
         Row {
             anchors.right: parent.right; y: 4
-            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: fb.question; lineHeight: 17.14; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 12; color: theme.text }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: fb.question; lineHeight: 17.14; lineHeightMode: Text.FixedHeight; font.family: win.th.font; font.pixelSize: 12; color: win.th.text }
             Repeater {
                 model: [{ k: "compliment", icon: "thumb-like-16", tip: qsTr("Like") }, { k: "problem", icon: "thumb-dislike-16", tip: qsTr("Dislike") }]
                 Rectangle {
                     required property var modelData
                     width: 32; height: 31.3; radius: 4
-                    color: thumbHover.hovered ? theme.rowHover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: parent.modelData.icon + (thumbHover.hovered ? "-filled" : ""); size: 16; color: theme.onFill(parent, theme.text) }
+                    color: thumbHover.hovered ? win.th.rowHover : "transparent"
+                    FluentIcon { anchors.centerIn: parent; name: parent.modelData.icon + (thumbHover.hovered ? "-filled" : ""); size: 16; color: win.th.onFill(parent, win.th.text) }
                     HoverHandler { id: thumbHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler {
                         onTapped: {
@@ -1115,8 +1120,8 @@ Window {
         property string tip
         signal clicked()
         radius: 4
-        color: ibh.hovered ? theme.rowHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: ib.icon; size: 20; color: theme.onFill(ib, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
+        color: ibh.hovered ? win.th.rowHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: ib.icon; size: 20; color: win.th.onFill(ib, win.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
         HoverHandler { id: ibh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ib.clicked() }
         ToolTip.visible: ibh.hovered && !!tip
@@ -1132,12 +1137,12 @@ Window {
         property bool active: false
         signal clicked()
         height: 32; width: bbRow.implicitWidth + 24; radius: 4
-        color: bbh.hovered ? theme.rowHover : "transparent"
+        color: bbh.hovered ? win.th.rowHover : "transparent"
         Row {
             id: bbRow
             anchors.centerIn: parent; spacing: 8
-            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: bb.icon; size: 20; color: bb.active ? theme.brandForeground1 : theme.onFill(bb, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
-            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: bb.label; font.family: theme.font; font.pixelSize: 14; color: bb.active ? theme.brandForeground1 : theme.onFill(bb, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
+            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: bb.icon; size: 20; color: bb.active ? win.th.brandForeground1 : win.th.onFill(bb, win.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: bb.label; font.family: win.th.font; font.pixelSize: 14; color: bb.active ? win.th.brandForeground1 : win.th.onFill(bb, win.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
         }
         HoverHandler { id: bbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: bb.clicked() }
@@ -1152,20 +1157,20 @@ Window {
         signal clicked()
         height: 31.3; radius: 15
         width: pillRow.implicitWidth + 21.4
-        color: chosen ? theme.pick("#E8EBFA", "#2F2F4A", "#000000") : (ph.hovered ? theme.rowHover : theme.surface)
+        color: chosen ? win.th.pick("#E8EBFA", "#2F2F4A", "#000000") : (ph.hovered ? win.th.rowHover : win.th.surface)
         border.width: 0.67
-        border.color: chosen ? theme.pick("#444791", "#7F85F5", "#FFFF00") : theme.pick("#D1D1D1", "#666666", "#FFFFFF")
+        border.color: chosen ? win.th.pick("#444791", "#7F85F5", "#FFFF00") : win.th.pick("#D1D1D1", "#666666", "#FFFFFF")
         Row {
             id: pillRow
             anchors.centerIn: parent; spacing: 4
-            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pill.label; font.family: theme.font; font.pixelSize: 13; font.weight: pill.chosen ? Font.DemiBold : Font.Normal; color: pill.chosen ? theme.pick("#4F52B2", "#A6A7DC", "#FFFF00") : theme.pick("#424242", "#D6D6D6", "#FFFFFF") }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pill.label; font.family: win.th.font; font.pixelSize: 13; font.weight: pill.chosen ? Font.DemiBold : Font.Normal; color: pill.chosen ? win.th.pick("#4F52B2", "#A6A7DC", "#FFFF00") : win.th.pick("#424242", "#D6D6D6", "#FFFFFF") }
             Rectangle {
                 visible: pill.isNew
                 anchors.verticalCenter: parent.verticalCenter
-                width: 32.6; height: 20; radius: 10; color: theme.pick("#5B5FC7", "#7F85F5", "#FFFF00")
-                Text { anchors.centerIn: parent; text: qsTr("New"); font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: "#FFFFFF" }
+                width: 32.6; height: 20; radius: 10; color: win.th.pick("#5B5FC7", "#7F85F5", "#FFFF00")
+                Text { anchors.centerIn: parent; text: qsTr("New"); font.family: win.th.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: "#FFFFFF" }
             }
-            FluentIcon { visible: pill.chevron; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.textSecondary }
+            FluentIcon { visible: pill.chevron; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: win.th.textSecondary }
         }
         HoverHandler { id: ph; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: pill.clicked() }
@@ -1180,7 +1185,7 @@ Window {
     }
     function aiExpandAllForTest() { aiPage.setAll(true) }
     function aiCopyForTest() { return aiPage.copyAll() }
-    function notesHeaderForTest() { return notesChrome.item ? notesChrome.item.stateForTest() : { shown: false } }
+    function notesHeaderForTest() { return notesChrome.item ? (notesChrome.item as LoopChromeBar).stateForTest() : { shown: false } }
     function summarizeForTest(k) { win.choose(k, false) }
     // --recap-window-test=template.
     function templatesForTest() {

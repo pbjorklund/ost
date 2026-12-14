@@ -3,6 +3,9 @@
 //! The `teams-cli` binary and the desktop app are both thin front ends over
 //! this library, so protocol fixes land in one place.
 
+// Coverage runs (.github/workflows/coverage.yml) set `ost_coverage` and
+// leave test code out of the measurement with `coverage(off)`.
+#![cfg_attr(ost_coverage, feature(coverage_attribute))]
 // Memory safety (docs/security/unsafe-audit.md): every unsafe operation
 // sits in its own `unsafe {}` with a `// SAFETY:` comment saying why it is
 // sound, also inside an `unsafe fn`.

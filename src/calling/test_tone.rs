@@ -135,6 +135,7 @@ pub fn detect_echo(received: &[i16], tone_freq: f64, sample_rate: f64) -> EchoRe
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

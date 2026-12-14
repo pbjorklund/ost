@@ -611,6 +611,7 @@ pub fn acknowledgement(body: &str, own_endpoint: Option<&str>) -> (u16, String) 
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

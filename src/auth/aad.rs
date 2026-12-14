@@ -354,6 +354,7 @@ fn poll_interval(secs: u64) -> u64 {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use reqwest::StatusCode;

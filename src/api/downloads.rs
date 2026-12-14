@@ -35,6 +35,7 @@ fn history_path() -> Option<PathBuf> {
 
 /// (Tests keep their history in a file of their own, never the user's.)
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 fn history_path() -> Option<PathBuf> {
     Some(test_history::path())
 }
@@ -112,6 +113,7 @@ pub fn clear() -> Result<()> {
 /// Tests' download history: a file of the thread's own when a test sets
 /// one, else one in the temp folder for the whole run.
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 pub(crate) mod test_history {
     use std::cell::RefCell;
     use std::path::PathBuf;
@@ -137,6 +139,7 @@ pub(crate) mod test_history {
 mod net_tests;
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

@@ -3,10 +3,11 @@ import QtQuick.Controls.Basic
 
 // Teams' hover bar (message-actions-container, measured in the client): a
 // 32 px popover, white with Fluent's shadow16. Inside: 7 px in, the quick
-// reactions (32 x 31 buttons, the emoticon 20 px at 6, growing to 1.2x on
+// reactions (32 x 32 buttons, the emoticon 20 px at 6, growing to 1.2x on
 // hover; pressed ones underlined), More reactions, a divider (8 px, its 1 px
-// line 21 px tall), the contextual actions, More options; 6 px after. The
-// host is the Conversation.
+// line 21 px tall), the contextual actions, More options; 7 px after (Teams
+// desktop 26334, 2026-12-13: 246 wide over a message with a quote action,
+// every button 32 x 32; TASK-0785). The host is the Conversation.
 Item {
     id: bar
     property var host
@@ -29,7 +30,7 @@ Item {
     readonly property alias moreButtonForTest: moreButton
     readonly property var quick: host.quickReactions
     height: 32
-    width: 7 + (reactionsShown ? (quick.length + 1) * 32 + 8 : 0) + shownActs.length * 32 + 32 + 6
+    width: 7 + (reactionsShown ? (quick.length + 1) * 32 + 8 : 0) + shownActs.length * 32 + 32 + 7
     // Keyboard focus on the quick reactions (Teams' React to the last
     // message focuses the first, `firstReactionItem-<id>`): Left / Right
     // move, Enter or Space reacts, Escape leaves.
@@ -79,7 +80,7 @@ Item {
                 // Pressed when we reacted with exactly this id
                 // (Teams: aria-pressed, a 14 x 2 underline).
                 readonly property var mineAlready: bar.reactions.find(r => r.mine && r.my_key === modelData)
-                width: 32; height: 31
+                width: 32; height: 32
                 Emoticon {
                     anchors.centerIn: parent
                     key: quickBtn.modelData; named: "medium"; size: 20

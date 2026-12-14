@@ -11,7 +11,9 @@
 #   helper process;
 # - the desktop app starts headless (offscreen QPA) and is still running
 #   after $OST_START_SECONDS seconds (default 30), and its output names no
-#   missing library, Qt plugin or QML module.
+#   missing library, Qt plugin or QML module;
+# - it shows a local page in Qt WebEngine and runs script in it
+#   (ost-desktop --check-web).
 set -eu
 SRC=$(cd "$(dirname "$0")/../.." && pwd)
 WAIT=${OST_START_SECONDS:-30}
@@ -60,4 +62,18 @@ if grep -E -i 'error while loading shared libraries|cannot open shared object|Ca
   echo "::error::ost-desktop is missing a library, plugin or QML module"
   exit 1
 fi
+
+# A local page in Qt WebEngine, with script run in it (ost-desktop
+# --check-web, TASK-0794): the helper process, its resources and locales are
+# installed and work, whatever the start above showed.
+set +e
+env HOME="$T" XDG_RUNTIME_DIR="$T/run" XDG_CONFIG_HOME="$T/config" XDG_STATE_HOME="$T/state" \
+  XDG_CACHE_HOME="$T/cache" XDG_DATA_HOME="$T/data" BROWSER=/bin/true \
+  QT_QPA_PLATFORM=offscreen QTWEBENGINE_DISABLE_SANDBOX=1 \
+  timeout -k 5 120 ost-desktop --check-web >"$T/check-web.log" 2>&1
+status=$?
+set -e
+echo "== ost-desktop --check-web: exit $status"
+grep 'check-web:' "$T/check-web.log" || cat "$T/check-web.log"
+[ "$status" = 0 ] || { echo "::error::ost-desktop can't show a page in Qt WebEngine (--check-web: exit $status)"; exit 1; }
 echo "== ost-desktop and teams-cli install and run on $PRETTY_NAME"

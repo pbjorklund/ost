@@ -61,6 +61,7 @@ pub(crate) fn upload_bytes(path: &std::path::Path) -> u64 {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use serde_json::json;

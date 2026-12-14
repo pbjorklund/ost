@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtMultimedia
@@ -39,13 +40,15 @@ import com.ost.desktop
 //   whitened at 95 %.
 Popup {
     id: rec
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     parent: Overlay.overlay
     modal: true; focus: true
     padding: 0
     width: 800; height: 584
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.NoAutoClose
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+    background: FluentSurface { depth: 64; radius: 8; color: rec.th.surface }
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
 
     /// The chat the clip is for (its members may watch it).
@@ -438,7 +441,7 @@ Popup {
         id: titleText
         x: 16; y: 17; height: 22; verticalAlignment: Text.AlignVCenter
         text: rec.stage === "review" ? qsTr("Review your clips") : rec.stage === "recording" ? qsTr("Recording in progress") : rec.stage === "paused" ? qsTr("Recording paused") : rec.screenMode ? qsTr("Screen recording") : rec.audioMode ? qsTr("Record audio") : qsTr("Record a video clip")
-        font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text
+        font.family: rec.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: rec.th.text
     }
     component HeadButton: Rectangle {
         id: hb
@@ -446,8 +449,8 @@ Popup {
         property string label
         signal clicked()
         y: 12.3; width: 32; height: 31.3; radius: 4
-        color: hbHover.hovered ? theme.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: hb.icon; size: 20; color: theme.onFill(hb, theme.textStrong) }
+        color: hbHover.hovered ? rec.th.menuHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: hb.icon; size: 20; color: rec.th.onFill(hb, rec.th.textStrong) }
         HoverHandler { id: hbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: hb.clicked() }
         ToolTip.visible: hbHover.hovered; ToolTip.delay: 500; ToolTip.text: hb.label
@@ -463,7 +466,7 @@ Popup {
             else { rec.saveAfterRender = true; backend.renderClip(JSON.stringify(rec.editSpec())) }
         }
     }
-    Rectangle { visible: rec.stage === "review"; x: 741.7; y: 18; width: 0.67; height: 20; color: theme.divider }
+    Rectangle { visible: rec.stage === "review"; x: 741.7; y: 18; width: 0.67; height: 20; color: rec.th.divider }
     // The canvas's history (Stream's, after the title once there is any):
     // Clear video canvas, Undo last item, Redo last item.
     Row {
@@ -496,7 +499,7 @@ Popup {
         id: canvas
         visible: rec.stage !== "review"
         x: 19.6; y: 56; width: 760.9; height: 428
-        color: rec.screenMode && rec.stage !== "setup" || (!rec.screenMode && !rec.audioMode) ? "black" : theme.hc("#E6E6E6", "#000000")
+        color: rec.screenMode && rec.stage !== "setup" || (!rec.screenMode && !rec.audioMode) ? "black" : rec.th.hc("#E6E6E6", "#000000")
         clip: true
         // A click on the picture away from any item ends text editing and
         // the selection.
@@ -624,8 +627,8 @@ Popup {
                 Rectangle {
                     visible: rec.audioMode
                     x: 400 - 19.6 - 54; y: 264 - 56 - 54; width: 108; height: 108; radius: 54
-                    color: theme.hc("#FCFCFC", "#000000")
-                    FluentIcon { anchors.centerIn: parent; name: "mic-20"; size: 48; color: theme.hc("#252525", "#FFFFFF") }
+                    color: rec.th.hc("#FCFCFC", "#000000")
+                    FluentIcon { anchors.centerIn: parent; name: "mic-20"; size: 48; color: rec.th.hc("#252525", "#FFFFFF") }
                 }
                 // Screen recording, before it starts.
                 Column {
@@ -636,7 +639,7 @@ Popup {
                     Text {
                         width: 684.8; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
                         text: qsTr("You’ll pick a screen, window, or tab. Recording will start automatically. For optimal quality, ensure this tab is in view while recording.")
-                        font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(canvas, theme.hc("#242424", "#FFFFFF"))
+                        font.family: rec.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: rec.th.onFill(canvas, rec.th.hc("#242424", "#FFFFFF"))
                     }
                 }
             }
@@ -721,7 +724,7 @@ Popup {
             ctx.fillRect(0, 0, width, height)
         }
     }
-    RoundedCorners { visible: rec.stage !== "review"; x: canvas.x; y: canvas.y; width: canvas.width; height: canvas.height; radius: 8; background: theme.surface }
+    RoundedCorners { visible: rec.stage !== "review"; x: canvas.x; y: canvas.y; width: canvas.width; height: canvas.height; radius: 8; background: rec.th.surface }
     ClipEditOverlay {
         id: editOverlay
         visible: rec.stage !== "review" && rec.effectsOn
@@ -738,16 +741,16 @@ Popup {
         anchors.horizontalCenter: canvas.horizontalCenter
         y: 411 - 4.67
         width: startRow.implicitWidth + 32 + 9.33; height: 50 + 9.33; radius: height / 2
-        color: theme.hc("white", "#000000")
+        color: rec.th.hc("white", "#000000")
         Rectangle {
             id: hcFill1
             anchors.fill: parent; anchors.margins: 4.67; radius: height / 2
-            color: startHover.hovered ? theme.brandHover : theme.brand
+            color: startHover.hovered ? rec.th.brandHover : rec.th.brand
             Row {
                 id: startRow
                 anchors.centerIn: parent; spacing: 8
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "record-20"; size: 20; color: theme.onFill(hcFill1, "white") }
-                Text { anchors.verticalCenter: parent.verticalCenter; text: rec.screenMode ? qsTr("Start screen recording") : qsTr("Start recording"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill1, "white") }
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "record-20"; size: 20; color: rec.th.onFill(hcFill1, "white") }
+                Text { anchors.verticalCenter: parent.verticalCenter; text: rec.screenMode ? qsTr("Start screen recording") : qsTr("Start recording"); font.family: rec.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: rec.th.onFill(hcFill1, "white") }
             }
         }
         HoverHandler { id: startHover; cursorShape: Qt.PointingHandCursor }
@@ -764,8 +767,8 @@ Popup {
         property bool primary: false
         signal clicked()
         width: 40; height: 40; radius: 20
-        color: primary ? (pbHover.hovered ? theme.brandHover : theme.brand) : pbHover.hovered ? Qt.rgba(1, 1, 1, 0.5) : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: pb.icon; size: 20; color: theme.onFill(pb, pb.primary ? "white" : theme.textStrong) }
+        color: primary ? (pbHover.hovered ? rec.th.brandHover : rec.th.brand) : pbHover.hovered ? Qt.rgba(1, 1, 1, 0.5) : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: pb.icon; size: 20; color: rec.th.onFill(pb, pb.primary ? "white" : rec.th.textStrong) }
         HoverHandler { id: pbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: pb.clicked() }
         ToolTip.visible: pbHover.hovered; ToolTip.delay: 300; ToolTip.text: pb.label
@@ -799,10 +802,10 @@ Popup {
             x: 397 - 294.3; y: 19.3; height: 21.3; verticalAlignment: Text.AlignVCenter
             textFormat: Text.PlainText
             text: rec.clock(rec.limitMs - rec.total - rec.recordedMs)
-            font.family: theme.font; font.pixelSize: 16; color: theme.onFill(hcFill2, theme.text)
+            font.family: rec.th.font; font.pixelSize: 16; color: rec.th.onFill(hcFill2, rec.th.text)
             Accessible.role: Accessible.StaticText
         }
-        Rectangle { x: 442.3 - 294.3; y: 15; width: 0.67; height: 30; color: theme.pick("#8A8886", "#ADADAD", "#000000") }
+        Rectangle { x: 442.3 - 294.3; y: 15; width: 0.67; height: 30; color: rec.th.pick("#8A8886", "#ADADAD", "#000000") }
         PillButton {
             x: 451 - 294.3; y: 10
             icon: "arrow-counterclockwise-20"; label: qsTr("Record again")
@@ -824,9 +827,9 @@ Popup {
         width: toolWidth; height: 51.3
         radius: 4
         topRightRadius: leftHalf ? 0 : 4; bottomRightRadius: leftHalf ? 0 : 4
-        color: tl.off ? theme.pick("#F5F5F5", "#292929", "#000000") : tlHover.hovered && tl.enabledTool ? theme.menuHover : "transparent"
-        FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; y: 6; name: tl.icon; size: 20; color: theme.onFill(tl, tl.enabledTool ? theme.text : theme.disabled) }
-        Text { anchors.horizontalCenter: parent.horizontalCenter; y: 25.7; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: tl.label; font.family: theme.font; font.pixelSize: 10; color: theme.onFill(tl, tl.enabledTool ? theme.text : theme.disabled) }
+        color: tl.off ? rec.th.pick("#F5F5F5", "#292929", "#000000") : tlHover.hovered && tl.enabledTool ? rec.th.menuHover : "transparent"
+        FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; y: 6; name: tl.icon; size: 20; color: rec.th.onFill(tl, tl.enabledTool ? rec.th.text : rec.th.disabled) }
+        Text { anchors.horizontalCenter: parent.horizontalCenter; y: 25.7; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: tl.label; font.family: rec.th.font; font.pixelSize: 10; color: rec.th.onFill(tl, tl.enabledTool ? rec.th.text : rec.th.disabled) }
         HoverHandler { id: tlHover; cursorShape: tl.enabledTool ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { onTapped: if (tl.enabledTool) tl.clicked() }
         Accessible.role: Accessible.Button
@@ -840,8 +843,8 @@ Popup {
         signal clicked()
         width: 24; height: 51.3
         topRightRadius: 4; bottomRightRadius: 4
-        color: cvHover.hovered && cv.enabledTool ? theme.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "chevron-down-12"; size: 12; color: theme.onFill(cv, cv.enabledTool ? theme.textStrong : theme.disabled) }
+        color: cvHover.hovered && cv.enabledTool ? rec.th.menuHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: "chevron-down-12"; size: 12; color: rec.th.onFill(cv, cv.enabledTool ? rec.th.textStrong : rec.th.disabled) }
         HoverHandler { id: cvHover; cursorShape: cv.enabledTool ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { onTapped: if (cv.enabledTool) cv.clicked() }
         Accessible.role: Accessible.ButtonMenu
@@ -888,7 +891,7 @@ Popup {
             enabledTool: !rec.live
             onClicked: rec.screenOn = !rec.screenMode
         }
-        Item { width: 20; height: 51.3; Rectangle { anchors.centerIn: parent; width: 0.67; height: 32; color: theme.divider } }
+        Item { width: 20; height: 51.3; Rectangle { anchors.centerIn: parent; width: 0.67; height: 32; color: rec.th.divider } }
         Tool {
             visible: !rec.screenMode
             toolWidth: 66.9
@@ -959,9 +962,9 @@ Popup {
         property bool primary: false
         signal clicked()
         width: 32; height: 31.3; radius: 4
-        color: primary ? (sqHover.hovered ? theme.brandHover : theme.brand) : sqHover.hovered ? theme.menuHover : theme.surface
-        border.color: primary ? "transparent" : theme.stroke; border.width: primary ? 0 : 0.67
-        FluentIcon { anchors.centerIn: parent; name: sq.icon; size: 20; color: theme.onFill(sq, sq.primary ? "white" : theme.text) }
+        color: primary ? (sqHover.hovered ? rec.th.brandHover : rec.th.brand) : sqHover.hovered ? rec.th.menuHover : rec.th.surface
+        border.color: primary ? "transparent" : rec.th.stroke; border.width: primary ? 0 : 0.67
+        FluentIcon { anchors.centerIn: parent; name: sq.icon; size: 20; color: rec.th.onFill(sq, sq.primary ? "white" : rec.th.text) }
         HoverHandler { id: sqHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: sq.clicked() }
         ToolTip.visible: sqHover.hovered; ToolTip.delay: 500; ToolTip.text: sq.label
@@ -1009,7 +1012,7 @@ Popup {
         visible: false
         x: 49.3; y: 100; width: 701.3; height: 345.3; radius: 6
         color: Qt.rgba(1, 1, 1, 0.8)
-        border.color: theme.hc("#D1D1D1", "#FFFFFF"); border.width: 0.67
+        border.color: rec.th.hc("#D1D1D1", "#FFFFFF"); border.width: 0.67
         z: 5
         property bool playing: false
         property int word: 0
@@ -1022,7 +1025,7 @@ Popup {
         Item {
             width: parent.width; height: 32
             FluentIcon {
-                anchors.horizontalCenter: parent.horizontalCenter; y: 7.7; name: "re-order-dots-horizontal-20"; size: 18; color: theme.onFill(teleprompter, theme.text)
+                anchors.horizontalCenter: parent.horizontalCenter; y: 7.7; name: "re-order-dots-horizontal-20"; size: 18; color: rec.th.onFill(teleprompter, rec.th.text)
                 DragHandler { target: teleprompter; xAxis.minimum: -40; xAxis.maximum: rec.width - 80; yAxis.minimum: 0; yAxis.maximum: rec.height - 80; cursorShape: Qt.ClosedHandCursor }
                 HoverHandler { cursorShape: Qt.OpenHandCursor }
                 Accessible.role: Accessible.Button
@@ -1040,7 +1043,7 @@ Popup {
                 HeadButton { y: 0; height: 32; icon: "font-decrease-20"; label: qsTr("Decrease font size"); opacity: promptSettings.fontSize > 24 ? 1 : 0.4; onClicked: promptSettings.fontSize = Math.max(24, promptSettings.fontSize - 2) }
                 HeadButton { y: 0; height: 32; icon: "font-increase-20"; label: qsTr("Increase font size"); opacity: promptSettings.fontSize < 64 ? 1 : 0.4; onClicked: promptSettings.fontSize = Math.min(64, promptSettings.fontSize + 2) }
                 HeadButton { id: speedBtn; y: 0; icon: "top-speed-20"; label: qsTr("Change scroll speed"); color: speedPop.visible ? Qt.rgba(1, 1, 1, 0.2) : "transparent"; onClicked: rec.toggleSpeed(!speedPop.visible) }
-                Item { width: 0.67; height: 32; Rectangle { y: 6; width: 0.67; height: 20; color: theme.divider } }
+                Item { width: 0.67; height: 32; Rectangle { y: 6; width: 0.67; height: 20; color: rec.th.divider } }
                 HeadButton { y: 0; height: 32; icon: "dismiss-20"; label: qsTr("Close"); onClicked: teleprompter.visible = false }
             }
         }
@@ -1062,21 +1065,21 @@ Popup {
                 property bool loading: false
                 function load(t) {
                     loading = true
-                    text = t ? "<div style=\"line-height:200%\">" + theme.esc(t).split("\n").join("</div><div style=\"line-height:200%\">") + "</div>" : "<div style=\"line-height:200%\"></div>"
+                    text = t ? "<div style=\"line-height:200%\">" + rec.th.esc(t).split("\n").join("</div><div style=\"line-height:200%\">") + "</div>" : "<div style=\"line-height:200%\"></div>"
                     loading = false
                 }
                 Component.onCompleted: load(rec.script)
                 onTextChanged: if (!loading) rec.script = getText(0, length).replace(/\u2029/g, "\n")
                 placeholderText: qsTr("Type or paste your script here")
-                placeholderTextColor: theme.hc("#707070", "#FFFFFF")
+                placeholderTextColor: rec.th.hc("#707070", "#FFFFFF")
                 wrapMode: TextEdit.Wrap
                 padding: promptSettings.fontSize
                 leftPadding: promptSettings.fontSize; rightPadding: promptSettings.fontSize
                 topPadding: promptSettings.fontSize; bottomPadding: promptSettings.fontSize
                 leftInset: 0; rightInset: 0; topInset: 0; bottomInset: 0
                 textMargin: 0
-                font.family: theme.font; font.pixelSize: promptSettings.fontSize
-                color: theme.onFill(teleprompter, theme.hc("#242424", "#FFFFFF"))
+                font.family: rec.th.font; font.pixelSize: promptSettings.fontSize
+                color: rec.th.onFill(teleprompter, rec.th.hc("#242424", "#FFFFFF"))
                 background: null
                 selectByMouse: true
             }
@@ -1095,10 +1098,10 @@ Popup {
                 padding: promptSettings.fontSize
                 wrapMode: Text.Wrap
                 textFormat: Text.RichText
-                font.family: theme.font; font.pixelSize: promptSettings.fontSize
-                color: theme.onFill(teleprompter, theme.hc("#242424", "#FFFFFF"))
+                font.family: rec.th.font; font.pixelSize: promptSettings.fontSize
+                color: rec.th.onFill(teleprompter, rec.th.hc("#242424", "#FFFFFF"))
                 text: {
-                    const esc = w => theme.esc(w)
+                    const esc = w => rec.th.esc(w)
                     let k = 0
                     const lines = rec.script.split("\n").map(line => line.split(" ").map(w => {
                         var html = k === teleprompter.word ? "<span style=\"background-color:#242424; color:#FFFFFF\">" + esc(w) + "</span>" : esc(w)
@@ -1156,9 +1159,9 @@ Popup {
             id: speedPop
             visible: false
             y: 32; width: 32; height: 195.9; radius: 16
-            color: theme.hc("white", "#000000")
+            color: rec.th.hc("white", "#000000")
             FluentSurface { z: -1; anchors.fill: parent; depth: 8; radius: 16 }
-            FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; y: 8; name: "add-16"; size: 16; color: theme.onFill(speedPop, theme.text) }
+            FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; y: 8; name: "add-16"; size: 16; color: rec.th.onFill(speedPop, rec.th.text) }
             Slider {
                 anchors.horizontalCenter: parent.horizontalCenter; y: 31.5; height: 129
                 orientation: Qt.Vertical
@@ -1167,7 +1170,7 @@ Popup {
                 onMoved: promptSettings.speed = Math.round(value)
                 Accessible.name: qsTr("Scroll speed")
             }
-            FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; y: parent.height - 24; name: "subtract-16"; size: 16; color: theme.onFill(speedPop, theme.text) }
+            FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; y: parent.height - 24; name: "subtract-16"; size: 16; color: rec.th.onFill(speedPop, rec.th.text) }
         }
     }
 
@@ -1175,16 +1178,16 @@ Popup {
     Rectangle {
         visible: rec.stage !== "review"
         y: 548; width: parent.width; height: 36
-        color: theme.pick("#FAFAFA", "#1F1F1F", "#000000")
+        color: rec.th.pick("#FAFAFA", "#1F1F1F", "#000000")
         bottomLeftRadius: 8; bottomRightRadius: 8
         Row {
             x: 16; anchors.verticalCenter: parent.verticalCenter; spacing: 8
-            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "info-16-regular"; size: 16; color: theme.textStrong }
+            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "info-16-regular"; size: 16; color: rec.th.textStrong }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("Only people in this chat can view your clip. By creating a clip, you’re consenting to be recorded. ") + "<a href=\"https://go.microsoft.com/fwlink/p/?linkid=857875\">" + qsTr("Privacy statement") + "</a>"
-                textFormat: Text.StyledText; linkColor: theme.brandForeground1
-                font.family: theme.font; font.pixelSize: 12; color: theme.text
+                textFormat: Text.StyledText; linkColor: rec.th.brandForeground1
+                font.family: rec.th.font; font.pixelSize: 12; color: rec.th.text
                 onLinkActivated: l => backend.openExternal(l)
                 HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
             }
@@ -1197,7 +1200,7 @@ Popup {
         x: 76.4; y: 57.1; width: 647.1; height: 364; radius: 8
         color: "black"
         VideoOutput { id: review; anchors.fill: parent; fillMode: VideoOutput.PreserveAspectFit }
-        RoundedCorners { anchors.fill: parent; radius: 8; background: theme.surface }
+        RoundedCorners { anchors.fill: parent; radius: 8; background: rec.th.surface }
     }
     Item {
         id: reviewUi
@@ -1266,7 +1269,7 @@ Popup {
                         }
                     }
                 }
-                Rectangle { anchors.fill: parent; radius: 10; color: "transparent"; border.width: 2.67; border.color: part.chosen || reviewUi.trimSeg ? theme.pick("#242424", "#FFFFFF", "#FFFFFF") : theme.pick("#8A8886", "#8A8886", "#FFFFFF") }
+                Rectangle { anchors.fill: parent; radius: 10; color: "transparent"; border.width: 2.67; border.color: part.chosen || reviewUi.trimSeg ? rec.th.pick("#242424", "#FFFFFF", "#FFFFFF") : rec.th.pick("#8A8886", "#8A8886", "#FFFFFF") }
                 // (A click picks the segment at its point; an assistive
                 // technology's press, at its start.)
                 function selectAt(px) {
@@ -1288,7 +1291,7 @@ Popup {
                 required property int index
                 readonly property real t: index === 0 ? rec.trimStart : rec.trimEnd
                 x: reviewUi.timelineX(t) - (index === 0 ? 9.3 : 9.3); y: 438.2; width: 18.6; height: 41.3; radius: 4
-                color: theme.brand
+                color: rec.th.brand
                 DragHandler {
                     target: null; yAxis.enabled: false
                     property real from: 0
@@ -1307,27 +1310,27 @@ Popup {
             }
         }
         // The playhead and its time (m:ss:cc).
-        Rectangle { visible: !reviewUi.trimSeg || true; x: reviewUi.headX - 1.5; y: 438.9; width: 3; height: 40; radius: 1.5; color: theme.brand }
-        Rectangle { x: reviewUi.headX - 6; y: 432; width: 12; height: 12; radius: 6; color: theme.brand }
+        Rectangle { visible: !reviewUi.trimSeg || true; x: reviewUi.headX - 1.5; y: 438.9; width: 3; height: 40; radius: 1.5; color: rec.th.brand }
+        Rectangle { x: reviewUi.headX - 6; y: 432; width: 12; height: 12; radius: 6; color: rec.th.brand }
         // The playhead's time shows while it plays, or while the pointer is
         // on the strip (Teams).
         Rectangle {
             visible: rec.playing || reviewUi.stripHovered || reviewUi.trimSeg !== null
             x: reviewUi.headX - width / 2; y: 400
             width: headTime.implicitWidth + 16; height: 28; radius: 4
-            color: theme.surface; border.color: theme.stroke; border.width: 0.67
+            color: rec.th.surface; border.color: rec.th.stroke; border.width: 0.67
             Text {
                 id: headTime; anchors.centerIn: parent
                 textFormat: Text.PlainText
                 text: { const ms = reviewUi.trimSeg ? player.position : rec.playhead; return Math.floor(ms / 60000) + ":" + String(Math.floor(ms / 1000) % 60).padStart(2, "0") + ":" + String(Math.floor(ms / 10) % 100).padStart(2, "0") }
-                font.family: theme.font; font.pixelSize: 12; color: theme.text
+                font.family: rec.th.font; font.pixelSize: 12; color: rec.th.text
             }
         }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter; y: 482.9; height: 20
             textFormat: Text.PlainText
             text: reviewUi.trimSeg ? rec.clock(rec.trimEnd - rec.trimStart) + " / " + rec.clock(reviewUi.trimSeg.length) : rec.clock(rec.playhead) + " / " + rec.clock(rec.total)
-            font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text
+            font.family: rec.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: rec.th.text
         }
         // The tools.
         SquareButton {
@@ -1357,14 +1360,14 @@ Popup {
                 off: rearrangeMenu.opened
                 onClicked: { const p = rearrangeTool.mapToItem(rec.contentItem, 0, 0); rearrangeMenu.x = p.x; rearrangeMenu.y = p.y - rearrangeMenu.height - 1; rearrangeMenu.open() }
             }
-            Item { width: 20; height: 51.3; Rectangle { anchors.centerIn: parent; width: 0.67; height: 32; color: theme.divider } }
+            Item { width: 20; height: 51.3; Rectangle { anchors.centerIn: parent; width: 0.67; height: 32; color: rec.th.divider } }
             Tool {
                 toolWidth: rec.music ? Math.max(56, musicLabel.implicitWidth + 25) : 56
                 icon: rec.music ? "data-bar-vertical-20" : "music-note-2-20"
                 label: rec.music ? rec.music.name : qsTr("Music", "x.onecamera:actionBar.musicButton")
                 spoken: rec.music ? qsTr("Add music Selected %1").arg(rec.music.name) : qsTr("Add music")
                 onClicked: { rec.playing = false; player.pause(); musicPlayer.pause(); musicPanel.visible = true }
-                Text { id: musicLabel; visible: false; textFormat: Text.PlainText; text: rec.music ? rec.music.name : ""; font.family: theme.font; font.pixelSize: 10 }
+                Text { id: musicLabel; visible: false; textFormat: Text.PlainText; text: rec.music ? rec.music.name : ""; font.family: rec.th.font; font.pixelSize: 10 }
             }
         }
         MenuPopup {
@@ -1434,10 +1437,10 @@ Popup {
         id: musicPanel
         visible: false
         x: 152; y: 240.3; width: 496; height: 323.3; radius: 8
-        color: theme.surface
+        color: rec.th.surface
         FluentSurface { z: -1; anchors.fill: parent; depth: 16; radius: 8 }
         MouseArea { anchors.fill: parent }
-        Text { x: 64.7; y: 24.6; width: 358.7; height: 20; horizontalAlignment: Text.AlignHCenter; text: qsTr("Music", "x.onecamera:common.music"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text }
+        Text { x: 64.7; y: 24.6; width: 358.7; height: 20; horizontalAlignment: Text.AlignHCenter; text: qsTr("Music", "x.onecamera:common.music"); font.family: rec.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: rec.th.text }
         HeadButton { x: 447.3; y: 14.6; height: 40; icon: "dismiss-20"; label: qsTr("Close Music"); onClicked: { songPreview.stop(); musicPanel.visible = false } }
         Row {
             x: 22.7; y: 65.6; spacing: 0
@@ -1448,8 +1451,8 @@ Popup {
                     required property var modelData
                     required property int index
                     width: tabText.implicitWidth + 12 + (index < rec.library.length - 1 ? 30 : 0); height: 32
-                    Text { id: tabText; x: 6; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData.name; font.family: theme.font; font.pixelSize: 14; font.weight: musicList.section === parent.index ? Font.DemiBold : Font.Normal; color: theme.text }
-                    Rectangle { visible: musicList.section === parent.index; x: 6; y: 30; width: tabText.implicitWidth; height: 2; radius: 1; color: theme.brand }
+                    Text { id: tabText; x: 6; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData.name; font.family: rec.th.font; font.pixelSize: 14; font.weight: musicList.section === parent.index ? Font.DemiBold : Font.Normal; color: rec.th.text }
+                    Rectangle { visible: musicList.section === parent.index; x: 6; y: 30; width: tabText.implicitWidth; height: 2; radius: 1; color: rec.th.brand }
                     function show() { musicList.contentY = musicList.sectionY[musicTab.index] }
                     TapHandler { onTapped: musicTab.show() }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -1480,7 +1483,7 @@ Popup {
                         width: musicCol.width
                         Component.onCompleted: Qt.callLater(() => { var ys = musicList.sectionY.slice(); ys[index] = catCol.y; musicList.sectionY = ys })
                         onYChanged: { const ys = musicList.sectionY.slice(); ys[index] = y; musicList.sectionY = ys }
-                        Text { x: 2; height: 32; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: catCol.modelData.name; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
+                        Text { x: 2; height: 32; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: catCol.modelData.name; font.family: rec.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: rec.th.text }
                         Flow {
                             width: parent.width; spacing: 16
                             topPadding: 0; bottomPadding: 16
@@ -1511,15 +1514,15 @@ Popup {
                                     }
                                     Column {
                                         x: 65; anchors.verticalCenter: parent.verticalCenter; width: 86
-                                        Text { width: parent.width; textFormat: Text.PlainText; text: song.modelData[0]; elide: Text.ElideRight; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-                                        Text { width: parent.width; textFormat: Text.PlainText; text: song.modelData[1]; elide: Text.ElideRight; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+                                        Text { width: parent.width; textFormat: Text.PlainText; text: song.modelData[0]; elide: Text.ElideRight; font.family: rec.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: rec.th.text }
+                                        Text { width: parent.width; textFormat: Text.PlainText; text: song.modelData[1]; elide: Text.ElideRight; font.family: rec.th.font; font.pixelSize: 14; color: rec.th.textSecondary }
                                     }
                                     Rectangle {
                                         id: hcFill3
                                         x: 171.6; y: 11.5; width: 32; height: 32; radius: 4
-                                        color: song.chosen ? "transparent" : addHover.hovered ? theme.menuHover : theme.surface
-                                        border.color: song.chosen ? "transparent" : theme.stroke; border.width: 0.67
-                                        FluentIcon { anchors.centerIn: parent; name: song.chosen ? "data-bar-vertical-20" : "add-20"; size: 20; color: theme.onFill(hcFill3, theme.text) }
+                                        color: song.chosen ? "transparent" : addHover.hovered ? rec.th.menuHover : rec.th.surface
+                                        border.color: song.chosen ? "transparent" : rec.th.stroke; border.width: 0.67
+                                        FluentIcon { anchors.centerIn: parent; name: song.chosen ? "data-bar-vertical-20" : "add-20"; size: 20; color: rec.th.onFill(hcFill3, rec.th.text) }
                                         HoverHandler { id: addHover; cursorShape: Qt.PointingHandCursor }
                                         function pick() { if (!song.chosen) rec.pickSong(catCol.modelData, song.modelData) }
                                         TapHandler { onTapped: hcFill3.pick() }
@@ -1539,12 +1542,12 @@ Popup {
             visible: !!rec.music
             y: parent.height - 60; width: parent.width; height: 60
             bottomLeftRadius: 8; bottomRightRadius: 8
-            color: theme.surface
-            Rectangle { width: parent.width; height: 0.67; color: theme.divider }
-            Text { x: 20.7; anchors.verticalCenter: parent.verticalCenter; width: 180; elide: Text.ElideRight; textFormat: Text.PlainText; text: rec.music ? rec.music.name : ""; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
+            color: rec.th.surface
+            Rectangle { width: parent.width; height: 0.67; color: rec.th.divider }
+            Text { x: 20.7; anchors.verticalCenter: parent.verticalCenter; width: 180; elide: Text.ElideRight; textFormat: Text.PlainText; text: rec.music ? rec.music.name : ""; font.family: rec.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: rec.th.text }
             Row {
                 x: 236.7; anchors.verticalCenter: parent.verticalCenter; spacing: 8
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "speaker-2-20"; size: 20; color: theme.text }
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "speaker-2-20"; size: 20; color: rec.th.text }
                 Slider {
                     id: levelSlider
                     anchors.verticalCenter: parent.verticalCenter
@@ -1553,7 +1556,7 @@ Popup {
                     onMoved: if (rec.music) rec.music = Object.assign({}, rec.music, { level: Math.round(value) })
                     Accessible.name: qsTr("Active song volume")
                 }
-                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: rec.music ? rec.music.level : ""; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
+                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: rec.music ? rec.music.level : ""; font.family: rec.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: rec.th.text }
             }
             HeadButton { x: 433.3; y: 14.4; icon: "dismiss-20"; label: qsTr("Remove music"); onClicked: { rec.music = null; musicPlayer.stop() } }
         }
@@ -1567,17 +1570,17 @@ Popup {
         MouseArea { anchors.fill: parent }
         Column {
             x: 285.7; y: 243; spacing: 0
-            Text { height: 28; text: qsTr("Close your recording?"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.onFill(hcFill4, theme.text) }
+            Text { height: 28; text: qsTr("Close your recording?"); font.family: rec.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: rec.th.onFill(hcFill4, rec.th.text) }
             Item { width: 1; height: 16 }
-            Text { height: 20; text: qsTr("This will delete your video clips."); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill4, theme.text) }
+            Text { height: 20; text: qsTr("This will delete your video clips."); font.family: rec.th.font; font.pixelSize: 14; color: rec.th.onFill(hcFill4, rec.th.text) }
             Item { width: 1; height: 16 }
             Row {
                 spacing: 8
                 Rectangle {
                     id: hcFill5
                     width: closeText.implicitWidth + 24; height: 31.3; radius: 4
-                    color: closeRecHover.hovered ? theme.brandHover : theme.brand
-                    Text { id: closeText; anchors.centerIn: parent; text: qsTr("Close recording"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill5, "white") }
+                    color: closeRecHover.hovered ? rec.th.brandHover : rec.th.brand
+                    Text { id: closeText; anchors.centerIn: parent; text: qsTr("Close recording"); font.family: rec.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: rec.th.onFill(hcFill5, "white") }
                     HoverHandler { id: closeRecHover; cursorShape: Qt.PointingHandCursor }
                     function closeRecording() { backend.removeRecorderFile(String(rec.clipPath)); rec.reset(); rec.close() }
                     TapHandler { onTapped: hcFill5.closeRecording() }
@@ -1588,9 +1591,9 @@ Popup {
                 Rectangle {
                     id: hcFill6
                     width: 96; height: 31.3; radius: 4
-                    color: cancelRecHover.hovered ? theme.menuHover : theme.surface
-                    border.color: theme.stroke; border.width: 0.67
-                    Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill6, theme.text) }
+                    color: cancelRecHover.hovered ? rec.th.menuHover : rec.th.surface
+                    border.color: rec.th.stroke; border.width: 0.67
+                    Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: rec.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: rec.th.onFill(hcFill6, rec.th.text) }
                     HoverHandler { id: cancelRecHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: rec.confirmClose = false }
                     Accessible.role: Accessible.Button

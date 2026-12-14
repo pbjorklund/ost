@@ -251,15 +251,21 @@ async fn a_tagged_subscription_names_its_tag_in_every_callback() {
     assert!(r.owns(&format!(r#"{{"callTag":"{tag}"}}"#)));
 }
 
+/// A call is watched once the push channel is there, waited for when it
+/// hasn't connected yet (TASK-0803): none in time is no watch, and nothing
+/// sent. The watch then needs the service's yes.
 #[tokio::test]
-async fn subscribing_needs_the_push_channel_and_a_yes() {
+async fn subscribing_waits_for_the_push_channel_and_needs_a_yes() {
     let server = MockServer::start();
     server.sign_in();
+    crate::trouter::test_endpoint::set_wait(Some(std::time::Duration::from_millis(50)));
     let e = LiveRoster::subscribe("19:c@thread.v2", CONV, "c")
         .await
         .err()
         .unwrap();
-    assert_eq!(e.to_string(), "Push channel is not connected");
+    crate::trouter::test_endpoint::set_wait(None);
+    assert_eq!(e.to_string(), "Push channel didn't connect in time");
+    assert!(server.requests_to(CONV).is_empty());
     let _ep = Endpoint::set();
     server.json("POST", CONV, 403, json!({ "error": "no" }));
     let e = LiveRoster::subscribe("19:c@thread.v2", CONV, "c")
@@ -267,4 +273,26 @@ async fn subscribing_needs_the_push_channel_and_a_yes() {
         .err()
         .unwrap();
     assert!(e.to_string().contains("403"), "{e}");
+}
+
+/// A chat's call watched before the push channel has connected (OST just
+/// started) is watched once it connects (TASK-0803).
+#[tokio::test]
+async fn a_call_watched_before_the_push_channel_connects_is_watched_once_it_does() {
+    let server = MockServer::start();
+    server.sign_in();
+    server.json("POST", CONV, 200, subscription());
+    let connects = tokio::spawn(async {
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        Endpoint::set()
+    });
+    let started = std::time::Instant::now();
+    let r = LiveRoster::subscribe("19:chat@thread.v2", CONV, "call-1")
+        .await
+        .unwrap();
+    let _ep = connects.await.unwrap();
+    assert!(started.elapsed() >= std::time::Duration::from_millis(100));
+    let body = server.requests_to(CONV)[0].json();
+    assert_eq!(body["participants"]["from"]["endpointId"], "ep-9");
+    assert_eq!(names(&r), ["Ada"]);
 }

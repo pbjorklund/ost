@@ -361,6 +361,7 @@ pub fn from_html(html: &str, quote: bool) -> Vec<RichLine> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -413,6 +414,7 @@ mod tests {
                 code: Some(crate::api::messages::CodeBlock {
                     lang: "rust".into(),
                     name: "Rust".into(),
+                    header: true,
                     text: "fn main() {\n    let n = 1;\n}".into(),
                 }),
                 ..FlowPart::default()

@@ -1,0 +1,4 @@
+# fontTools for build_ost_sans.py (pip install --require-hashes -r ...).
+fonttools==4.60.2 \
+    --hash=sha256:d29552e6b155ebfc685b0aecf8d429cb76c14ab734c22ef5d3dea6fdf800c92c \
+    --hash=sha256:6b9288fc38252ac86a9570f19313ecbc9ff678982e0f27c757a85f1f284d3400

@@ -141,6 +141,7 @@ pub fn is_newer(latest: &str, current: &str) -> bool {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

@@ -58,6 +58,7 @@ pub(crate) fn poll_list(groups: impl IntoIterator<Item = String>) -> Vec<String>
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

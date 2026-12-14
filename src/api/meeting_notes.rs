@@ -703,6 +703,7 @@ pub fn create_link_url(site: &str, drive_id: &str, item_id: &str) -> String {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

@@ -52,6 +52,12 @@ override_dh_installdocs:
 override_dh_compress:
 	dh_compress -X.md
 
+# dpkg-shlibdeps warns "diversions involved - output may be incorrect" for
+# ld-linux-x86-64.so.2, which both binaries need beside libc.so.6: that's
+# libc6's own /usr-merge diversion of the loader (to *.usr-is-merged), the
+# loader is libc6's, and libc6 is already required through libc.so.6
+# (libc6 (>= 2.43) on 26.04), so the Depends are right (TASK-0737).
+
 # The binaries are large; no -dbgsym packages and no DWARF compression pass.
 override_dh_strip:
 	dh_strip --no-automatic-dbgsym

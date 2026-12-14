@@ -933,6 +933,7 @@ fn compute_auto_scroll(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -1083,6 +1084,7 @@ mod tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod time_tests {
     use super::*;
 

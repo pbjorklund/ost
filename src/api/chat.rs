@@ -1248,7 +1248,7 @@ async fn generated_titles(
                         members.insert(id.clone(), m);
                     }
                     Ok(_) => {}
-                    Err(e) if e.to_string().contains("HTTP 429") => {
+                    Err(e) if super::client::is_throttled(&e) => {
                         again.push((id.clone(), roster.clone()))
                     }
                     Err(e) => tracing::debug!("chat members for its name: {e:#}"),
@@ -2053,6 +2053,7 @@ fn thread_id_from_reply(location: Option<&str>, body: &str) -> Option<String> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod group_chat_tests {
     use super::*;
 
@@ -2551,6 +2552,25 @@ pub fn backroom_kind(
     }
 }
 
+/// The chats the chat list last read: chat id → its topic ("" unnamed).
+/// Activity names a chat's place from it, as Teams does from its own
+/// store, rather than reading the thread (TASK-0728).
+static LISTED_TOPICS: std::sync::RwLock<Option<std::collections::HashMap<String, String>>> =
+    std::sync::RwLock::new(None);
+
+/// A chat's topic as the chat list last read it ("" unnamed); `None`
+/// when the list hasn't had the chat.
+pub fn listed_chat_topic(chat_id: &str) -> Option<String> {
+    LISTED_TOPICS.read().ok()?.as_ref()?.get(chat_id).cloned()
+}
+
+/// Remember the chats a list read (each list adds to what's kept).
+pub fn remember_listed_topics(topics: impl IntoIterator<Item = (String, String)>) {
+    if let Ok(mut m) = LISTED_TOPICS.write() {
+        m.get_or_insert_with(Default::default).extend(topics);
+    }
+}
+
 /// The backroom chats seen in the chat list: chat id → (kind, title).
 static BACKROOMS: std::sync::RwLock<Option<std::collections::HashMap<String, (String, String)>>> =
     std::sync::RwLock::new(None);
@@ -2971,6 +2991,13 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
         if is_system_stream(&id, conv.thread_properties.as_ref().map(|p| &p.extra)) {
             continue;
         }
+        remember_listed_topics([(
+            id.clone(),
+            conv.thread_properties
+                .as_ref()
+                .and_then(|p| p.topic.clone())
+                .unwrap_or_default(),
+        )]);
         let unread = raw_convs
             .get(i)
             .is_some_and(|c| super::messages::is_unread(c, &me));
@@ -3402,6 +3429,7 @@ pub async fn read_messages_data(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod name_cache_tests {
     use super::*;
     use std::time::{Duration, Instant};
@@ -3601,6 +3629,7 @@ mod name_cache_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod chat_name_tests {
     use super::other_member_oid;
 
@@ -3659,6 +3688,7 @@ fn refresh_older(older: &mut Vec<serde_json::Value>, first: &[serde_json::Value]
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod bot_chat_tests {
     use super::{Conversation, bot_one_on_one};
     use serde_json::json;
@@ -3689,6 +3719,7 @@ mod bot_chat_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod older_slice_tests {
     use super::refresh_older;
     use serde_json::json;
@@ -3715,6 +3746,7 @@ mod older_slice_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tui_message_tests {
     use super::*;
 
@@ -3810,6 +3842,7 @@ mod tui_message_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod strip_html_tests {
     use super::strip_html;
 
@@ -4427,6 +4460,7 @@ fn parse_call_log(message_id: &str, v: &serde_json::Value, me: &str) -> Option<P
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod call_log_tests {
     use super::{call_records, call_time_ms};
 
@@ -4628,6 +4662,7 @@ mod call_log_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod live_call_tests {
     use super::{live_call, thread_meeting};
 
@@ -4700,6 +4735,7 @@ mod live_call_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod list_preview_tests {
     use super::{ChatInfo, list_preview, listed_chats};
 
@@ -4925,6 +4961,7 @@ mod direct_titles_tests;
 mod net_tests;
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod retention_tests {
     use super::retention_horizon;
     use serde_json::json;
@@ -4954,6 +4991,7 @@ mod retention_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod typing_tests {
     #[test]
     fn typing_body_is_teams_own() {
@@ -4965,6 +5003,7 @@ mod typing_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod header_flag_tests {
     use serde_json::json;
 

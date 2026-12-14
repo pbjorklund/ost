@@ -48,4 +48,6 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - Teams hides these in this tenant, and so does OST: Speaker Coach (enableCoach off; enableCoachByPolicy ← meetingPolicy.allowMeetingCoach), the Shared content bin (enableMeetingContentBinControlInUbar unset), the Whiteboard bar button (enableWhiteboardButtonInUbar false); Whiteboard stays in the Share tray. Polls is a meeting app picked from the pane.
 
 - Live 2026-12-10 (testpc1 WSL, a Meet now): OST Test 2: empty grid with Teams' picture, as Teams web; the list rows show "Privacy | Terms of use | Permissions" and "(1 rating)". ost-test1: Polls, as Teams desktop, plus Polly (an unconsented recently used app OST merges, enableUnconsentedMRUApps on) that Teams desktop didn't show: the one known difference, to match in a follow-up (which unconsented MRU apps Teams merges).
+
+- Unconsented recent apps (follow-up PR): Teams merges them into a chat's apps only on a cache hit (chatentitlements with entitlements of its own); a new Meet now shows Polls, then Polly the next time; a chat with no apps of its own never. Checked on testpc1 Teams desktop (cached "OST group test" offers Polly; "OST perf chat 18" never). OST: tab_add::chat_apps_cached, kept across runs.
 <!-- SECTION:NOTES:END -->

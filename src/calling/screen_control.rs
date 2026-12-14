@@ -1221,6 +1221,7 @@ impl Session {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -1893,3 +1894,11 @@ mod tests {
 #[cfg(test)]
 #[path = "screen_control_more_tests.rs"]
 mod more_tests;
+
+#[cfg(test)]
+#[path = "screen_control_endings_tests.rs"]
+mod endings_tests;
+
+#[cfg(test)]
+#[path = "screen_control_receive_tests.rs"]
+mod receive_tests;

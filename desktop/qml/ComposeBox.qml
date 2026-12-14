@@ -41,6 +41,8 @@ import "bot_menu.mjs" as BotMenu
 //   becomes "Add a subheading" 12 under it.
 Item {
     id: root
+    /// The window's theme (Main.qml's), read once.
+    readonly property Theme th: theme
     property bool editing: false
     // The app sign-in window's component (AppAuthWindow.qml), once needed.
     property Component authWindow: null
@@ -730,7 +732,7 @@ Item {
     readonly property real boxHeight: post ? headerH + 43 + editorArea.height + 16 + 31.3 + 17.4
         : headerH + (multiline
         ? (formatting ? 44 : 0) + subjectRowH + editorArea.height + 44.7
-        : Math.max(45.3, input.contentHeight + 18 + 7.3))
+        : Math.max(46, input.contentHeight + 2.5 + 10 + 8 + 5.5))
     signal submit()
     signal cancelled()
     signal quoteDismissed()
@@ -1254,9 +1256,12 @@ Item {
         y: root.bannerShownH
         width: parent.width; height: root.boxHeight
         radius: 6
-        color: theme.surface
-        border.color: theme.divider
-        border.width: 0.67
+        // Teams desktop 26334 (TASK-0708): a chat's box is NeutralBackground1
+        // (#FFFFFF, Dark #292929) in a 1 px border, 46 tall on one line;
+        // the post composer's stays as measured on the web.
+        color: root.post ? root.th.surface : root.th.input
+        border.color: root.th.divider
+        border.width: root.post ? 0.67 : 1
         clip: true
 
         // The post composer's author row, subject or banner and subheading.
@@ -1627,9 +1632,11 @@ Item {
                 enabled: root.maxTextScroll > 0
                 onWheel: e => { root.textScroll = Math.max(0, Math.min(root.maxTextScroll, root.textScroll - e.angleDelta.y / 2)); e.accepted = true }
             }
-            x: root.post ? 11.3 : 0.67
-            y: root.headerH + (root.fmtOn ? (root.post ? 43 : 44) : 0.67) + root.subjectRowH
-            width: root.post ? parent.width - 11.3 : root.multiline ? parent.width - 1.33 : parent.width - 1.33 - sideTools.width
+            // (Teams: the editor viewport 2.5 under the box's top on one
+            // line, the text 13.6 in.)
+            x: root.post ? 11.3 : 1.63
+            y: root.headerH + (root.fmtOn ? (root.post ? 43 : 44) : root.multiline ? 0.67 : 2.5) + root.subjectRowH
+            width: root.post ? parent.width - 11.3 : root.multiline ? parent.width - 2.63 : parent.width - 2.63 - sideTools.width
             height: loopCard.visible ? loopCard.y + loopCard.height + 10
                 : editLoopCard.visible ? editLoopCard.y + editLoopCard.height + 10
                 : cloudCards.visible ? cloudCards.y + cloudCards.height + 13.9
@@ -2119,10 +2126,12 @@ Item {
         Row {
             id: sideTools
             visible: !root.multiline
-            x: parent.width - width - 6.7; y: root.headerH + 6.7
+            // (Teams desktop 26334: 7 down and 7 in from the box's end, Send 9
+            // after the last tool; TASK-0708.)
+            x: parent.width - width - 7; y: root.headerH + 7
             Repeater { model: root.toolModel; delegate: toolDelegate }
             Item {
-                width: 8.7 - 4 + 4; height: 32
+                width: 9; height: 32
                 Rectangle { x: 4; y: 4; width: 1; height: 24; color: theme.stroke }
             }
             Repeater { model: root.endModel; delegate: toolDelegate }

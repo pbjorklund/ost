@@ -471,6 +471,7 @@ pub async fn register_personal_calling(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 pub(crate) mod tests {
     use super::*;
 

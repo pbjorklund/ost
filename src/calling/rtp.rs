@@ -403,6 +403,7 @@ pub fn silence_payload() -> Vec<u8> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
 
     #[test]
@@ -552,3 +553,7 @@ mod tests {
         assert!(decoded.abs() < 4, "silence decoded to: {}", decoded);
     }
 }
+
+#[cfg(test)]
+#[path = "rtp_headers_tests.rs"]
+mod headers_tests;

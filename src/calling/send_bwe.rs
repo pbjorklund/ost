@@ -496,6 +496,7 @@ pub fn feedback_counts(rtcp: &[u8]) -> (usize, usize) {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

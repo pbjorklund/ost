@@ -54,6 +54,7 @@ impl Pending {
     }
 
     #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
     pub fn len(&self) -> usize {
         self.handlers.len()
     }
@@ -240,6 +241,7 @@ pub fn spawn_show(toast: Toast, on_action: Option<OnAction>) {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use std::sync::Arc;

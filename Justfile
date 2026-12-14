@@ -79,10 +79,16 @@ check: fmt-check lint
 
 # Run unit tests as CI does: the engine's (with call audio, video and
 # screen sharing), the desktop app's and the video effects crate's, then
-# the JavaScript tests (node --test)
+# the JavaScript tests (node --test) and the QML unit tests
 test:
     cargo test --locked -p teams-cli -p ost-desktop -p ost-vfx --features "ost-desktop/test-harness,teams-cli/audio,teams-cli/video,teams-cli/screencast" --lib --bins
     node --test desktop/tests/*.test.mjs
+    sh tools/ci/qml-tests.sh
+
+# Run the QML unit tests (desktop/tests/tst_*.qml) under qmltestrunner, offscreen, as CI does
+# (docs/testing/qml-tests.md; needs qmltestrunner and the QtTest QML module)
+test-qml:
+    sh tools/ci/qml-tests.sh
 
 # Run e2e tests (requires valid login session)
 e2e: build

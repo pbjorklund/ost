@@ -629,6 +629,7 @@ pub fn parse_csv(text: &str) -> Result<CsvImport> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

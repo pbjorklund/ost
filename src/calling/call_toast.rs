@@ -381,6 +381,21 @@ pub fn accepted_elsewhere(end: &Value) -> Option<(String, String)> {
     (!id.is_empty() || !name.is_empty()).then_some((id, name))
 }
 
+/// Whether a call's end is Teams' "answered elsewhere" one, the rule of
+/// its call end screen (calling-app's CallAcceptedElsewhere end state):
+/// the end names who took the call (`acceptedElsewhereBy`), or it's a
+/// 487 with subCode 10003. Their MRI and name (either may be empty).
+pub fn answered_elsewhere_end(end: &Value) -> Option<(String, String)> {
+    if let Some(by) = accepted_elsewhere(end) {
+        return Some(by);
+    }
+    let body = end.get("body").filter(|b| b.is_object()).unwrap_or(end);
+    let end = body.get("callEnd").unwrap_or(body);
+    let num = |k: &str| end.get(k).and_then(Value::as_u64);
+    (num("code") == Some(487) && num("subCode") == Some(10003))
+        .then(|| (String::new(), String::new()))
+}
+
 /// Teams' answered-elsewhere toast line (createCallAnsweredElsewhereNotification:
 /// "Call was answered by <name>", else "Call was answered").
 pub fn answered_line(name: &str) -> String {
@@ -425,6 +440,7 @@ pub fn toast_json(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use serde_json::json;
@@ -619,6 +635,35 @@ mod tests {
         );
         assert_eq!(answered_line("Agent A"), "Call was answered by Agent A");
         assert_eq!(answered_line(""), "Call was answered");
+    }
+
+    /// Teams' call end screen rule: who took it, or 487 / 10003 alone;
+    /// any other end isn't one.
+    #[test]
+    fn an_end_answered_elsewhere_is_told_by_who_or_its_code() {
+        let by = json!({ "body": { "callEnd": { "code": 0, "subCode": 10003,
+            "acceptedElsewhereBy": { "id": "8:orgid:agent", "displayName": "Agent A" } } } });
+        assert_eq!(
+            answered_elsewhere_end(&by),
+            Some(("8:orgid:agent".into(), "Agent A".into()))
+        );
+        let code = json!({ "body": { "callEnd": { "code": 487, "subCode": 10003 } } });
+        assert_eq!(
+            answered_elsewhere_end(&code),
+            Some((String::new(), String::new()))
+        );
+        let flat = json!({ "code": 487, "subCode": 10003 });
+        assert_eq!(
+            answered_elsewhere_end(&flat),
+            Some((String::new(), String::new()))
+        );
+        for other in [
+            json!({ "body": { "callEnd": { "code": 0, "subCode": 0 } } }),
+            json!({ "body": { "callEnd": { "code": 487, "subCode": 0 } } }),
+            json!({ "body": { "callEnd": { "code": 480, "subCode": 10003 } } }),
+        ] {
+            assert_eq!(answered_elsewhere_end(&other), None, "{other}");
+        }
     }
 
     #[test]

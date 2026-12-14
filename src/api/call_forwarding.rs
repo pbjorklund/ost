@@ -365,6 +365,7 @@ pub fn call_group_move(current: &Value, member: &str, to: usize) -> Value {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

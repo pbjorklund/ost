@@ -515,6 +515,7 @@ pub async fn generate(sig: Value, ui_language: &str) -> Result<Generation> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

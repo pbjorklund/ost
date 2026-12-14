@@ -205,3 +205,8 @@ exclude = ["vendor"]
 ksni = { path = "vendor/ksni" }
 qt-build-utils = { path = "vendor/qt-build-utils" }
 zbus-secret-service-keyring-store = { path = "vendor/zbus-secret-service-keyring-store" }
+
+[lints.rust]
+# `ost_coverage`: set by the coverage workflow only (test code is left out
+# of the measurement with `coverage(off)`; docs/testing/coverage.md).
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(ost_coverage)"] }

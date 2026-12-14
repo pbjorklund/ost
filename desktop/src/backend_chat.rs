@@ -1299,7 +1299,8 @@ pub struct ChatRust {
     /// An older page was read (a reload keeps what it brought).
     pub(super) activity_paged: bool,
     /// Activity items already seen (no banner for them again), once the
-    /// first read set them.
+    /// first read set them: api::activity::banner_key, so a second reply
+    /// or reaction folded into an item banners as Teams' does.
     activity_bannered: HashSet<String>,
     activity_read_once: bool,
     reminders_set_at: HashMap<String, i64>,
@@ -2534,13 +2535,18 @@ impl qobject::ChatBackend {
         let first = !self.rust().activity_read_once;
         let fresh: Vec<&api::activity::ActivityItem> = items
             .iter()
-            .filter(|i| !self.rust().activity_bannered.contains(&i.id))
+            .filter(|i| {
+                !self
+                    .rust()
+                    .activity_bannered
+                    .contains(&api::activity::banner_key(i))
+            })
             .collect();
         {
             let mut r = self.as_mut().rust_mut();
             r.activity_read_once = true;
             r.activity_bannered
-                .extend(items.iter().map(|i| i.id.clone()));
+                .extend(items.iter().map(api::activity::banner_key));
         }
         if first || fresh.is_empty() {
             return;
@@ -5820,7 +5826,18 @@ impl qobject::ChatBackend {
         // the last visit, TASK-0546.)
         kept_pages().lock().unwrap().remove(&chat_id.to_string());
         let watch = Watch::start();
-        self.as_mut().set_current_chat_name(chat_name.clone());
+        // (A chat opened without its name takes the chat list's: the
+        // conversation's header and compose box go by it, TASK-0785.)
+        let name = if chat_name.is_empty() {
+            let teams: serde_json::Value =
+                serde_json::from_str(&self.teams_json().to_string()).unwrap_or_default();
+            listed_chat_name(&self.rust().chats, &teams, &chat_id.to_string())
+                .map(|n| QString::from(n.as_str()))
+                .unwrap_or_default()
+        } else {
+            chat_name.clone()
+        };
+        self.as_mut().set_current_chat_name(name);
         mark("select: currentChatName set (QML bindings)", watch.ms(), 0);
         // The messages loaded on its last visit show at once (as Teams
         // shows its cached ones) while they load again; without their

@@ -423,6 +423,7 @@ pub async fn invite_link(client: &TeamsClient) -> Result<String> {
 pub(crate) const TFL_WEB_VERSION: &str = "1415/26101516645";
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

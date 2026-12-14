@@ -496,6 +496,7 @@ pub fn is_room_participant(participant: &serde_json::Value) -> bool {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use serde_json::json;

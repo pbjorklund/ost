@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import "profile_card.mjs" as ProfileCardJs
@@ -22,6 +23,8 @@ import "profile_card.mjs" as ProfileCardJs
 //   14 semibold, the job title 12 #424242) and "Show organization".
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// "8:orgid:<oid>" or the object id.
     property string who: ""
     property string tab: "overview"
@@ -57,7 +60,7 @@ Popup {
     width: 840; height: Math.min(618, parent.height - y - 14)
     padding: 0
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-    background: Rectangle { color: theme.surface; radius: 4; FluentSurface { anchors.fill: parent; z: -1; depth: 64; radius: 4; color: theme.surface } }
+    background: Rectangle { color: root.th.surface; radius: 4; FluentSurface { anchors.fill: parent; z: -1; depth: 64; radius: 4; color: root.th.surface } }
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
 
     // Teams' "Last seen" time (its LPC host, `Me`): under an hour "{n} m
@@ -70,7 +73,7 @@ Popup {
         const s = Math.floor((Date.now() - t) / 1000)
         const h = Math.floor(s / 3600), m = Math.floor((s - h * 3600) / 60)
         const ago = (n, u) => qsTr("%d %u ago", "livePersonaCard:k36g9nwlf").replace(/%d %u/i, n + " " + u)
-        if (h > 48) return theme.dateMaybeYear(t)
+        if (h > 48) return root.th.dateMaybeYear(t)
         if (h >= 24) return qsTr("Yesterday", "livePersonaCard:kax87tkxj")
         if (h > 0) return ago(h, longForm ? (h === 1 ? qsTr("hour", "livePersonaCard:k2blo0vph") : qsTr("hours", "livePersonaCard:k9kk9oeiq")) : qsTr("h", "livePersonaCard:k8ch74srv"))
         if (m > 0) return ago(m, longForm ? (m === 1 ? qsTr("minute", "livePersonaCard:k7ivqbc85") : qsTr("minutes", "livePersonaCard:k3juwu86a")) : qsTr("m", "livePersonaCard:k5r9cziff"))
@@ -95,7 +98,7 @@ Popup {
         const n = (sch || {}).next
         if (!n || !n.kind) return ""
         const at = n.at ? new Date(n.at) : null
-        const when = !at ? "" : at.toDateString() === new Date().toDateString() ? theme.time(at) : theme.dateNoYear(at)
+        const when = !at ? "" : at.toDateString() === new Date().toDateString() ? root.th.time(at) : root.th.dateNoYear(at)
         switch (n.kind) {
         case "freeAt": return qsTr("Free at %1").arg(when)
         case "freeOn": return qsTr("Free on %1").arg(when)
@@ -123,7 +126,7 @@ Popup {
     function workHoursOf(sch) {
         const wh = (sch || {}).workingHours || {}
         if (!wh.startTime) return ""
-        const t = s => { var [h, m] = s.split(":").map(Number); return theme.time(new Date(2000, 0, 1, h, m)) }
+        const t = s => { var [h, m] = s.split(":").map(Number); return root.th.time(new Date(2000, 0, 1, h, m)) }
         return qsTr("Work hours: %1 - %2").arg(t(wh.startTime)).arg(t(wh.endTime || "17:00"))
     }
     readonly property string localTime: localTimeOf(card.schedule)
@@ -135,11 +138,11 @@ Popup {
         if (typeof sch.offset === "number" && typeof sch.myOffset === "number") {
             const theirs = new Date(Date.now() + (sch.offset - sch.myOffset) * 3600000)
             const zone = ((sch.workingHours || {}).timeZone || {}).name || ""
-            return theme.time(theirs) + " - " + (sch.offset === sch.myOffset ? qsTr("Same time zone as you") : zone)
+            return root.th.time(theirs) + " - " + (sch.offset === sch.myOffset ? qsTr("Same time zone as you") : zone)
         }
         const theirs = ((sch.workingHours || {}).timeZone || {}).name || ""
         if (!theirs) return ""
-        return theme.time(new Date()) + (theirs === sch.myTimeZone ? " - " + qsTr("Same time zone as you") : " - " + theirs)
+        return root.th.time(new Date()) + (theirs === sch.myTimeZone ? " - " + qsTr("Same time zone as you") : " - " + theirs)
     }
 
     contentItem: Item {
@@ -155,8 +158,8 @@ Popup {
             x: 144.7; y: root.workUser ? 34 : 42.7; width: 600; elide: Text.ElideRight
             textFormat: Text.PlainText
             text: root.card.displayName || ""
-            font.family: theme.font; font.pixelSize: 24; font.weight: Font.Bold; lineHeight: 32; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 24; font.weight: Font.Bold; lineHeight: 32; lineHeightMode: Text.FixedHeight
+            color: root.th.text
             Accessible.role: Accessible.Heading
             Accessible.name: text
         }
@@ -165,9 +168,9 @@ Popup {
         Rectangle {
             visible: root.workUser
             x: 144.7; y: 67; width: extTag.implicitWidth + 8; height: 16; radius: 2
-            color: theme.pick("#F5F5F5", "#2E2E2E", "#000000")
-            border.width: theme.highContrast ? 1 : 0; border.color: "#FFFFFF"
-            Text { id: extTag; anchors.centerIn: parent; text: qsTr("External"); font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: theme.textSecondary }
+            color: root.th.pick("#F5F5F5", "#2E2E2E", "#000000")
+            border.width: root.th.highContrast ? 1 : 0; border.color: "#FFFFFF"
+            Text { id: extTag; anchors.centerIn: parent; text: qsTr("External"); font.family: root.th.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: root.th.textSecondary }
         }
         Row {
             x: 144.7; y: root.workUser ? 86 : 74.7; spacing: 8
@@ -189,21 +192,21 @@ Popup {
                     id: hcFill1
                     required property var modelData
                     width: modelData.act === "more" ? 32 : 44; height: 32; radius: 4
-                    color: ah.hovered || (modelData.act === "more" && tflMenu.opened) ? theme.menuHover : "transparent"
+                    color: ah.hovered || (modelData.act === "more" && tflMenu.opened) ? root.th.menuHover : "transparent"
                     FluentIcon {
-                        anchors.centerIn: parent; name: modelData.icon
-                        size: modelData.act === "linkedin" ? 16 : 20
-                        color: theme.onFill(hcFill1, modelData.act === "linkedin" ? theme.hc("#1177B3", "#FFFF00") : ah.hovered ? theme.brand : theme.textStrong)
+                        anchors.centerIn: parent; name: hcFill1.modelData.icon
+                        size: hcFill1.modelData.act === "linkedin" ? 16 : 20
+                        color: root.th.onFill(hcFill1, hcFill1.modelData.act === "linkedin" ? root.th.hc("#1177B3", "#FFFF00") : ah.hovered ? root.th.brand : root.th.textStrong)
                     }
                     HoverHandler { id: ah; cursorShape: Qt.PointingHandCursor }
                     TapHandler {
                         onTapped: {
                             const n = root.card.displayName || ""
-                            if (modelData.act === "chat") { root.close(); root.startChat(root.mri, n) }
-                            else if (modelData.act === "org") root.tab = "organization"
-                            else if (modelData.act === "more") { tflMenu.parent = hcFill1; tflMenu.x = 0; tflMenu.y = hcFill1.height; tflMenu.open() }
-                            else if (modelData.act === "linkedin") backend.openExternal("https://www.linkedin.com/search/results/people/?keywords=" + encodeURIComponent(n))
-                            else { root.close(); root.startCall(root.mri, n, modelData.act === "video") }
+                            if (hcFill1.modelData.act === "chat") { root.close(); root.startChat(root.mri, n) }
+                            else if (hcFill1.modelData.act === "org") root.tab = "organization"
+                            else if (hcFill1.modelData.act === "more") { tflMenu.parent = hcFill1; tflMenu.x = 0; tflMenu.y = hcFill1.height; tflMenu.open() }
+                            else if (hcFill1.modelData.act === "linkedin") backend.openExternal("https://www.linkedin.com/search/results/people/?keywords=" + encodeURIComponent(n))
+                            else { root.close(); root.startCall(root.mri, n, hcFill1.modelData.act === "video") }
                         }
                     }
                     ToolTip.visible: ah.hovered; ToolTip.delay: 500; ToolTip.text: modelData.label.arg(root.card.displayName || "")
@@ -215,8 +218,8 @@ Popup {
         Rectangle {
             id: hcFill2
             x: 800; y: 16; width: 24; height: 24; radius: 4
-            color: closeHover.hovered ? theme.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(hcFill2, theme.textStrong) }
+            color: closeHover.hovered ? root.th.menuHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill2, root.th.textStrong) }
             HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.close() }
             Accessible.role: Accessible.Button
@@ -229,20 +232,21 @@ Popup {
                 model: root.tfl ? [{ key: "overview", label: qsTr("Overview") }, { key: "contact", label: qsTr("Contact") }, { key: "linkedin", label: qsTr("LinkedIn") }]
                     : [{ key: "overview", label: qsTr("Overview") }, { key: "profile", label: qsTr("Profile") }, { key: "organization", label: qsTr("Organization") }, { key: "linkedin", label: qsTr("LinkedIn") }]
                 Item {
+                    id: tabItem
                     required property var modelData
                     readonly property bool on: root.tab === modelData.key
                     width: tabLabel.implicitWidth + 20; height: 44
-                    Text { id: tabLabel; x: 10; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: modelData.label; font.family: theme.font; font.pixelSize: 14; font.weight: parent.on ? Font.DemiBold : Font.Normal; color: parent.on ? theme.brand : theme.text }
-                    Rectangle { visible: parent.on; x: 10; width: tabLabel.implicitWidth; height: 3; radius: 1.5; anchors.bottom: parent.bottom; anchors.bottomMargin: 4; color: theme.brand }
+                    Text { id: tabLabel; x: 10; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: tabItem.modelData.label; font.family: root.th.font; font.pixelSize: 14; font.weight: parent.on ? Font.DemiBold : Font.Normal; color: parent.on ? root.th.brand : root.th.text }
+                    Rectangle { visible: parent.on; x: 10; width: tabLabel.implicitWidth; height: 3; radius: 1.5; anchors.bottom: parent.bottom; anchors.bottomMargin: 4; color: root.th.brand }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: root.tab = modelData.key }
+                    TapHandler { onTapped: root.tab = tabItem.modelData.key }
                     Accessible.role: Accessible.PageTab
                     Accessible.name: modelData.label
                     Accessible.selected: on
                 }
             }
         }
-        Rectangle { y: 192.7; width: parent.width; height: 1; color: theme.dividerSoft }
+        Rectangle { y: 192.7; width: parent.width; height: 1; color: root.th.dividerSoft }
 
         Flickable {
             id: body
@@ -265,30 +269,30 @@ Popup {
                 Text {
                     visible: root.workUser
                     x: -3; width: 773; wrapMode: Text.Wrap
-                    text: qsTr("%1 is using Teams with an account managed by an organization.").arg(theme.esc(root.card.displayName))
+                    text: qsTr("%1 is using Teams with an account managed by an organization.").arg(root.th.esc(root.card.displayName))
                         + " <a href=\"https://support.microsoft.com/teams/personal/chat/can-i-chat-with-people-who-use-microsoft-teams-work-or-school-in-microsoft-teams-personal\">" + qsTr("Learn more") + "</a>"
-                    textFormat: Text.StyledText; linkColor: theme.brandForeground1
+                    textFormat: Text.StyledText; linkColor: root.th.brandForeground1
                     onLinkActivated: l => backend.openExternal(l)
-                    font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text
+                    font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.text
                     HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 }
                 Item { visible: root.workUser; width: 1; height: 29 }
                 Rectangle {
                     width: 773; height: tflAvail.height + 20; radius: 4
-                    color: "transparent"; border.color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF"); border.width: 0.67
+                    color: "transparent"; border.color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF"); border.width: 0.67
                     Column {
                         id: tflAvail
                         y: 10; width: parent.width
                         Item {
                             width: parent.width; height: 20
                             PresenceBadge { x: 12; total: 20; presence: root.p.availability || "Offline" }
-                            Text { x: 43; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.availability; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                            Text { x: 43; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.availability; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
                         }
                         Item {
                             visible: !!root.p.note
                             width: parent.width; height: tflNote.height + 10
-                            FluentIcon { x: 12; y: 8; name: "status-20"; size: 20; color: theme.textStrong }
-                            Text { id: tflNote; x: 43; y: 10; width: parent.width - 60; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: root.p.note || ""; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
+                            FluentIcon { x: 12; y: 8; name: "status-20"; size: 20; color: root.th.textStrong }
+                            Text { id: tflNote; x: 43; y: 10; width: parent.width - 60; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: root.p.note || ""; font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.text }
                         }
                     }
                 }
@@ -305,7 +309,7 @@ Popup {
                     visible: !root.card.loading && tflOverview.items.length === 0
                     textFormat: Text.PlainText
                     text: qsTr("%1's contact details are hidden in Teams.").arg(root.card.displayName || "")
-                    font.family: theme.font; font.pixelSize: 12; color: theme.text
+                    font.family: root.th.font; font.pixelSize: 12; color: root.th.text
                 }
                 Flow {
                     visible: tflOverview.items.length > 0
@@ -313,17 +317,18 @@ Popup {
                     Repeater {
                         model: tflOverview.items
                         Item {
+                            id: infoRow
                             required property var modelData
                             width: 237.3; height: 36
-                            FluentIcon { x: 0; y: 6; name: modelData.icon; size: 20; color: theme.textStrong }
-                            Text { x: 35; textFormat: Text.PlainText; text: modelData.label; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textStrong }
+                            FluentIcon { x: 0; y: 6; name: infoRow.modelData.icon; size: 20; color: root.th.textStrong }
+                            Text { x: 35; textFormat: Text.PlainText; text: infoRow.modelData.label; font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.textStrong }
                             Text {
                                 x: 35; y: 16; width: parent.width - 35; elide: Text.ElideRight
-                                text: modelData.value; textFormat: Text.PlainText
-                                font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                                color: theme.brandForeground1
+                                text: infoRow.modelData.value; textFormat: Text.PlainText
+                                font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                                color: root.th.brandForeground1
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: backend.openExternal(modelData.url) }
+                                TapHandler { onTapped: backend.openExternal(infoRow.modelData.url) }
                             }
                             Accessible.role: Accessible.Button
                             Accessible.name: modelData.label + ": " + modelData.value
@@ -360,13 +365,13 @@ Popup {
                     spacing: 5
                     Rectangle {
                         width: 739.3; height: 32; radius: 4
-                        color: theme.pick("#F5F5F5", "#292929", "#000000")
+                        color: root.th.pick("#F5F5F5", "#292929", "#000000")
                         TextInput {
                             id: quick
                             x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
-                            font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true
+                            font.family: root.th.font; font.pixelSize: 14; color: root.th.text; clip: true
                             onAccepted: send.go()
-                            Text { visible: !quick.text; text: qsTr("Send a quick message"); font: quick.font; color: theme.textSecondary }
+                            Text { visible: !quick.text; text: qsTr("Send a quick message"); font: quick.font; color: root.th.textSecondary }
                             Accessible.name: qsTr("Send a quick message")
                         }
                     }
@@ -374,8 +379,8 @@ Popup {
                         id: send
                         function go() { if (!quick.text.trim()) return; root.quickMessage(root.mri, root.card.displayName || "", quick.text.trim()); quick.text = "" }
                         width: 44; height: 32; radius: 4
-                        color: sendHover.hovered ? theme.menuHover : "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: "send-20"; size: 20; color: theme.onFill(send, quick.text.trim() ? theme.brand : theme.textStrong) }
+                        color: sendHover.hovered ? root.th.menuHover : "transparent"
+                        FluentIcon { anchors.centerIn: parent; name: "send-20"; size: 20; color: root.th.onFill(send, quick.text.trim() ? root.th.brand : root.th.textStrong) }
                         HoverHandler { id: sendHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: send.go() }
                         Accessible.role: Accessible.Button
@@ -429,24 +434,24 @@ Popup {
                             Rectangle {
                                 id: cellFill
                                 x: 4; y: 9; width: 366.3; height: 36; radius: 4
-                                color: cellTap.hovered && cell.link ? theme.menuHover : "transparent"
+                                color: cellTap.hovered && cell.link ? root.th.menuHover : "transparent"
                                 HoverHandler { id: cellTap; cursorShape: cell.link ? Qt.PointingHandCursor : Qt.ArrowCursor }
                                 TapHandler { onTapped: { if (cell.modelData.chat) { root.close(); root.startChat(root.mri, root.card.displayName || "") } else if (cell.modelData.url) backend.openExternal(cell.modelData.url) } }
                             }
-                            FluentIcon { x: 7; y: 17; name: modelData.icon; size: 20; color: theme.textStrong }
-                            Text { x: 39; y: 9; textFormat: Text.PlainText; text: modelData.label; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textStrong }
+                            FluentIcon { x: 7; y: 17; name: cell.modelData.icon; size: 20; color: root.th.textStrong }
+                            Text { x: 39; y: 9; textFormat: Text.PlainText; text: cell.modelData.label; font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.textStrong }
                             Text {
                                 x: 39; y: 25; width: parent.width - 39 - 36; elide: Text.ElideRight
-                                text: modelData.value; textFormat: Text.PlainText
-                                font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                                color: cell.link ? theme.brandForeground1 : theme.text
+                                text: cell.modelData.value; textFormat: Text.PlainText
+                                font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                                color: cell.link ? root.th.brandForeground1 : root.th.text
                             }
                             Rectangle {
                                 id: copyBtn
                                 visible: cellHover.hovered
                                 x: parent.width - 32; width: 32; height: 54; radius: 4
-                                color: copyHover.hovered ? theme.menuHover : "transparent"
-                                FluentIcon { anchors.centerIn: parent; name: "copy-20"; size: 20; color: theme.onFill(copyBtn, theme.textSecondary) }
+                                color: copyHover.hovered ? root.th.menuHover : "transparent"
+                                FluentIcon { anchors.centerIn: parent; name: "copy-20"; size: 20; color: root.th.onFill(copyBtn, root.th.textSecondary) }
                                 HoverHandler { id: copyHover; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: backend.copyText(cell.modelData.value) }
                                 Accessible.role: Accessible.Button
@@ -467,7 +472,7 @@ Popup {
                     x: 3.3
                     textFormat: Text.PlainText
                     text: (root.card.reports || []).length ? qsTr("People reporting to %1 (%2)").arg(root.card.displayName || "").arg(root.card.reports.length) : qsTr("Reports to")
-                    font.family: theme.font; font.pixelSize: 12; color: theme.textStrong
+                    font.family: root.th.font; font.pixelSize: 12; color: root.th.textStrong
                 }
                 Item { visible: root.tab === "overview"; width: 1; height: 8 }
                 Row {
@@ -493,7 +498,7 @@ Popup {
             Rectangle {
                 visible: root.tab === "organization"
                 y: -1.3; width: body.width; height: Math.max(body.height, (orgChart.visible ? orgChart.y + orgChart.height : orgTab.y + orgTab.height) + 32) + 1.3
-                color: theme.pick("#FAFAFA", "#1F1F1F", "#000000")
+                color: root.th.pick("#FAFAFA", "#1F1F1F", "#000000")
             }
             Row {
                 visible: root.tab === "organization"
@@ -505,8 +510,8 @@ Popup {
                     property bool can: false
                     signal go()
                     width: 32; height: 32; radius: 4
-                    color: can && nbh.hovered ? theme.menuHover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; size: 20; name: nbtn.icon; color: theme.onFill(nbtn, nbtn.can ? theme.textStrong : theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
+                    color: can && nbh.hovered ? root.th.menuHover : "transparent"
+                    FluentIcon { anchors.centerIn: parent; size: 20; name: nbtn.icon; color: root.th.onFill(nbtn, nbtn.can ? root.th.textStrong : root.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
                     HoverHandler { id: nbh; enabled: nbtn.can; cursorShape: Qt.PointingHandCursor }
                     TapHandler { enabled: nbtn.can; onTapped: nbtn.go() }
                     Accessible.role: Accessible.Button
@@ -548,50 +553,50 @@ Popup {
                     property string tail
                     property bool info: false
                     width: orgChart.width; height: 20
-                    Rectangle { anchors.verticalCenter: parent.verticalCenter; x: 0; width: ruleText.x - 16; height: 1; color: theme.divider }
-                    Rectangle { anchors.verticalCenter: parent.verticalCenter; x: ruleText.x + ruleText.width + (rule.info ? 28 : 0) + 16; width: parent.width - x; height: 1; color: theme.divider }
+                    Rectangle { anchors.verticalCenter: parent.verticalCenter; x: 0; width: ruleText.x - 16; height: 1; color: root.th.divider }
+                    Rectangle { anchors.verticalCenter: parent.verticalCenter; x: ruleText.x + ruleText.width + (rule.info ? 28 : 0) + 16; width: parent.width - x; height: 1; color: root.th.divider }
                     Text {
                         id: ruleText
                         x: (parent.width - width - (rule.info ? 28 : 0)) / 2
                         textFormat: Text.StyledText
-                        text: theme.esc(rule.lead) + "<b>" + theme.esc(rule.bold) + "</b>" + theme.esc(rule.tail)
-                        font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                        color: theme.textStrong
+                        text: root.th.esc(rule.lead) + "<b>" + root.th.esc(rule.bold) + "</b>" + root.th.esc(rule.tail)
+                        font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                        color: root.th.textStrong
                     }
-                    FluentIcon { visible: rule.info; x: ruleText.x + ruleText.width + 8; anchors.verticalCenter: parent.verticalCenter; size: 16; name: "info-20"; color: theme.textStrong }
+                    FluentIcon { visible: rule.info; x: ruleText.x + ruleText.width + 8; anchors.verticalCenter: parent.verticalCenter; size: 16; name: "info-20"; color: root.th.textStrong }
                 }
                 component PersonCard: Rectangle {
                     id: pc
                     property var person: ({})
                     property bool inFocus: false
                     width: 495.4; height: inFocus ? 156.7 : 84
-                    radius: 4; color: theme.surface
-                    border.width: 0.67; border.color: theme.stroke
+                    radius: 4; color: root.th.surface
+                    border.width: 0.67; border.color: root.th.stroke
                     Avatar { x: pc.inFocus ? 16.7 : 12.7; y: pc.inFocus ? 16.7 : 18; size: pc.inFocus ? 64 : 48; name: pc.person.name || ""; photoId: pc.person.mri || ""; presence: pc.person.availability || "" }
                     Column {
                         x: pc.inFocus ? 92.7 : 72.7; y: pc.inFocus ? 16.7 : (pc.height - height) / 2; width: parent.width - x - (pc.inFocus ? 16 : 60)
-                        Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: pc.person.name || ""; font.family: theme.font; font.pixelSize: pc.inFocus ? 16 : 14; font.weight: Font.DemiBold; lineHeight: pc.inFocus ? 22 : 20; lineHeightMode: Text.FixedHeight; color: theme.text }
-                        Text { visible: !!pc.person.jobTitle; width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: pc.person.jobTitle || ""; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.textStrong }
-                        Text { visible: !!pc.person.location; width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: pc.person.location || ""; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.textStrong }
+                        Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: pc.person.name || ""; font.family: root.th.font; font.pixelSize: pc.inFocus ? 16 : 14; font.weight: Font.DemiBold; lineHeight: pc.inFocus ? 22 : 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
+                        Text { visible: !!pc.person.jobTitle; width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: pc.person.jobTitle || ""; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.textStrong }
+                        Text { visible: !!pc.person.location; width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: pc.person.location || ""; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.textStrong }
                     }
                     // A manager's card: their reports count with a people glyph.
                     Row {
                         visible: !pc.inFocus && (pc.person.reports || 0) > 0
                         x: 454.3; y: 45.8; spacing: 2
-                        FluentIcon { size: 16; name: "people-20"; color: theme.textStrong }
-                        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: String(pc.person.reports || 0); font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
+                        FluentIcon { size: 16; name: "people-20"; color: root.th.textStrong }
+                        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: String(pc.person.reports || 0); font.family: root.th.font; font.pixelSize: 12; color: root.th.textStrong }
                     }
-                    Rectangle { visible: pc.inFocus; x: 0.67; y: 100; width: parent.width - 1.33; height: 0.67; color: theme.pick("#F0F0F0", "#2E2E2E", "#FFFFFF") }
+                    Rectangle { visible: pc.inFocus; x: 0.67; y: 100; width: parent.width - 1.33; height: 0.67; color: root.th.pick("#F0F0F0", "#2E2E2E", "#FFFFFF") }
                     Rectangle {
                         id: viewProfile
                         visible: pc.inFocus
                         x: 16.7; y: 112.7; width: 127.1; height: 31.3; radius: 4
-                        color: vph.hovered ? theme.menuHover : theme.surface
-                        border.width: 0.67; border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF")
+                        color: vph.hovered ? root.th.menuHover : root.th.surface
+                        border.width: 0.67; border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
                         Row {
                             anchors.centerIn: parent; spacing: 8
-                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 16; name: "contact-card-20"; color: theme.onFill(viewProfile, theme.text) }
-                            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("View profile"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(viewProfile, theme.text) }
+                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 16; name: "contact-card-20"; color: root.th.onFill(viewProfile, root.th.text) }
+                            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("View profile"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(viewProfile, root.th.text) }
                         }
                         HoverHandler { id: vph; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.tab = "overview" }
@@ -601,8 +606,8 @@ Popup {
                     Column {
                         visible: pc.inFocus && (pc.person.reports || 0) > 0
                         anchors.right: parent.right; anchors.rightMargin: 16; y: 114.3
-                        Text { anchors.right: parent.right; textFormat: Text.PlainText; text: (pc.person.reports === 1 ? qsTr("1 report") : qsTr("%1 reports").arg(pc.person.reports || 0)); font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; lineHeight: 14; lineHeightMode: Text.FixedHeight; color: theme.text }
-                        Text { anchors.right: parent.right; textFormat: Text.PlainText; text: qsTr("%1 direct").arg(pc.person.directs || 0); font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; lineHeight: 14; lineHeightMode: Text.FixedHeight; color: theme.text }
+                        Text { anchors.right: parent.right; textFormat: Text.PlainText; text: (pc.person.reports === 1 ? qsTr("1 report") : qsTr("%1 reports").arg(pc.person.reports || 0)); font.family: root.th.font; font.pixelSize: 10; font.weight: Font.DemiBold; lineHeight: 14; lineHeightMode: Text.FixedHeight; color: root.th.text }
+                        Text { anchors.right: parent.right; textFormat: Text.PlainText; text: qsTr("%1 direct").arg(pc.person.directs || 0); font.family: root.th.font; font.pixelSize: 10; font.weight: Font.DemiBold; lineHeight: 14; lineHeightMode: Text.FixedHeight; color: root.th.text }
                     }
                     HoverHandler { enabled: !pc.inFocus; cursorShape: Qt.PointingHandCursor }
                     TapHandler { enabled: !pc.inFocus; onTapped: if (pc.person.mri) root.visit(pc.person.mri) }
@@ -616,17 +621,18 @@ Popup {
                     Repeater {
                         model: orgChart.org ? orgChart.org.managers || [] : []
                         Item {
+                            id: managerRow
                             required property var modelData
                             width: chainCol.width; height: 84 + 16
-                            PersonCard { x: 127.6; person: modelData }
-                            Rectangle { x: chainCol.width / 2; y: 84; width: 1; height: 16; color: theme.stroke }
+                            PersonCard { x: 127.6; person: managerRow.modelData }
+                            Rectangle { x: chainCol.width / 2; y: 84; width: 1; height: 16; color: root.th.stroke }
                         }
                     }
                     PersonCard { x: 127.6; inFocus: true; person: orgChart.org ? orgChart.org.focus : ({}) }
                 }
                 Rectangle {
                     visible: reportsCol.visible
-                    x: parent.width / 2; y: chainCol.height; width: 1; height: 16 + 10; color: theme.stroke
+                    x: parent.width / 2; y: chainCol.height; width: 1; height: 16 + 10; color: root.th.stroke
                 }
                 Column {
                     id: reportsCol
@@ -653,16 +659,16 @@ Popup {
                                 id: rc
                                 required property var modelData
                                 width: 369.3; height: 85.3; radius: 4
-                                color: rch.hovered ? theme.menuHover : theme.surface
-                                border.width: 0.67; border.color: theme.stroke
+                                color: rch.hovered ? root.th.menuHover : root.th.surface
+                                border.width: 0.67; border.color: root.th.stroke
                                 Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 48; name: rc.modelData.name || ""; photoId: rc.modelData.mri || ""; presence: rc.modelData.availability || "" }
                                 Column {
                                     x: 72; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 72 - 44
-                                    Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: rc.modelData.name || ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(rc, theme.text) }
-                                    Text { visible: !!rc.modelData.jobTitle; width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: rc.modelData.jobTitle || ""; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(rc, theme.textStrong) }
-                                    Text { visible: !!rc.modelData.location; width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: rc.modelData.location || ""; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(rc, theme.textStrong) }
+                                    Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: rc.modelData.name || ""; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.onFill(rc, root.th.text) }
+                                    Text { visible: !!rc.modelData.jobTitle; width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: rc.modelData.jobTitle || ""; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.onFill(rc, root.th.textStrong) }
+                                    Text { visible: !!rc.modelData.location; width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: rc.modelData.location || ""; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.onFill(rc, root.th.textStrong) }
                                 }
-                                FluentIcon { x: parent.width - 12 - 20; y: 16; size: 16; name: "contact-card-20"; color: theme.onFill(rc, theme.textStrong) }
+                                FluentIcon { x: parent.width - 12 - 20; y: 16; size: 16; name: "contact-card-20"; color: root.th.onFill(rc, root.th.textStrong) }
                                 HoverHandler { id: rch; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: if (rc.modelData.mri) root.visit(rc.modelData.mri) }
                                 Accessible.role: Accessible.Button
@@ -688,10 +694,10 @@ Popup {
                                 id: wc
                                 required property var modelData
                                 width: 128.6; height: 140; radius: 4
-                                color: wch.hovered ? theme.menuHover : theme.surface
-                                border.width: 0.67; border.color: theme.stroke
+                                color: wch.hovered ? root.th.menuHover : root.th.surface
+                                border.width: 0.67; border.color: root.th.stroke
                                 Avatar { anchors.horizontalCenter: parent.horizontalCenter; y: 16.7; size: 48; name: wc.modelData.name || ""; photoId: wc.modelData.mri || ""; presence: wc.modelData.availability || "" }
-                                Text { x: 8; y: 72.7; width: parent.width - 16; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; text: wc.modelData.name || ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(wc, theme.text) }
+                                Text { x: 8; y: 72.7; width: parent.width - 16; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; text: wc.modelData.name || ""; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.onFill(wc, root.th.text) }
                                 HoverHandler { id: wch; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: if (wc.modelData.mri) root.visit(wc.modelData.mri) }
                                 Accessible.role: Accessible.Button
@@ -710,17 +716,17 @@ Popup {
                     visible: orgTab.noOrg
                     width: parent.width; height: noOrgText.height + 24
                     radius: 4
-                    color: theme.pick("#F5F5F5", "#292929", "#000000")
-                    border.width: 0.67; border.color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
-                    FluentIcon { x: 16; anchors.verticalCenter: parent.verticalCenter; size: 24; name: "error-circle-24"; color: theme.textStrong }
+                    color: root.th.pick("#F5F5F5", "#292929", "#000000")
+                    border.width: 0.67; border.color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
+                    FluentIcon { x: 16; anchors.verticalCenter: parent.verticalCenter; size: 24; name: "error-circle-24"; color: root.th.textStrong }
                     Text {
                         id: noOrgText
                         x: 48; y: 12; width: parent.width - 48 - 16
                         wrapMode: Text.Wrap
                         textFormat: Text.PlainText
                         text: qsTr("We don't have the necessary details to show the organization chart for %1. Organization details are provided by your admin or human resources department.").arg(root.card.displayName || "")
-                        font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                        color: theme.textStrong
+                        font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                        color: root.th.textStrong
                     }
                 }
                 Heading { visible: !!root.card.manager; text: qsTr("Reports to") }
@@ -749,13 +755,13 @@ Popup {
                 width: body.width
                 topPadding: 98.7
                 spacing: 0
-                FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; size: 64; name: "linkedin-logo"; color: theme.hc("#1177B3", "#FFFF00") }
+                FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; size: 64; name: "linkedin-logo"; color: root.th.hc("#1177B3", "#FFFF00") }
                 Item { width: 1; height: 24 }
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
                     text: qsTr("Learn more on LinkedIn")
-                    font.family: theme.font; font.pixelSize: 24; font.weight: Font.DemiBold; lineHeight: 32; lineHeightMode: Text.FixedHeight
-                    color: theme.text
+                    font.family: root.th.font; font.pixelSize: 24; font.weight: Font.DemiBold; lineHeight: 32; lineHeightMode: Text.FixedHeight
+                    color: root.th.text
                     Accessible.role: Accessible.Heading
                     Accessible.name: text
                 }
@@ -765,18 +771,18 @@ Popup {
                     width: 400; wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter
                     textFormat: Text.PlainText
                     text: qsTr("%1 isn't sharing LinkedIn profile information here or doesn't have a LinkedIn profile.").arg(root.card.displayName || "")
-                    font.family: theme.font; font.pixelSize: 14; lineHeight: 18.67; lineHeightMode: Text.FixedHeight
-                    color: theme.text
+                    font.family: root.th.font; font.pixelSize: 14; lineHeight: 18.67; lineHeightMode: Text.FixedHeight
+                    color: root.th.text
                 }
                 Item { width: 1; height: 16 }
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: 360; wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter
                     textFormat: Text.RichText
-                    readonly property string link: theme.brandForeground1
+                    readonly property string link: String(root.th.brandForeground1)
                     text: qsTr("If your contact is based in the European Economic Area or Switzerland, they may need to change the LinkedIn Digital Markets Act %1 for you and others to see their LinkedIn profile here.").arg("<a href=\"https://aka.ms/LinkedInDMAVisibility\" style=\"color:" + link + ";text-decoration:none\">" + qsTr("privacy setting") + "</a>") + " <a href=\"https://aka.ms/LinkedInPrivacyHelp\" style=\"color:" + link + ";text-decoration:none\">" + qsTr("Learn more") + "</a>"
-                    font.family: theme.font; font.pixelSize: 14; lineHeight: 18.67; lineHeightMode: Text.FixedHeight
-                    color: theme.text
+                    font.family: root.th.font; font.pixelSize: 14; lineHeight: 18.67; lineHeightMode: Text.FixedHeight
+                    color: root.th.text
                     onLinkActivated: l => backend.openExternal(l)
                     HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 }
@@ -785,10 +791,10 @@ Popup {
                     id: hcFill3
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: settingsLabel.implicitWidth + 41.33; height: 32; radius: 4
-                    color: setHover.pressed ? theme.pick("#444791", "#444791", "#1AEBFF") : setHover.hovered ? theme.brandHover : theme.brand
-                    Text { id: settingsLabel; anchors.centerIn: parent; text: qsTr("Check your own settings"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, "#FFFFFF") }
+                    color: setTap.pressed ? root.th.brandPressed : setHover.hovered ? root.th.brandHover : root.th.brandFill
+                    Text { id: settingsLabel; anchors.centerIn: parent; text: qsTr("Check your own settings"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill3, "#FFFFFF") }
                     HoverHandler { id: setHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: backend.openExternal("https://aka.ms/LinkedInVisibility") }
+                    TapHandler { id: setTap; onTapped: backend.openExternal("https://aka.ms/LinkedInVisibility") }
                     Accessible.role: Accessible.Button
                     Accessible.name: settingsLabel.text
                 }
@@ -798,16 +804,16 @@ Popup {
                     spacing: 4
                     Text {
                         text: qsTr("Connect your account")
-                        font.family: theme.font; font.pixelSize: 14
+                        font.family: root.th.font; font.pixelSize: 14
                         font.underline: connectHover.hovered
-                        color: theme.brandForeground1
+                        color: root.th.brandForeground1
                         HoverHandler { id: connectHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: backend.openExternal("https://www.linkedin.com/psettings/microsoft-accounts") }
                         Accessible.role: Accessible.Link
                         Accessible.name: text
                     }
                     FluentIcon {
-                        anchors.verticalCenter: parent.verticalCenter; size: 12; name: "info-16"; color: theme.textStrong
+                        anchors.verticalCenter: parent.verticalCenter; size: 12; name: "info-16"; color: root.th.textStrong
                         HoverHandler { id: infoHover }
                         ToolTip.visible: infoHover.hovered
                         ToolTip.text: qsTr("Securely connect your LinkedIn account to bring your professional network into Microsoft apps.")
@@ -819,7 +825,7 @@ Popup {
             visible: !!root.card.loading || !!root.card.error
             anchors.centerIn: parent
             text: root.card.error ? qsTr("Couldn't load this profile.") : ""
-            font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary
+            font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary
         }
     }
 
@@ -854,8 +860,8 @@ Popup {
     }
 
     component Heading: Text {
-        font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold
-        color: theme.text
+        font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold
+        color: root.th.text
         Accessible.role: Accessible.Heading
         Accessible.name: text
     }
@@ -863,8 +869,8 @@ Popup {
         id: lb
         signal clicked()
         height: 44; verticalAlignment: Text.AlignVCenter
-        font.family: theme.font; font.pixelSize: 14
-        color: lbh.hovered ? theme.brandHover : theme.brandForeground1
+        font.family: root.th.font; font.pixelSize: 14
+        color: lbh.hovered ? root.th.brandHover : root.th.brandForeground1
         HoverHandler { id: lbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: lb.clicked() }
         Accessible.role: Accessible.Button
@@ -874,10 +880,10 @@ Popup {
         id: pt
         property var person
         width: 122; height: 156; radius: 4
-        color: pth.hovered ? theme.menuHover : "transparent"
+        color: pth.hovered ? root.th.menuHover : "transparent"
         Avatar { anchors.horizontalCenter: parent.horizontalCenter; y: 12; size: 56; name: pt.person.name || ""; photoId: pt.person.mri || "" }
-        Text { x: 8; y: 68; width: parent.width - 16; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; text: pt.person.name || ""; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(pt, theme.text) }
-        Text { x: 8; y: 112; width: parent.width - 16; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; text: pt.person.jobTitle || ""; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(pt, theme.textStrong) }
+        Text { x: 8; y: 68; width: parent.width - 16; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; text: pt.person.name || ""; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(pt, root.th.text) }
+        Text { x: 8; y: 112; width: parent.width - 16; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; text: pt.person.jobTitle || ""; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(pt, root.th.textStrong) }
         HoverHandler { id: pth; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: if (pt.person.mri) root.visit(pt.person.mri) }
         Accessible.role: Accessible.Button

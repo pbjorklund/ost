@@ -263,6 +263,7 @@ pub fn edit_graph(segments: &[Segment], music: Option<&Music>, width: u32, heigh
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

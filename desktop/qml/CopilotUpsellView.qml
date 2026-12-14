@@ -133,7 +133,7 @@ Rectangle {
                 id: explore
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: Math.max(179, exploreText.implicitWidth + 40); height: 40; radius: 4
-                color: eh.pressed ? theme.pick("#444791", "#444791", "#1AEBFF") : ehh.hovered ? theme.brandHover : theme.brandFill
+                color: eh.pressed ? theme.brandPressed : ehh.hovered ? theme.brandHover : theme.brandFill
                 Text { id: exploreText; anchors.centerIn: parent; text: qsTr("Explore plans now"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.onFill(explore, "#FFFFFF") }
                 HoverHandler { id: ehh; cursorShape: Qt.PointingHandCursor }
                 TapHandler { id: eh; onTapped: root.explorePlans() }

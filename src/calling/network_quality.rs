@@ -318,6 +318,7 @@ pub fn report_content(participant_id: &str, level: u8) -> serde_json::Value {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -420,3 +421,7 @@ mod tests {
         assert_eq!(w.take_ratio(), Some(0.25), "wraps");
     }
 }
+
+#[cfg(test)]
+#[path = "network_quality_jitter_tests.rs"]
+mod jitter_tests;

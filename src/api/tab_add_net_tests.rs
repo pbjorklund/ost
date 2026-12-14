@@ -1394,6 +1394,92 @@ async fn a_channels_picker_adds_the_teams_apps_and_recent_ones_for_owners() {
 }
 
 #[tokio::test]
+async fn a_chats_recent_unconsented_apps_join_once_its_apps_are_cached() {
+    // Teams merges the apps you used lately into a chat's apps only when
+    // they come from its cache: a brand-new Meet now's Apps pane first
+    // shows the meeting's own apps (Polls, from its chat entitlements), the
+    // next time Polly as well.
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let meeting = "19:meeting_picker-cache-5f@thread.v2";
+    let empty = "19:picker-cache-empty-5f@thread.v2";
+    let polls = "picker-polls-5f";
+    let polly = "picker-polly-5f";
+    // (The chat without apps of its own still lists Teams' Website.)
+    for (thread, defs, entitled) in [
+        // (A new meeting chat's definitionsv2 has no state for its
+        // preinstalled Polls yet; its chat entitlements do.)
+        (
+            meeting,
+            json!([tab_app(polls, "Polls")]),
+            json!({
+                "entitlements": [{"id": polls, "state": "Installed"}],
+                "definitions": [tab_app(polls, "Polls")],
+            }),
+        ),
+        (
+            empty,
+            json!([with_state(
+                tab_app(WEB_APP, "Website"),
+                "InstalledAndPermanent"
+            )]),
+            json!({"entitlements": [], "definitions": []}),
+        ),
+    ] {
+        server.json(
+            "GET",
+            &format!(
+                "{MT}/beta/chats/{}/apps/definitionsv2",
+                crate::api::path_segment(thread)
+            ),
+            200,
+            json!({"value": {"appDefinitions": defs}}),
+        );
+        server.json(
+            "GET",
+            &format!(
+                "{MT}/beta/chats/{}/apps/chatentitlements",
+                crate::api::path_segment(thread)
+            ),
+            200,
+            entitled,
+        );
+    }
+    server.json(
+        "GET",
+        &format!("{MT}/beta/users/apps/usage"),
+        200,
+        json!({"appIds": [polly]}),
+    );
+    server.json(
+        "POST",
+        &format!("{MT}/beta/users/apps/batchedDefinitions"),
+        200,
+        json!([tab_app(polly, "Polly")]),
+    );
+    serve_empty_store(&server);
+    let ids =
+        |got: &InContext| -> Vec<String> { got.installed.iter().map(|a| a.id.clone()).collect() };
+    let first = tab_store(&client, IcKind::TabMeeting, meeting, None)
+        .await
+        .unwrap();
+    assert_eq!(ids(&first), [polls]);
+    let again = tab_store(&client, IcKind::TabMeeting, meeting, None)
+        .await
+        .unwrap();
+    // (Most recently used first.)
+    assert_eq!(ids(&again), [polly, polls]);
+    // A chat with no apps of its own is never cached: Polly never joins.
+    for _ in 0..2 {
+        let got = tab_store(&client, IcKind::TabChat, empty, None)
+            .await
+            .unwrap();
+        assert!(!ids(&got).iter().any(|i| i == polly), "{:?}", ids(&got));
+    }
+}
+
+#[tokio::test]
 async fn the_pickers_search_asks_the_store() {
     let server = MockServer::start();
     let client = server.sign_in();

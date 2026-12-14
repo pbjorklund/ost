@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 
@@ -14,13 +15,15 @@ import QtQuick.Controls
 // then Cancel and Save (disabled until something changes).
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     parent: Overlay.overlay
     modal: true; focus: true
     padding: 0
     width: 700; height: 501.33
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+    background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
     /// [{name, thread, invitees}]
     property var rooms: []
@@ -81,10 +84,10 @@ Popup {
         property bool mixed: false
         signal toggled()
         width: 16; height: 16; radius: 2
-        color: checked ? theme.checkedFill : "transparent"
-        border.color: checked ? theme.checkedFill : theme.textStrong; border.width: 0.67
-        FluentIcon { visible: bx.checked; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: theme.onFill(bx, theme.textOnBrand) }
-        Rectangle { visible: bx.mixed && !bx.checked; anchors.centerIn: parent; width: 8; height: 8; radius: 1; color: theme.brandFill }
+        color: checked ? root.th.checkedFill : "transparent"
+        border.color: checked ? root.th.checkedFill : root.th.textStrong; border.width: 0.67
+        FluentIcon { visible: bx.checked; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: root.th.onFill(bx, root.th.textOnBrand) }
+        Rectangle { visible: bx.mixed && !bx.checked; anchors.centerIn: parent; width: 8; height: 8; radius: 1; color: root.th.brandFill }
         TapHandler { onTapped: bx.toggled() }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         Accessible.role: Accessible.CheckBox
@@ -99,18 +102,18 @@ Popup {
         signal clicked()
         height: 31.33; radius: 4
         width: (icon ? 28 : 0) + dbText.implicitWidth + 24 + (bordered ? 24 : 0)
-        color: dbHover.hovered && dbn.enabled ? theme.menuHover : bordered ? theme.surface : "transparent"
-        border.color: bordered ? theme.stroke : "transparent"; border.width: 0.67
-        FluentIcon { visible: dbn.icon.length > 0; x: bordered ? 12 : 0; anchors.verticalCenter: parent.verticalCenter; name: dbn.icon; size: 20; color: theme.onFill(dbn, dbn.enabled ? theme.textStrong : theme.disabled) }
+        color: dbHover.hovered && dbn.enabled ? root.th.menuHover : bordered ? root.th.surface : "transparent"
+        border.color: bordered ? root.th.stroke : "transparent"; border.width: 0.67
+        FluentIcon { visible: dbn.icon.length > 0; x: dbn.bordered ? 12 : 0; anchors.verticalCenter: parent.verticalCenter; name: dbn.icon; size: 20; color: root.th.onFill(dbn, dbn.enabled ? root.th.textStrong : root.th.disabled) }
         Text {
             id: dbText
             x: (dbn.icon ? 28 : 0) + (dbn.bordered ? 12 : 0); anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             text: dbn.label
-            font.family: theme.font; font.pixelSize: 14; font.weight: dbn.strong ? Font.DemiBold : Font.Normal
-            color: theme.onFill(dbn, dbn.enabled ? theme.text : theme.disabled)
+            font.family: root.th.font; font.pixelSize: 14; font.weight: dbn.strong ? Font.DemiBold : Font.Normal
+            color: root.th.onFill(dbn, dbn.enabled ? root.th.text : root.th.disabled)
         }
-        FluentIcon { x: dbText.x + dbText.implicitWidth + 6; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-16"; size: 16; color: theme.onFill(dbn, dbn.enabled ? theme.textStrong : theme.disabled) }
+        FluentIcon { x: dbText.x + dbText.implicitWidth + 6; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-16"; size: 16; color: root.th.onFill(dbn, dbn.enabled ? root.th.textStrong : root.th.disabled) }
         HoverHandler { id: dbHover; cursorShape: dbn.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: dbn.enabled; onTapped: dbn.clicked() }
         Accessible.role: Accessible.Button
@@ -121,25 +124,25 @@ Popup {
         x: 24.67; y: 24.67; width: 650.67; height: 28
         verticalAlignment: Text.AlignVCenter
         text: qsTr("Assign participants to breakout rooms")
-        font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
-        color: theme.text
+        font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold
+        color: root.th.text
     }
     Text {
         x: 24.67; y: 60.67; width: 650.67
         textFormat: Text.StyledText
         text: qsTr("Manually assign each person to a room, or choose<b> Shuffle </b>to assign everyone randomly.")
-        font.family: theme.font; font.pixelSize: 14
-        color: theme.text
+        font.family: root.th.font; font.pixelSize: 14
+        color: root.th.text
     }
     Rectangle {
         x: 24.67; y: 88.67; width: 650.67; height: 32; radius: 4
-        color: theme.inputFilled; border.color: theme.transparentStroke
-        FluentIcon { x: 12; anchors.verticalCenter: parent.verticalCenter; name: "search-20"; size: 20; color: theme.textSecondary }
+        color: root.th.inputFilled; border.color: root.th.transparentStroke
+        FluentIcon { x: 12; anchors.verticalCenter: parent.verticalCenter; name: "search-20"; size: 20; color: root.th.textSecondary }
         TextInput {
             id: search
             x: 40; width: parent.width - 52; height: 32
             verticalAlignment: TextInput.AlignVCenter
-            font.family: theme.font; font.pixelSize: 14; color: theme.text
+            font.family: root.th.font; font.pixelSize: 14; color: root.th.text
             selectByMouse: true
             onTextEdited: root.query = text
             Accessible.role: Accessible.EditableText
@@ -148,7 +151,7 @@ Popup {
                 visible: !search.text.length
                 anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("Find participants")
-                font: search.font; color: theme.textSecondary
+                font: search.font; color: root.th.textSecondary
             }
         }
     }
@@ -192,15 +195,15 @@ Popup {
             }
             Row {
                 x: 52; anchors.verticalCenter: parent.verticalCenter; spacing: 4
-                Text { text: qsTr("Name"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "arrow-up-12"; size: 12; color: theme.text }
+                Text { text: qsTr("Name"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "arrow-up-12"; size: 12; color: root.th.text }
             }
             Row {
                 x: 357.33; anchors.verticalCenter: parent.verticalCenter; spacing: 8
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "call-rooms"; size: 20; color: theme.textStrong }
-                Text { text: qsTr("Room"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "call-rooms"; size: 20; color: root.th.textStrong }
+                Text { text: qsTr("Room"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
             }
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
         }
         ListView {
             y: 33.33; width: parent.width; height: parent.height - y
@@ -208,9 +211,10 @@ Popup {
             model: root.shown
             boundsBehavior: Flickable.StopAtBounds
             delegate: Item {
+                id: personRow
                 required property var modelData
                 width: table.width; height: 36
-                Rectangle { id: hcFill1; anchors.fill: parent; color: rowHover.hovered ? theme.menuHover : "transparent" }
+                Rectangle { id: hcFill1; anchors.fill: parent; color: rowHover.hovered ? root.th.menuHover : "transparent" }
                 HoverHandler { id: rowHover }
                 Box {
                     x: 13.33; anchors.verticalCenter: parent.verticalCenter
@@ -223,7 +227,7 @@ Popup {
                     x: 86; anchors.verticalCenter: parent.verticalCenter; width: 260; elide: Text.ElideRight
                     textFormat: Text.PlainText
                     text: parent.modelData.name
-                    font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill1, theme.text)
+                    font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(hcFill1, root.th.text)
                 }
                 DropButton {
                     x: 351.33; anchors.verticalCenter: parent.verticalCenter; bordered: false
@@ -233,22 +237,22 @@ Popup {
                         id: personMenu
                         y: parent.height + 4
                         items: [{ label: qsTr("Unassigned") }].concat(root.rooms.map(r => ({ label: r.name })))
-                        onPicked: i => root.place([parent.parent.modelData.id], i === 0 ? "" : root.rooms[i - 1].thread)
+                        onPicked: i => root.place([personRow.modelData.id], i === 0 ? "" : root.rooms[i - 1].thread)
                     }
                 }
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.dividerSoft }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.dividerSoft }
             }
         }
     }
     Row {
         x: 41.33; y: 397.33; spacing: 8
-        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "people-20-filled"; size: 20; color: theme.textStrong }
+        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "people-20-filled"; size: 20; color: root.th.textStrong }
         Text {
             anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
             text: root.people.length + " (" + root.unassignedCount + " unassigned)"
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-            color: theme.text
+            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+            color: root.th.text
         }
     }
     Row {
@@ -256,9 +260,9 @@ Popup {
         Rectangle {
             id: hcFill2
             width: 96; height: 31.33; radius: 4
-            color: cancelHover.hovered ? theme.menuHover : theme.surface
-            border.color: theme.stroke; border.width: 0.67
-            Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, theme.text) }
+            color: cancelHover.hovered ? root.th.menuHover : root.th.surface
+            border.color: root.th.stroke; border.width: 0.67
+            Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill2, root.th.text) }
             HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.close() }
             Accessible.role: Accessible.Button
@@ -267,8 +271,8 @@ Popup {
         Rectangle {
             id: hcFill3
             width: 96; height: 31.33; radius: 4
-            color: !root.changed ? theme.bgDisabled : saveHover.hovered ? theme.brandHover : theme.brandFill
-            Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, root.changed ? theme.textOnBrand : theme.disabled) }
+            color: !root.changed ? root.th.bgDisabled : saveHover.hovered ? root.th.brandHover : root.th.brandFill
+            Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill3, root.changed ? root.th.textOnBrand : root.th.disabled) }
             HoverHandler { id: saveHover; cursorShape: root.changed ? Qt.PointingHandCursor : Qt.ArrowCursor }
             TapHandler { enabled: root.changed; onTapped: root.save() }
             Accessible.role: Accessible.Button

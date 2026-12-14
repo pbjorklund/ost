@@ -2,7 +2,9 @@
 
 OST's target is **80% of statements** in the Rust code (CONTRIBUTING.md,
 "Test"; the OpenSSF Best Practices silver criterion
-`test_statement_coverage80`).
+`test_statement_coverage80`), and for gold **90% of statements and 80% of
+branches** (`test_statement_coverage90`, `test_branch_coverage80`). Every
+figure is of **app code**: the tests themselves aren't measured.
 
 ## How it's measured
 
@@ -13,8 +15,38 @@ the video effects (`ost-vfx`) under
 features CI tests (`teams-cli/audio,video,screencast`), in the same Ubuntu
 26.04 container and distribution Rust as CI. Statement coverage is
 llvm-cov's **line** coverage: the share of source lines with code that ran
-at least once. Like every cargo-llvm-cov report, the count includes the
-`#[cfg(test)]` modules compiled into the crates.
+at least once.
+
+**Test code isn't measured.** A cargo-llvm-cov report counts the
+`#[cfg(test)]` modules compiled into the crates unless told not to. Test
+code runs almost whole, so counting it lifts the line figure (by about 2.9
+points on 2026-12-11), and its `assert!`s' failure arms, which a passing
+test never takes, lower the branch figure (by about 1.5 points). Neither is
+coverage of OST, so both are left out:
+
+- Every `#[cfg(test)]` module, function and `impl` (and the
+  `#[cfg(any(test, feature = "test-support"))]` ones: the test server's
+  hooks) carries `#[cfg_attr(ost_coverage, coverage(off))]`, and the crate
+  roots turn the attribute on under the same cfg. The workflow sets
+  `--cfg ost_coverage` in `RUSTFLAGS`; no other build does, so the
+  attribute is inert everywhere else. `coverage(off)` is still unstable:
+  the nightly branch job has it, and the line job's stable distribution
+  rustc takes it for OST's own crates only through
+  `RUSTC_BOOTSTRAP=teams_cli,ost_desktop,ost_vfx` (dependencies build as
+  stable Rust). A new test module, test function or test `impl` needs the
+  attribute too: CI's Lint job (`tools/lint/lint.sh cov`, which runs
+  [`tools/lint/coverage_off.py`](../../tools/lint/coverage_off.py) and its
+  tests) fails on one without it and says what to add, and
+  `python3 tools/lint/coverage_off.py --fix` adds it. A
+  `cfg(any(test, <another build>))` item is app code in that build and
+  stays measured.
+- Files that hold only tests are left out by name (`COVERAGE_TEST_CODE`):
+  the `*_tests.rs` files, the engine's test server (`src/test_support.rs`),
+  the desktop's call-slot lint (`desktop/src/call_slot_scopes.rs`, a
+  test-only module) and the QML cache key (`desktop/src/qml_cache_key.rs`:
+  build.rs's own code, compiled into the desktop only for the tests that
+  recompute it). The same check fails on a test-only module in a file
+  of its own (`#[cfg(test)] mod x;`) that the pattern doesn't match.
 
 It runs on every push to `main`, every Monday, by hand, and on pull
 requests that change the workflow. The run's summary has the totals and a
@@ -29,9 +61,11 @@ Run it locally (it needs `llvm-cov`/`llvm-profdata` matching rustc's LLVM;
 on Ubuntu 26.04 that's the `llvm-21` package):
 
 ```bash
+RUSTFLAGS="--cfg ost_coverage" RUSTC_BOOTSTRAP=teams_cli,ost_desktop,ost_vfx \
 LLVM_COV=/usr/bin/llvm-cov-21 LLVM_PROFDATA=/usr/bin/llvm-profdata-21 \
 cargo llvm-cov --lib --bins -p teams-cli -p ost-desktop -p ost-vfx \
-  --features teams-cli/audio,teams-cli/video,teams-cli/screencast --summary-only
+  --features teams-cli/audio,teams-cli/video,teams-cli/screencast --summary-only \
+  --ignore-filename-regex '(_tests|/src/test_support|desktop/src/call_slot_scopes|desktop/src/qml_cache_key)\.rs$'
 ```
 
 ## Branch coverage
@@ -51,19 +85,26 @@ nothing left out, and the `coverage-branch` artifact has its
 while one of its branches never runs, so the branch figure sits below the
 line figure. It has no floor yet.
 
-First measured on 2026-12-10 (the Coverage run 48456006372 of PR #366, on
-main 860e977): **72.02%** of branches with the files below left out (7,104
+First measured on 2026-12-10, with test code counted (the Coverage run
+48456006372 of PR #366, on main 860e977): **72.02%** of branches with the files below left out (7,104
 of 25,388 missed), **60.19%** with nothing left out (12,421 of 31,203). That
 is below gold's 80%; the largest gaps are the call engine's handlers in
 `backend.rs` (1,429 branches missed), `src/api/messages.rs` (341),
 `src/calling/webrtc_audio.rs` (290), `call_waiting.rs` (218) and
 `room_remote.rs` (186).
 
+**App code only** (test code left out, 2026-12-11, the Coverage run
+48889669143 of PR #415 on main e37ded6): **76.56%** of branches with the
+files below left out (5,512 of 23,514 missed), **61.41%** of all app code
+(11,601 of 30,065). Gold's bar is 80% of the first figure.
+
 Run it locally with a nightly that has the `llvm-tools` component:
 
 ```bash
+RUSTFLAGS="--cfg ost_coverage" \
 cargo +nightly llvm-cov --lib --bins -p teams-cli -p ost-desktop -p ost-vfx \
-  --features teams-cli/audio,teams-cli/video,teams-cli/screencast --branch --summary-only
+  --features teams-cli/audio,teams-cli/video,teams-cli/screencast --branch --summary-only \
+  --ignore-filename-regex '(_tests|/src/test_support|desktop/src/call_slot_scopes|desktop/src/qml_cache_key)\.rs$'
 ```
 
 ## Testing network code
@@ -97,13 +138,44 @@ without a server started on the thread they do nothing). The engine's own
 `#[cfg(test)]` stand-ins for files on disk don't apply there, so desktop
 tests use it only for code that keeps nothing on disk.
 
+## Device fixtures
+
+Device code is tested against real system services too, private to the
+test run: [`tools/coverage/fixtures.sh`](../../tools/coverage/fixtures.sh)
+starts a D-Bus session bus, a PipeWire server and WirePlumber in a
+directory of their own (their sockets in its `run/`, never a desktop
+session's), and adds what the tests use:
+
+- a camera: SPA's `videotestsrc` as a PipeWire Video/Source node in the
+  Camera role, `node.name` `ost-fixture-camera` (`OST_FIXTURE_CAMERA_NODE`).
+
+The tests that need them are in `*_fixture_tests.rs` modules
+(`fixture_tests` in the test names) and are `#[ignore]`d, with the reason
+"needs the device fixtures", unless built with `--cfg ost_coverage`. The
+Coverage workflow installs the fixtures' packages (cached between runs),
+runs every other test first with `--skip fixture_tests`, then starts the
+fixtures and runs only `fixture_tests` with them, so no other test sees
+them; both runs count. To run them anywhere:
+
+```sh
+eval "$(tools/coverage/fixtures.sh start /tmp/ost-fixtures)"
+cargo test --features video --lib fixture_tests -- --include-ignored
+tools/coverage/fixtures.sh stop /tmp/ost-fixtures
+```
+
+A file left out below (`COVERAGE_IGNORE`) comes back into the measurement
+once its fixtures and unit tests together cover it as well as the
+measured app code is covered (the line figure the floor applies to); the
+pull request that takes it off the list shows its figures before and
+after.
+
 ## Left out of the measurement
 
-Only code that can't run in CI is left out: it needs hardware (cameras,
-audio devices, HID telephony headsets, Bluetooth), a desktop portal, a live
-Microsoft service, or the Qt thread of the running app with a signed-in
-account. CI's distribution Rust has no `#[coverage(off)]`, so these are
-whole files, matched by `COVERAGE_IGNORE` in the workflow. Whatever in them
+Besides the tests (above), only app code that can't run in CI is left
+out: it needs hardware (cameras, audio devices, HID telephony headsets,
+Bluetooth), a desktop portal, a live Microsoft service, or the Qt thread of
+the running app with a signed-in account. These are whole files, matched by
+`COVERAGE_IGNORE` in the workflow. Whatever in them
 can run without the device (parsers, state) is still tested; the lines
 those tests reach just don't count.
 
@@ -116,9 +188,10 @@ or when, after its decisions have moved into a measured and unit-tested
 logic or I/O a test can reach stays measured. The rule doesn't widen to
 reach a figure: if coverage lands at 89.x%, 89.x% is reported.
 
-**Both figures are reported.** Every Coverage run prints line coverage with
-these files left out (the figure the floor applies to) and with nothing
-left out, side by side in the run's summary. Quote both.
+**Both figures are reported.** Every Coverage run prints the line coverage
+of app code with these files left out (the figure the floor applies to)
+and of all app code (none of them left out), side by side in the run's
+summary, and the branch job does the same for branches. Quote both.
 
 | File | Lines (llvm-cov) | Why it can't run in CI |
 |------|-----------------:|------------------------|
@@ -160,18 +233,24 @@ Line counts are llvm-cov's (lines with code) when the file was left out.
 
 ## The figures
 
-| Date | Nothing left out | With the files above left out | Floor |
+| Date | Nothing left out (app code only from the bold row) | With the files above left out | Floor |
 |------|-----------------:|------------------------------:|------:|
 | 2026-12-03 (before the tests in TASK-0529..0537) | 51.5% | 51.5% (nothing listed) | none |
 | 2026-12-05 (#222, #226, #227, #228, #236 merged, the files above left out (#234); CI run 47451514406) | 72.53% (52,997 of 192,932 lines missed) | 84.37% (25,310 of 161,976 lines missed) | 84% |
 | 2026-12-05 (TASK-0536 and TASK-0537's tests (#244), six more desktop files left out; CI run 47480550148) | 75.28% (47,717 of 193,015 lines missed) | 87.93% (19,498 of 161,527 lines missed) | 87% |
 | 2026-12-05 (main after #244 merged, head c68981dc; CI run 47500796279) | 75.27% (47,726 of 193,019 lines missed) | 87.92% (19,509 of 161,531 lines missed) | 87% |
 | 2026-12-10 (main 860e977 after TASK-0589's split, with PR #366's workflow; CI run 48456006372) | 75.01% (51,114 of 204,568 lines missed) | 87.55% (21,337 of 171,365 lines missed) | 87% |
+| 2026-12-11 (main e37ded6 after TASK-0657's tests through #397, test code counted; CI run 48853376941) | 76.04% (50,734 of 211,782 lines missed) | 90.15% (17,206 of 174,680 lines missed) | 87% |
+| **2026-12-11, app code only** (test code left out, PR #415 on main e37ded6; Coverage run 48889669143) | **69.88%** (50,102 of 166,330 lines missed) | **87.27%** (16,623 of 130,588 lines missed) | 87.2% |
 
-The files left out hold 31,488 of the 193,019 measured lines (16%), of
-which `backend_qobject.rs` is 23,005. Quote the two figures together, as in
-the table: line coverage is 87.92% of the code that can run in CI and
-75.27% of all of it (main's run 47500796279).
+Until 2026-12-11 the figures counted test code too (cargo-llvm-cov's
+default); from the row in bold on, only app code is counted ("How it's
+measured"). The same run's figures differ by about 2.9 points of lines:
+90.15% with test code counted, 87.27% without. The files left out hold
+35,742 of the 166,330 lines of app code (21%). Quote the two figures
+together, as in the table: line coverage is 87.27% of the app code that can
+run in CI and 69.88% of all of it (PR #415's run 48889669143); gold's bar is
+90% of the first.
 
 ## QML
 

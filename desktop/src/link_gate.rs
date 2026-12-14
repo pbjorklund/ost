@@ -276,6 +276,7 @@ fn mime_association_files() -> Vec<PathBuf> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

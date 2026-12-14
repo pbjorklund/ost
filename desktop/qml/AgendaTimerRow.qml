@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -21,6 +22,8 @@ import QtQuick.Controls.Basic
 // - read-only viewers see the same row; a click marks a topic discussed.
 Item {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// The agenda timer as received ({state, remainingDuration, sections, …}).
     property var agenda: null
     property real lastEdit: 0
@@ -136,7 +139,7 @@ Item {
     function labelsForTest() {
         const out = []
         for (let i = 0; i < pills.count; i++) {
-            const p = pills.itemAt(i)
+            const p = pills.itemAt(i) as Pill
             if (!p) continue
             const t = p.titleItem
             out.push([t.text, p.label.clipped ? "clipped" : "", t.x.toFixed(1), t.contentWidth.toFixed(1), t.width.toFixed(1), p.width.toFixed(1), p.showTiming])
@@ -152,7 +155,7 @@ Item {
     // the "…", so when not even it and "…" fit, they are drawn from the
     // start and clipped (measured on winpc 2026-11-22: "B…" in 19.1 px,
     // "B…" just cut in 15.8 px, the left of the "V" in 3.9 px).
-    FontMetrics { id: labelMetrics; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold }
+    FontMetrics { id: labelMetrics; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold }
     function shortLabel(text, w) {
         text = text || ""
         if (!text || labelMetrics.advanceWidth(text) <= w) return { text: text, clipped: false }
@@ -181,8 +184,8 @@ Item {
     function widthOf(i) { return sections[i] ? Math.max(minPill, slotW(i)) : 0 }
     function xOf(i) { return slotX(i) - (widthOf(i) - slotW(i)) / 2 }
 
-    readonly property color progress: theme.pick("#C5CBFA", "#7579EB", "#1AEBFF")
-    readonly property color red: theme.pick("#F1BBBC", "#D13438", "#1AEBFF")
+    readonly property color progress: root.th.pick("#C5CBFA", "#7579EB", "#1AEBFF")
+    readonly property color red: root.th.pick("#F1BBBC", "#D13438", "#1AEBFF")
 
     // Resizing (a handle being dragged or stepped with the keyboard).
     property bool dragging: false
@@ -207,7 +210,7 @@ Item {
         Repeater {
             id: pills
             model: root.sections.length
-            Item {
+            component Pill: Item {
                 id: pill
                 required property int index
                 function focusPill() { pillFocus.forceActiveFocus() }
@@ -235,8 +238,8 @@ Item {
                 Rectangle {
                     id: pillBox
                     anchors.fill: parent; radius: 8; clip: true
-                    color: theme.pick("#EBEBEB", "#0A0A0A", "#000000")
-                    border.width: theme.highContrast ? 1 : 0; border.color: theme.text
+                    color: root.th.pick("#EBEBEB", "#0A0A0A", "#000000")
+                    border.width: root.th.highContrast ? 1 : 0; border.color: root.th.text
                     // The time used, from the left: a rounded bar (radius 8,
                     // round at its end too, as Teams draws it); the last
                     // topic's fades to red over its last 20 %.
@@ -263,7 +266,7 @@ Item {
                         anchors.fill: parent; radius: 8; color: "transparent"
                         visible: (pillHover.hovered && !root.viewOnly) || pillFocus.activeFocus
                         border.width: pillFocus.activeFocus ? 2 : 1
-                        border.color: pillFocus.activeFocus ? theme.pick("#000000", "#FFFFFF", "#FFFFFF") : theme.textStrong
+                        border.color: pillFocus.activeFocus ? root.th.pick("#000000", "#FFFFFF", "#FFFFFF") : root.th.textStrong
                     }
                 }
                 // Discussed, or the reorder dots on hover.
@@ -275,14 +278,14 @@ Item {
                     // discussed (Teams 26304, seen live).
                     FluentIcon {
                         anchors.centerIn: parent; size: 16; name: pill.done ? "checkmark-circle-16-filled" : "circle-20"
-                        color: theme.onFill(pillBox, theme.text)
+                        color: root.th.onFill(pillBox, root.th.text)
                         visible: pill.done || pill.stage === ""
                         anchors.verticalCenterOffset: parent.dots ? -20 : 0
                         Behavior on anchors.verticalCenterOffset { NumberAnimation { duration: 150 } }
                     }
                     FluentIcon {
                         anchors.centerIn: parent; size: 16; name: "re-order-dots-vertical-16"
-                        color: theme.onFill(pillBox, theme.text)
+                        color: root.th.onFill(pillBox, root.th.text)
                         anchors.verticalCenterOffset: parent.dots ? 0 : 20
                         opacity: parent.dots ? 1 : 0
                         Behavior on anchors.verticalCenterOffset { NumberAnimation { duration: 150 } }
@@ -299,8 +302,8 @@ Item {
                     clip: pill.label.clipped
                     textFormat: Text.PlainText
                     text: pill.label.text
-                    font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
-                    color: theme.onFill(pillBox, theme.text)
+                    font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold
+                    color: root.th.onFill(pillBox, root.th.text)
                 }
                 Text {
                     visible: pill.showTiming
@@ -308,10 +311,10 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.PlainText
                     text: pill.timing
-                    font.family: theme.font; font.pixelSize: 12
+                    font.family: root.th.font; font.pixelSize: 12
                     font.weight: pill.isCurrent || root.dragging ? Font.DemiBold : Font.Normal
                     font.features: { "tnum": 1 }
-                    color: theme.onFill(pillBox, pill.isCurrent || root.dragging ? theme.text : theme.textStrong)
+                    color: root.th.onFill(pillBox, pill.isCurrent || root.dragging ? root.th.text : root.th.textStrong)
                 }
 
                 HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
@@ -359,10 +362,10 @@ Item {
                     y: pill.height + 8
                     contentItem: Row {
                         spacing: 8
-                        Text { textFormat: Text.PlainText; text: pill.s.title || ""; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
-                        Text { textFormat: Text.PlainText; text: root.minutesText(pill.dur); font.family: theme.font; font.pixelSize: 12; color: theme.brand }
+                        Text { textFormat: Text.PlainText; text: pill.s.title || ""; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.text }
+                        Text { textFormat: Text.PlainText; text: root.minutesText(pill.dur); font.family: root.th.font; font.pixelSize: 12; color: root.th.brand }
                     }
-                    background: FluentSurface { depth: 8; radius: 4; color: theme.surface }
+                    background: FluentSurface { depth: 8; radius: 4; color: root.th.surface }
                 }
 
                 Item {
@@ -386,7 +389,7 @@ Item {
                             if (to >= 0 && to < root.sections.length) {
                                 const s = root.sections.slice(); const m = s.splice(pill.index, 1)[0]; s.splice(to, 0, m)
                                 root.held = s; root.reorderTo = to
-                                Qt.callLater(() => { var it = pills.itemAt(to); if (it) it.focusPill() })
+                                Qt.callLater(() => { var it = pills.itemAt(to) as Pill; if (it) it.focusPill() })
                             }
                             e.accepted = true
                         } else if (root.reorderFrom >= 0 && (e.key === Qt.Key_Return || e.key === Qt.Key_Enter)) {
@@ -404,13 +407,14 @@ Item {
                     }
                 }
             }
+            Pill {}
         }
 
         // The drop place while reordering: 2 px, brand.
         Rectangle {
             visible: root.reorderFrom >= 0 && root.reorderTo >= 0 && root.reorderTo !== root.reorderFrom
             width: 2; height: 24; radius: 2; z: 3
-            color: theme.brand
+            color: root.th.brand
             x: root.reorderTo > root.reorderFrom ? root.xOf(root.reorderTo) + root.widthOf(root.reorderTo) + root.gap / 2 - 1
                                                  : root.xOf(root.reorderTo) - root.gap / 2 - 1
         }
@@ -432,13 +436,13 @@ Item {
                 property real keyDelta: 0
                 FluentIcon {
                     anchors.centerIn: parent; size: 16; name: "re-order-16"; rotation: 90
-                    color: theme.text
+                    color: root.th.text
                     scale: handleHover.hovered || handleDrag.active ? 1.15 : 1
                 }
                 Rectangle {
                     anchors.fill: parent; radius: 2; color: "transparent"
                     visible: handleFocus.activeFocus
-                    border.width: 2; border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF")
+                    border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
                 }
                 HoverHandler { id: handleHover; cursorShape: Qt.SplitHCursor }
                 ToolTip.visible: handleHover.hovered && !handleDrag.active
@@ -508,11 +512,11 @@ Item {
             property bool filledOnHover: true
             signal clicked()
             width: 24; height: 23.33
-            color: sph.hovered && on ? theme.menuHover : "transparent"
+            color: sph.hovered && on ? root.th.menuHover : "transparent"
             FluentIcon {
                 anchors.centerIn: parent; size: sp.iconSize
                 name: sp.icon + (sph.hovered && sp.on && sp.filledOnHover ? "-filled" : "")
-                color: theme.onFill(sp, !sp.on ? theme.disabled : sph.hovered ? theme.brand : theme.textStrong)
+                color: root.th.onFill(sp, !sp.on ? root.th.disabled : sph.hovered ? root.th.brand : root.th.textStrong)
             }
             HoverHandler { id: sph; cursorShape: sp.on ? Qt.PointingHandCursor : Qt.ArrowCursor }
             TapHandler { enabled: sp.on; onTapped: sp.clicked() }
@@ -589,11 +593,11 @@ Item {
             index = -1
         }
         background: Item {
-            FluentSurface { anchors.fill: parent; depth: 16; radius: 4; color: theme.surface }
+            FluentSurface { anchors.fill: parent; depth: 16; radius: 4; color: root.th.surface }
             // The arrow toward the topic.
             Rectangle {
                 width: 11.3; height: 11.3; rotation: 45
-                color: theme.surface
+                color: root.th.surface
                 x: root.xOf(Math.max(0, editor.index)) + root.widthOf(Math.max(0, editor.index)) / 2 - editor.x - width / 2
                 y: -width / 2
             }
@@ -605,23 +609,23 @@ Item {
                 spacing: 2
                 Rectangle {
                     width: 262.24; height: 32; radius: 4
-                    color: theme.pick("#F5F5F5", "#141414", "#000000")
-                    border.width: theme.highContrast ? 1 : 0; border.color: theme.text
+                    color: root.th.pick("#F5F5F5", "#141414", "#000000")
+                    border.width: root.th.highContrast ? 1 : 0; border.color: root.th.text
                     TextInput {
                         id: titleInput
                         x: 12; width: parent.width - 24
                         anchors.verticalCenter: parent.verticalCenter
                         maximumLength: 100
                         clip: true
-                        font.family: theme.font; font.pixelSize: 14
-                        color: theme.text
+                        font.family: root.th.font; font.pixelSize: 14
+                        color: root.th.text
                         selectByMouse: true
-                        selectionColor: theme.brandFill; selectedTextColor: theme.textOnBrand
+                        selectionColor: root.th.brandFill; selectedTextColor: root.th.textOnBrand
                         Accessible.name: qsTr("Topic title")
                         Text {
-                            visible: !titleInput.text && !titleInput.preedit
+                            visible: !titleInput.text && !titleInput.preeditText
                             text: qsTr("Enter a title")
-                            font: titleInput.font; color: theme.textSecondary
+                            font: titleInput.font; color: root.th.textSecondary
                         }
                         onTextEdited: {
                             const t = text.trim().toLowerCase()
@@ -635,7 +639,7 @@ Item {
                     Rectangle {
                         anchors.bottom: parent.bottom; anchors.horizontalCenter: parent.horizontalCenter
                         width: editor.error || titleInput.activeFocus ? parent.width - 2 : 0; height: 2
-                        color: editor.error ? theme.pick("#C50F1F", "#DC626D") : theme.brandFill
+                        color: editor.error ? root.th.pick("#C50F1F", "#DC626D") : root.th.brandFill
                         Behavior on width { NumberAnimation { duration: 200 } }
                     }
                 }
@@ -644,8 +648,8 @@ Item {
                     width: 262.24; wrapMode: Text.Wrap
                     textFormat: Text.PlainText
                     text: editor.error
-                    font.family: theme.font; font.pixelSize: 12
-                    color: theme.pick("#B10E1C", "#DC626D")
+                    font.family: root.th.font; font.pixelSize: 12
+                    color: root.th.pick("#B10E1C", "#DC626D")
                 }
             }
             Column {
@@ -653,16 +657,16 @@ Item {
                 Rectangle {
                     id: markButton
                     width: 262.24; height: 23.33; radius: 4
-                    color: markHover.hovered ? theme.menuHover : theme.surface
-                    border.width: 0.67; border.color: theme.stroke
+                    color: markHover.hovered ? root.th.menuHover : root.th.surface
+                    border.width: 0.67; border.color: root.th.stroke
                     Text {
                         anchors.centerIn: parent; width: parent.width - 16
                         horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
                         textFormat: Text.PlainText
                         text: root.discussed(editor.s) ? qsTr("Mark %1 as not discussed").arg(editor.s.title || "")
                                                       : qsTr("Mark %1 as discussed").arg(editor.s.title || "")
-                        font.family: theme.font; font.pixelSize: 12
-                        color: theme.onFill(markButton, theme.text)
+                        font.family: root.th.font; font.pixelSize: 12
+                        color: root.th.onFill(markButton, root.th.text)
                     }
                     HoverHandler { id: markHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler {
@@ -685,19 +689,19 @@ Item {
                     id: deleteButton
                     readonly property bool on: root.sections.length > 1
                     width: 262.24; height: 23.33; radius: 4
-                    color: deleteHover.hovered && on ? theme.menuHover : "transparent"
+                    color: deleteHover.hovered && on ? root.th.menuHover : "transparent"
                     Row {
                         anchors.centerIn: parent; spacing: 4
                         FluentIcon {
                             anchors.verticalCenter: parent.verticalCenter; size: 20
                             name: "delete-20" + (deleteHover.hovered && deleteButton.on ? "-filled" : "")
-                            color: theme.onFill(deleteButton, !deleteButton.on ? theme.disabled : deleteHover.hovered ? theme.brand : theme.textStrong)
+                            color: root.th.onFill(deleteButton, !deleteButton.on ? root.th.disabled : deleteHover.hovered ? root.th.brand : root.th.textStrong)
                         }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             text: qsTr("Delete topic")
-                            font.family: theme.font; font.pixelSize: 12
-                            color: theme.onFill(deleteButton, !deleteButton.on ? theme.disabled : theme.textStrong)
+                            font.family: root.th.font; font.pixelSize: 12
+                            color: root.th.onFill(deleteButton, !deleteButton.on ? root.th.disabled : root.th.textStrong)
                         }
                     }
                     HoverHandler { id: deleteHover; cursorShape: deleteButton.on ? Qt.PointingHandCursor : Qt.ArrowCursor }

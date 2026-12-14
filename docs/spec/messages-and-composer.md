@@ -290,7 +290,7 @@ where `{{otherTargets}}` = "# other" / "# others" and n = targets − 1.
 | ConsentInvites | `<0> won't be added to the chat until the message is accepted.` |
 | MemberRenamed | `<0> changed their display name to <1>.` |
 | ThreadShared | `<0> invited <1> people to the group. Invited members will not see any history until they join Teams.` |
-| ShowChatHistory | Synthetic (the client makes it): a chat whose `historyHiddenTime` (Hide) is later than some loaded message keeps the messages up to then out of the timeline and shows, at that time, a transparent button "Show hidden chat history" (`chat_pane_show_hidden_chat_history_text`, `show-hidden-chat-history-btn`); clicking it runs `showHiddenChatHistory(convId)`, refetches the messages and focuses the compose box |
+| ShowChatHistory | Synthetic (the client makes it): a chat whose `historyHiddenTime` (Hide) is later than some loaded message keeps the messages up to then out of the timeline and shows, at that time, a transparent button "Show hidden chat history" (`chat_pane_show_hidden_chat_history_text`, `show-hidden-chat-history-btn`); clicking it runs `showHiddenChatHistory(convId)`, refetches the messages and focuses the compose box Teams' rule (26334, shared worker `eQ4`, read 2026-12-12, TASK-0706): the item (`ThreadActivity/ShowChatHistory`, id and time the hiding time, content `<showchathistory><sharehistorytime>{t}</sharehistorytime></showchathistory>`) is appended only when the reply chains the client just loaded and filtered out include one at or before the hiding time. The sync never pages back past that time (`messageVisibilityStartTime` = max(retention, clearHistoryTime, historyHiddenTime, the member's shareHistoryTime)), so the row shows only when the client already had the earlier messages, cached from before the chat was hidden. A client that meets the chat after the hiding shows neither the row nor the hidden history ("OST group test", testpc2, 2026-12-11). OST: the history before the hiding time is cut, and the row shows only if this session loaded the chat's messages before the hiding time. |
 | MeetingPolicyUpdated | Chat has been turned on/off for this meeting. |
 | ModalityUpdate | The layout was changed to posts. / …threads. |
 | ReplyChainCreated | `<0> started a thread.` |
@@ -677,15 +677,15 @@ where `{{otherTargets}}` = "# other" / "# others" and n = targets − 1.
 
 ### Measured in the client (winpc, 2026-11-07; CSS px with the DPR 1.5 factored out)
 **Hover bar** (`message-actions-container`)
-- 245 × 32 for 4 reactions plus one action; white, radius 4, Fluent shadow16 (a drop-shadow on the PopoverSurface).
+- 246 × 32 for 4 reactions plus one action (Teams desktop 26334 on testpc2, DPR 1, 2026-12-13, TASK-0785; winpc's DPR 1.5 read it as 245 × 32 with 31 px buttons and 6 px at the end); white, radius 4, Fluent shadow16 (a drop-shadow on the PopoverSurface).
 - It sits **end-aligned on the bubble's top edge**: its right edge is the bubble's right edge, and its bottom is the bubble's top.
 - Contents, left to right:
-  - 7 px in, the reactions: 32 × 31 buttons, each with a 20 px emoticon at (6, 6). On hover the emoticon scales to 1.2 (24 px) and the button gets no background.
+  - 7 px in, the reactions: 32 × 32 buttons, each with a 20 px emoticon at (6, 6). On hover the emoticon scales to 1.2 (24 px) and the button gets no background.
   - More reactions (EmojiAdd20).
   - A vertical Fluent Divider: 8 wide, padding 0 4, with a 1 px NeutralStroke2 line 21 px tall at y 5.
   - The action (Edit20 on yours, the quote glyph on others').
   - More (MoreHorizontal20, 32 × 32).
-  - 6 px of padding at the end.
+  - 7 px of padding at the end (buttons at 7, 39, 71, 103, More reactions at 135, the divider at 167, the action at 175, More at 207).
 - Icons are Fluent transparent buttons: #424242 at rest; on hover the filled glyph in brand.
 
 **Emoticons** are Teams' images, not system emoji:

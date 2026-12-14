@@ -690,6 +690,7 @@ pub fn context_message(id: &str, text: &str, sender: &str, time: &str, to: &[Str
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -1011,3 +1012,7 @@ mod tests {
 #[cfg(test)]
 #[path = "cloud_attach_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "cloud_attach_access_tests.rs"]
+mod access_tests;

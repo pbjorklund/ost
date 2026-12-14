@@ -273,6 +273,7 @@ fn inset(area: Rect, h: u16, v: u16) -> Rect {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

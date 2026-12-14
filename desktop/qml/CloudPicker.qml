@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
@@ -49,6 +50,8 @@ import QtQuick.Dialogs
 // collaborator order (Teams also lists files you shared with them).
 Popup {
     id: dlg
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     parent: Overlay.overlay
     modal: true
     width: Math.round(Overlay.overlay.width * 0.76 * 10) / 10
@@ -58,7 +61,7 @@ Popup {
     padding: 0
     closePolicy: Popup.CloseOnEscape
     Overlay.modal: Rectangle { color: Qt.rgba(37 / 255, 36 / 255, 36 / 255, 0.75) }
-    background: FluentSurface { depth: 64; radius: 8; color: theme.pick("#F5F5F5", "#1F1F1F", "#000000") }
+    background: FluentSurface { depth: 64; radius: 8; color: dlg.th.pick("#F5F5F5", "#1F1F1F", "#000000") }
 
     /// The files picked ({name, kind, web_url, drive_id, id}), sent on Attach.
     signal attached(var files)
@@ -87,10 +90,10 @@ Popup {
     readonly property var emptyStates: ({ shared: [qsTr("Shared files will show up here"), "empty-shared-v3.png"],
                                           favorites: [qsTr("Items you favorite will show up here"), "empty-favorites-v3.png"],
                                           meetings: [qsTr("Files shared in meetings will show up here"), "empty-meeting-v3.png"] })
-    readonly property color ink: theme.pick("#616161", "#D6D6D6", "#FFFFFF")
-    readonly property color faint: theme.pick("#8A8A8A", "#ADADAD")
-    readonly property color label: theme.pick("#424242", "#D6D6D6")
-    readonly property color railBlue: theme.pick("#115EA3", "#479EF5")
+    readonly property color ink: dlg.th.pick("#616161", "#D6D6D6", "#FFFFFF")
+    readonly property color faint: dlg.th.pick("#8A8A8A", "#ADADAD")
+    readonly property color label: dlg.th.pick("#424242", "#D6D6D6")
+    readonly property color railBlue: dlg.th.pick("#115EA3", "#479EF5")
 
     // Media: OneDrive Photos' gallery as Teams' picker shows it
     // (measured on winpc 2026-11-20; AllPhotosView, ODSP 2026-11-06):
@@ -333,7 +336,7 @@ Popup {
     Rectangle {
         id: content
         x: 82; width: dlg.width - 82; height: dlg.height
-        color: theme.surface
+        color: dlg.th.surface
         topRightRadius: 8; bottomRightRadius: 8
 
         // The title, or the folder's trail.
@@ -364,7 +367,7 @@ Popup {
                             x: crumbTile.visible ? 34 : 8; anchors.verticalCenter: parent.verticalCenter
                             textFormat: Text.PlainText
                             text: crumb.modelData.name
-                            font.family: theme.font; font.pixelSize: 18; font.weight: crumb.last ? Font.DemiBold : Font.Normal; color: theme.text
+                            font.family: dlg.th.font; font.pixelSize: 18; font.weight: crumb.last ? Font.DemiBold : Font.Normal; color: dlg.th.text
                         }
                         HoverHandler { enabled: !crumb.last; cursorShape: Qt.PointingHandCursor }
                         TapHandler { enabled: !crumb.last && dlg.trail.length > 0; onTapped: dlg.back(crumb.index) }
@@ -381,8 +384,8 @@ Popup {
             id: homeCard
             visible: dlg.place === "home" && dlg.rows.length > 0
             x: 16; y: 78; width: content.width - 40; height: dlg.height - 80 - y
-            radius: 12; color: theme.surface
-            border.color: theme.pick("#F0F0F0", "#333333", "#FFFFFF"); border.width: 0.67
+            radius: 12; color: dlg.th.surface
+            border.color: dlg.th.pick("#F0F0F0", "#333333", "#FFFFFF"); border.width: 0.67
             clip: true
             readonly property var cols: [[qsTr("Name"), 45.7], [qsTr("Opened"), 370.2], [qsTr("Owner"), 524.7], [qsTr("Activity"), 699.2]]
             Repeater {
@@ -392,7 +395,7 @@ Popup {
                     x: modelData[1] + 8.6; y: 16.3
                     textFormat: Text.PlainText
                     text: modelData[0]
-                    font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: dlg.label
+                    font.family: dlg.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: dlg.label
                 }
             }
             // Select all rows: on hover, as Teams shows it.
@@ -410,31 +413,31 @@ Popup {
                     required property var modelData
                     readonly property bool sel: dlg.isSelected(modelData)
                     width: ListView.view.width; height: 56
-                    color: sel ? theme.pick("#CFE4FA", "#0C3B5E", "#000000") : hrHover.hovered ? theme.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
+                    color: sel ? dlg.th.pick("#CFE4FA", "#0C3B5E", "#000000") : hrHover.hovered ? dlg.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
                     PickCircle { x: 21; y: 19; on: hr.sel; shown: hrHover.hovered || hr.sel }
                     FluentIcon { x: 53; y: 11.6; size: 32; name: dlg.typeIcon(hr.modelData.kind) }
                     Text {
                         x: 101; y: 9.8; width: 280; elide: Text.ElideRight
                         textFormat: Text.PlainText
                         text: hr.modelData.title || hr.modelData.name
-                        font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hr, theme.text)
+                        font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.onFill(hr, dlg.th.text)
                     }
                     Text {
                         x: 101; y: 29.5; width: 280; elide: Text.ElideRight
                         textFormat: Text.PlainText
                         text: hr.modelData.location || ""
-                        font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hr, dlg.ink)
+                        font.family: dlg.th.font; font.pixelSize: 12; color: dlg.th.onFill(hr, dlg.ink)
                     }
-                    Text { x: 378.1; anchors.verticalCenter: parent.verticalCenter; width: 140; elide: Text.ElideRight; textFormat: Text.PlainText; text: hr.modelData.opened || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hr, dlg.ink) }
-                    Text { x: 532; anchors.verticalCenter: parent.verticalCenter; width: 160; elide: Text.ElideRight; textFormat: Text.PlainText; text: hr.modelData.owner || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hr, dlg.ink) }
-                    FluentIcon { visible: !!hr.modelData.activity && !!hr.modelData.activity_kind; x: 710.5; y: 8; size: 16; name: dlg.activityIcon(hr.modelData.activity_kind); color: theme.onFill(hr, theme.pick("#0F6CBD", "#479EF5", "#FFFFFF")) }
+                    Text { x: 378.1; anchors.verticalCenter: parent.verticalCenter; width: 140; elide: Text.ElideRight; textFormat: Text.PlainText; text: hr.modelData.opened || ""; font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.onFill(hr, dlg.ink) }
+                    Text { x: 532; anchors.verticalCenter: parent.verticalCenter; width: 160; elide: Text.ElideRight; textFormat: Text.PlainText; text: hr.modelData.owner || ""; font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.onFill(hr, dlg.ink) }
+                    FluentIcon { visible: !!hr.modelData.activity && !!hr.modelData.activity_kind; x: 710.5; y: 8; size: 16; name: dlg.activityIcon(hr.modelData.activity_kind); color: dlg.th.onFill(hr, dlg.th.pick("#0F6CBD", "#479EF5", "#FFFFFF")) }
                     Text {
                         visible: !!hr.modelData.activity
                         x: 736.5; y: 8; width: 95.5
                         wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
                         textFormat: Text.StyledText
                         text: dlg.activityText(hr.modelData)
-                        font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hr, dlg.ink)
+                        font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.onFill(hr, dlg.ink)
                     }
                     HoverHandler { id: hrHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: dlg.toggle(hr.modelData) }
@@ -452,14 +455,14 @@ Popup {
             visible: dlg.place !== "home" && dlg.place !== "people" && dlg.place !== "media" && dlg.rows.length > 0 && !(dlg.folderView && dlg.view === "tiles")
             readonly property bool compact: dlg.folderView && dlg.view === "compact"
             x: 16; y: 80; width: content.width - 40; height: dlg.height - 80 - y
-            radius: 12; color: theme.surface
-            border.color: theme.pick("#F0F0F0", "#333333", "#FFFFFF"); border.width: 0.67
+            radius: 12; color: dlg.th.surface
+            border.color: dlg.th.pick("#F0F0F0", "#333333", "#FFFFFF"); border.width: 0.67
             clip: true
             Rectangle {
                 x: 0.7; y: 0.7; width: parent.width - 1.4; height: 43.7
                 topLeftRadius: 12; topRightRadius: 12
-                color: theme.pick("#F5F5F5", "#292929", "#000000")
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.pick("#E0E0E0", "#3D3D3D", "#000000") }
+                color: dlg.th.pick("#F5F5F5", "#292929", "#000000")
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: dlg.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
                 HoverHandler { id: tableHead }
                 PickCircle { x: 23; anchors.verticalCenter: parent.verticalCenter; shown: tableHead.hovered; on: dlg.allPicked(); TapHandler { onTapped: dlg.pickAll() } }
                 FluentIcon { x: 64; anchors.verticalCenter: parent.verticalCenter; size: 16; name: "document-16"; color: dlg.faint }
@@ -471,7 +474,7 @@ Popup {
                         x: modelData[1]; anchors.verticalCenter: parent.verticalCenter
                         textFormat: Text.PlainText
                         text: modelData[0]
-                        font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.ink
+                        font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.ink
                     }
                 }
             }
@@ -486,8 +489,8 @@ Popup {
                     readonly property color cell: sel ? dlg.ink : dlg.faint
                     readonly property bool compact: table.compact
                     width: ListView.view.width; height: compact ? 32 : 59
-                    color: sel ? theme.pick("#CFE4FA", "#0C3B5E", "#000000") : frHover.hovered ? theme.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
-                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: fr.sel ? "transparent" : theme.pick("#F5F5F5", "#2E2E2E", "#000000") }
+                    color: sel ? dlg.th.pick("#CFE4FA", "#0C3B5E", "#000000") : frHover.hovered ? dlg.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
+                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: fr.sel ? "transparent" : dlg.th.pick("#F5F5F5", "#2E2E2E", "#000000") }
                     PickCircle { visible: !fr.modelData.is_folder; x: 23; y: fr.compact ? 7 : 20.5; on: fr.sel; shown: frHover.hovered || fr.sel }
                     SiteTile { visible: !!fr.modelData.library; x: 58; y: 13.5; size: 32; acronym: fr.modelData.library ? dlg.acronymOf(fr.modelData.library.site || fr.modelData.name) : "" }
                     FluentIcon {
@@ -495,7 +498,7 @@ Popup {
                         visible: !fr.modelData.library
                         x: fr.compact ? 64.3 : 58; y: fr.compact ? 6 : 13.5; size: fr.compact ? 20 : 32
                         name: (fr.modelData.is_folder ? (fr.modelData.special === "shortcuts" ? "ft-companyfolder-32" : "ft-folder-32") : dlg.typeIcon(fr.modelData.kind)).replace("-32", fr.compact ? "-20" : "-32")
-                        swaps: fr.modelData.is_folder && fr.modelData.special !== "shortcuts" ? theme.folderSwaps(fr.modelData.folder_color) : ({})
+                        swaps: fr.modelData.is_folder && fr.modelData.special !== "shortcuts" ? dlg.th.folderSwaps(fr.modelData.folder_color) : ({})
                     }
                     // OneDrive's people mark on a shared folder.
                     FluentIcon {
@@ -508,7 +511,7 @@ Popup {
                         x: 104; y: fr.meta ? 11.5 : 19.2; width: 260; elide: Text.ElideRight
                         textFormat: Text.PlainText
                         text: fr.modelData.name
-                        font.family: theme.font; font.pixelSize: 14; color: theme.onFill(fr, dlg.ink)
+                        font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.onFill(fr, dlg.ink)
                     }
                     readonly property string meta: modelData.library ? "" : modelData.is_folder ? dlg.itemCount(modelData.child_count) : dlg.sizeText(modelData.size)
                     // Compact List: one line, then Modified, Modified By, File
@@ -518,7 +521,7 @@ Popup {
                         x: 92.3; anchors.verticalCenter: parent.verticalCenter; width: 290; elide: Text.ElideRight
                         textFormat: Text.PlainText
                         text: fr.modelData.name
-                        font.family: theme.font; font.pixelSize: 14; color: theme.onFill(fr, dlg.ink)
+                        font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.onFill(fr, dlg.ink)
                     }
                     Repeater {
                         model: fr.compact ? [[392.3, fr.modelData.modified_text || ""], [542.3, fr.modelData.modified_by || ""],
@@ -529,23 +532,23 @@ Popup {
                             x: modelData[0]; anchors.verticalCenter: parent.verticalCenter; width: 140; elide: Text.ElideRight
                             textFormat: Text.PlainText
                             text: modelData[1]
-                            font.family: theme.font; font.pixelSize: 14; color: theme.onFill(fr, fr.cell)
+                            font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.onFill(fr, fr.cell)
                         }
                     }
                     Row {
                         visible: !!fr.meta && !fr.compact
                         x: 104; y: 30.9; spacing: 0
-                        Text { textFormat: Text.PlainText; text: fr.meta; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(fr, fr.cell) }
-                        Text { visible: fr.modelData.sharing === "Shared"; text: " • "; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(fr, fr.cell) }
-                        FluentIcon { visible: fr.modelData.sharing === "Shared"; y: 3.6; size: 12; name: "people-12"; color: theme.onFill(fr, fr.cell) }
+                        Text { textFormat: Text.PlainText; text: fr.meta; font.family: dlg.th.font; font.pixelSize: 12; color: dlg.th.onFill(fr, fr.cell) }
+                        Text { visible: fr.modelData.sharing === "Shared"; text: " • "; font.family: dlg.th.font; font.pixelSize: 12; color: dlg.th.onFill(fr, fr.cell) }
+                        FluentIcon { visible: fr.modelData.sharing === "Shared"; y: 3.6; size: 12; name: "people-12"; color: dlg.th.onFill(fr, fr.cell) }
                     }
-                    Text { visible: !fr.compact; x: 374; anchors.verticalCenter: parent.verticalCenter; width: 150; elide: Text.ElideRight; textFormat: Text.PlainText; text: fr.modelData.modified_text || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(fr, fr.cell) }
-                    Text { visible: !fr.compact; x: 544; anchors.verticalCenter: parent.verticalCenter; width: 130; elide: Text.ElideRight; textFormat: Text.PlainText; text: fr.modelData.modified_by || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(fr, fr.cell) }
+                    Text { visible: !fr.compact; x: 374; anchors.verticalCenter: parent.verticalCenter; width: 150; elide: Text.ElideRight; textFormat: Text.PlainText; text: fr.modelData.modified_text || ""; font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.onFill(fr, fr.cell) }
+                    Text { visible: !fr.compact; x: 544; anchors.verticalCenter: parent.verticalCenter; width: 130; elide: Text.ElideRight; textFormat: Text.PlainText; text: fr.modelData.modified_by || ""; font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.onFill(fr, fr.cell) }
                     FluentIcon {
                         visible: !!fr.modelData.activity && !fr.compact
                         x: 694; anchors.verticalCenter: parent.verticalCenter; size: 14
                         name: fr.modelData.activity ? dlg.activityIcon(fr.modelData.activity.kind) : ""
-                        color: theme.onFill(fr, theme.pick("#0078D4", "#479EF5", "#FFFFFF"))
+                        color: dlg.th.onFill(fr, dlg.th.pick("#0078D4", "#479EF5", "#FFFFFF"))
                     }
                     Text {
                         visible: !!fr.modelData.activity && !fr.compact
@@ -553,7 +556,7 @@ Popup {
                         elide: Text.ElideRight
                         textFormat: Text.PlainText
                         text: fr.modelData.activity ? fr.modelData.activity.text + " " + fr.modelData.activity.time : ""
-                        font.family: theme.font; font.pixelSize: 14; color: theme.onFill(fr, fr.cell)
+                        font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.onFill(fr, fr.cell)
                     }
                     HoverHandler { id: frHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: fr.modelData.library ? dlg.openLibrary(fr.modelData.library) : dlg.toggle(fr.modelData) }
@@ -577,12 +580,12 @@ Popup {
                 required property var modelData
                 readonly property bool sel: dlg.isSelected(modelData)
                 width: 159.5; height: 135
-                Rectangle { anchors.fill: parent; radius: 4; color: tl.sel ? theme.pick("#CFE4FA", "#0C3B5E", "#000000") : tlHover.hovered ? theme.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent" }
+                Rectangle { anchors.fill: parent; radius: 4; color: tl.sel ? dlg.th.pick("#CFE4FA", "#0C3B5E", "#000000") : tlHover.hovered ? dlg.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent" }
                 Item {
                     visible: !!tl.modelData.is_folder
                     x: 43.7; y: 21.5; width: 72; height: 52
-                    FluentIcon { x: 0; y: -10; size: 72; name: "ft-folder-32"; swaps: theme.folderSwaps(tl.modelData.folder_color) }
-                    Text { x: 4; y: 34; textFormat: Text.PlainText; text: tl.modelData.child_count || 0; font.family: theme.font; font.pixelSize: 12; color: "#8F3900" }
+                    FluentIcon { x: 0; y: -10; size: 72; name: "ft-folder-32"; swaps: dlg.th.folderSwaps(tl.modelData.folder_color) }
+                    Text { x: 4; y: 34; textFormat: Text.PlainText; text: tl.modelData.child_count || 0; font.family: dlg.th.font; font.pixelSize: 12; color: "#8F3900" }
                     FluentIcon { visible: tl.modelData.sharing === "Shared"; x: 52; y: 33.2; size: 16; name: "people-16"; color: "#8F3900" }
                 }
                 property string thumb: ""
@@ -602,13 +605,13 @@ Popup {
                     x: 6; y: 90; width: parent.width - 12; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
                     textFormat: Text.PlainText
                     text: tl.modelData.name
-                    font.family: theme.font; font.pixelSize: 12; color: theme.onFill(tl, dlg.ink)
+                    font.family: dlg.th.font; font.pixelSize: 12; color: dlg.th.onFill(tl, dlg.ink)
                 }
                 Text {
                     x: 6; y: 107; width: parent.width - 12; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
                     textFormat: Text.PlainText
                     text: tl.modelData.modified_text || ""
-                    font.family: theme.font; font.pixelSize: 12; color: theme.onFill(tl, dlg.faint)
+                    font.family: dlg.th.font; font.pixelSize: 12; color: dlg.th.onFill(tl, dlg.faint)
                 }
                 HoverHandler { id: tlHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: dlg.toggle(tl.modelData) }
@@ -627,7 +630,7 @@ Popup {
             CmdItem { id: uploadItem; icon: "arrow-upload-16"; label: qsTr("Upload"); w: 100.8; chevron: true; onClicked: uploadMenu.open() }
             Item {
                 width: 4.7; height: 44
-                Rectangle { x: 2; y: 10; width: 0.67; height: 20; color: theme.pick("#D2D0CE", "#605E5C", "#FFFFFF") }
+                Rectangle { x: 2; y: 10; width: 0.67; height: 20; color: dlg.th.pick("#D2D0CE", "#605E5C", "#FFFFFF") }
             }
             CmdItem { id: viewItem; icon: dlg.view === "tiles" ? "grid-16" : dlg.view === "compact" ? "text-align-left-16" : "list-16"; label: ""; tip: qsTr("View options"); w: 48; chevron: true; onClicked: viewMenu.open() }
         }
@@ -665,22 +668,22 @@ Popup {
                     Rectangle {
                         id: prPic
                         x: 4; anchors.verticalCenter: parent.verticalCenter; width: 40; height: 40; radius: 20
-                        color: theme.pick("#B2B2B2", "#6E6E6E", "#000000")
-                        border.width: theme.highContrast ? 1 : 0; border.color: theme.text
+                        color: dlg.th.pick("#B2B2B2", "#6E6E6E", "#000000")
+                        border.width: dlg.th.highContrast ? 1 : 0; border.color: dlg.th.text
                         clip: true
-                        FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; y: 7; name: "person-20-filled"; size: 30; color: theme.onFill(prPic, "white") }
+                        FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; y: 7; name: "person-20-filled"; size: 30; color: dlg.th.onFill(prPic, "white") }
                     }
                     Text {
                         x: 76; anchors.verticalCenter: parent.verticalCenter; width: 170; elide: Text.ElideRight
                         textFormat: Text.PlainText
                         text: pr.modelData.name
-                        font.family: theme.font; font.pixelSize: 14; color: theme.text
+                        font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.text
                     }
                     // Teams fills the files cell (570 wide from 268) with
                     // chips 12 apart, shortens the last name that fits and
                     // puts the rest under "+N" (measured 2026-11-20).
-                    FontMetrics { id: chipFont; font.family: theme.font; font.pixelSize: 12 }
-                    FontMetrics { id: pillFont; font.family: theme.font; font.pixelSize: 10 }
+                    FontMetrics { id: chipFont; font.family: dlg.th.font; font.pixelSize: 12 }
+                    FontMetrics { id: pillFont; font.family: dlg.th.font; font.pixelSize: 10 }
                     readonly property var fit: {
                         const items = pr.modelData.items || [], avail = 570, plus = 50, out = []
                         let used = 0
@@ -707,7 +710,7 @@ Popup {
                                 readonly property var item: modelData.item
                                 readonly property bool sel: dlg.isSelected(item)
                                 width: chipName.x + chipName.width + 8 + chipPill.width + 8; height: 41.3; radius: 6
-                                color: sel ? theme.pick("#CFE4FA", "#0C3B5E", "#000000") : theme.surface
+                                color: sel ? dlg.th.pick("#CFE4FA", "#0C3B5E", "#000000") : dlg.th.surface
                                 FluentSurface { z: -1; anchors.fill: parent; depth: 2; radius: 6 }
                                 FluentIcon { x: 8.7; anchors.verticalCenter: parent.verticalCenter; size: 16; name: dlg.typeIcon(chip.item.kind).replace("-32", "-20") }
                                 Text {
@@ -715,12 +718,12 @@ Popup {
                                     x: 32.7; anchors.verticalCenter: parent.verticalCenter; width: Math.min(implicitWidth, chip.modelData.nameW); elide: Text.ElideRight
                                     textFormat: Text.PlainText
                                     text: chip.item.title || chip.item.name.replace(/\.[^.]+$/, "")
-                                    font.family: theme.font; font.pixelSize: 12; color: theme.onFill(chip, theme.text)
+                                    font.family: dlg.th.font; font.pixelSize: 12; color: dlg.th.onFill(chip, dlg.th.text)
                                 }
                                 Rectangle {
                                     id: chipPill
                                     x: chipName.x + chipName.width + 0.7; anchors.verticalCenter: parent.verticalCenter; width: chipTime.implicitWidth + 36; height: 24; radius: 20
-                                    color: theme.pick("#F5F5F5", "#2E2E2E", "#000000")
+                                    color: dlg.th.pick("#F5F5F5", "#2E2E2E", "#000000")
                                     // The activity glyph (shared with you).
                                     FluentIcon { x: 8; anchors.verticalCenter: parent.verticalCenter; size: 12; name: "share-16"; color: dlg.label }
                                     Text {
@@ -728,7 +731,7 @@ Popup {
                                         x: 24; anchors.verticalCenter: parent.verticalCenter
                                         textFormat: Text.PlainText
                                         text: String(chip.item.modified_text || "").replace(/ at .*$/, "")
-                                        font.family: theme.font; font.pixelSize: 10; color: dlg.label
+                                        font.family: dlg.th.font; font.pixelSize: 10; color: dlg.label
                                     }
                                 }
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -742,9 +745,9 @@ Popup {
                             id: moreChip
                             visible: pr.fit.more > 0
                             width: moreText.implicitWidth + 24; height: 41.3; radius: 6
-                            color: moreHover.hovered ? theme.rowHover : theme.surface
+                            color: moreHover.hovered ? dlg.th.rowHover : dlg.th.surface
                             FluentSurface { z: -1; anchors.fill: parent; depth: 2; radius: 6 }
-                            Text { id: moreText; anchors.centerIn: parent; textFormat: Text.PlainText; text: "+" + pr.fit.more; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(moreChip, theme.text) }
+                            Text { id: moreText; anchors.centerIn: parent; textFormat: Text.PlainText; text: "+" + pr.fit.more; font.family: dlg.th.font; font.pixelSize: 12; color: dlg.th.onFill(moreChip, dlg.th.text) }
                             HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
                             Accessible.role: Accessible.Button; Accessible.name: "+" + pr.fit.more
                         }
@@ -758,7 +761,7 @@ Popup {
             x: 714.7; y: 29.3; spacing: 8
             MediaBtn { id: layoutItem; icon: dlg.mediaLayout === "masonry" ? "glance-20" : dlg.mediaLayout === "grid" ? "grid-20" : "glance-horizontal-20"; tip: qsTr("Select layout"); onClicked: layoutMenu.open() }
             MediaBtn { icon: dlg.mediaCompact ? "arrow-maximize-vertical-20" : "arrow-minimize-vertical-20"; tip: qsTr("Toggle Compact View"); onClicked: dlg.mediaCompact = !dlg.mediaCompact }
-            Item { width: 8.6; height: 31.3; Rectangle { x: 4; y: 5.6; width: 0.67; height: 20; color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") } }
+            Item { width: 8.6; height: 31.3; Rectangle { x: 4; y: 5.6; width: 0.67; height: 20; color: dlg.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") } }
             MediaBtn { id: zoomItem; icon: "add-subtract-circle-20"; tip: qsTr("Zoom controls"); onClicked: zoomPop.open() }
         }
         MenuPopup {
@@ -787,7 +790,7 @@ Popup {
             parent: zoomItem
             x: zoomItem.width - width + 32; y: zoomItem.height
             width: 189.3; height: 48.7; padding: 0
-            background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+            background: FluentSurface { depth: 16; radius: 4; color: dlg.th.surface }
             contentItem: Item {
                 MediaBtn { x: 8.7; y: 8.6; icon: "subtract-circle-20"; tip: qsTr("Zoom out"); onClicked: dlg.setZoom(dlg.mediaZoom - 25) }
                 Slider {
@@ -804,10 +807,10 @@ Popup {
         Rectangle {
             visible: dlg.place === "media" && !dlg.mediaInline && dlg.rows.length > 0
             x: 22; y: 78; width: 805.3; height: 64
-            color: theme.pick("#F5F5F5", "#1F1F1F", "#000000")
+            color: dlg.th.pick("#F5F5F5", "#1F1F1F", "#000000")
             Text {
                 y: 20; textFormat: Text.PlainText; text: dlg.mediaRange
-                font.family: theme.font; font.pixelSize: 18; font.weight: Font.DemiBold; color: theme.text
+                font.family: dlg.th.font; font.pixelSize: 18; font.weight: Font.DemiBold; color: dlg.th.text
                 Accessible.role: Accessible.Heading; Accessible.name: text
             }
         }
@@ -832,12 +835,12 @@ Popup {
                         y: -dlg.mediaHeader + 12
                         textFormat: Text.PlainText
                         text: { const d = new Date(mt.item.taken || mt.item.modified || 0); return d.toLocaleDateString(Qt.locale(), d.getFullYear() === new Date().getFullYear() ? "MMM d" : "MMM d, yyyy") }
-                        font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
+                        font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.text
                     }
                     Rectangle {
                         width: mt.modelData.w; height: mt.modelData.h
                         color: "#000000"
-                        border.color: mt.sel ? theme.brand : "transparent"; border.width: 2
+                        border.color: mt.sel ? dlg.th.brand : "transparent"; border.width: 2
                         Image { anchors.fill: parent; anchors.margins: mt.sel ? 4 : 0; fillMode: Image.PreserveAspectCrop; source: mt.thumb; asynchronous: true; sourceSize: Qt.size(Math.ceil(mt.modelData.w * 2), Math.ceil(mt.modelData.h * 2)) }
                         // Videos: the play mark, with its length on hover or
                         // when picked.
@@ -850,13 +853,13 @@ Popup {
                             Row {
                                 id: playRow
                                 anchors.centerIn: parent; spacing: 4
-                                FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 20; name: "play-circle-20"; color: theme.onFill(playMark, "white") }
+                                FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 20; name: "play-circle-20"; color: dlg.th.onFill(playMark, "white") }
                                 Text {
                                     visible: (mtHover.hovered || mt.sel) && mt.item.duration > 0
                                     anchors.verticalCenter: parent.verticalCenter
                                     textFormat: Text.PlainText
                                     text: { const s = Math.round((mt.item.duration || 0) / 1000); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") }
-                                    font.family: theme.font; font.pixelSize: 12; color: "white"
+                                    font.family: dlg.th.font; font.pixelSize: 12; color: "white"
                                 }
                             }
                         }
@@ -864,7 +867,7 @@ Popup {
                             visible: mt.sel
                             anchors { right: parent.right; top: parent.top; margins: 12 }
                             width: 20; height: 20; radius: 10
-                            color: theme.brand; border.color: "white"; border.width: 1.33
+                            color: dlg.th.brand; border.color: "white"; border.width: 1.33
                             FluentIcon { anchors.centerIn: parent; size: 12; name: "checkmark-12"; color: "white" }
                         }
                     }
@@ -873,7 +876,7 @@ Popup {
                         x: 12; y: mt.modelData.h + 12; width: mt.modelData.w - 24; elide: Text.ElideRight
                         textFormat: Text.PlainText
                         text: mt.item.name || ""
-                        font.family: theme.font; font.pixelSize: 14; color: theme.text
+                        font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.text
                     }
                     // Its picture is asked for once it comes near the view
                     // (a few screens of pictures, not the whole library).
@@ -924,7 +927,7 @@ Popup {
                 y: 12; anchors.horizontalCenter: parent.horizontalCenter
                 textFormat: Text.PlainText
                 text: String(scrub.newest.getFullYear())
-                font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.textSecondary
+                font.family: dlg.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: dlg.th.textSecondary
                 TapHandler { onTapped: mediaFlick.contentY = 0 }
             }
             Item {
@@ -942,7 +945,7 @@ Popup {
                         required property int index
                         visible: y + height <= channel.height
                         x: 20; y: 32 + index * 68; width: 4; height: 4; radius: 2
-                        color: theme.pick("#C7C7C7", "#5C5C5C", "#FFFFFF")
+                        color: dlg.th.pick("#C7C7C7", "#5C5C5C", "#FFFFFF")
                     }
                 }
                 HoverHandler {
@@ -976,7 +979,7 @@ Popup {
                     x: scrub.dragging ? 16 : 8; width: scrub.dragging ? 8 : channel.width - 16
                     height: scrub.dragging ? 24 : 4; radius: 4
                     y: channel.markY - height / 2
-                    color: theme.brand
+                    color: dlg.th.brand
                 }
             }
             // The month beside the mark (Fluent's tooltip, placed before
@@ -985,21 +988,21 @@ Popup {
                 visible: mark.visible
                 x: -width - 4; y: channel.y + channel.markY - height / 2
                 width: monthText.implicitWidth + 22; height: monthText.implicitHeight + 10; radius: 4
-                color: theme.surface
+                color: dlg.th.surface
                 FluentSurface { z: -1; anchors.fill: parent; depth: 8; radius: 4 }
                 Text {
                     id: monthText
                     anchors.centerIn: parent
                     textFormat: Text.PlainText
                     text: channel.markDate.toLocaleDateString(Qt.locale(), "MMMM yyyy")
-                    font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text
+                    font.family: dlg.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: dlg.th.text
                 }
             }
             Text {
                 anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter; bottomMargin: 12 }
                 textFormat: Text.PlainText
                 text: String(scrub.oldest.getFullYear())
-                font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.textSecondary
+                font.family: dlg.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: dlg.th.textSecondary
                 TapHandler { onTapped: dlg.scrollToDate(scrub.oldest) }
             }
         }
@@ -1018,7 +1021,7 @@ Popup {
                 horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
                 textFormat: Text.PlainText
                 text: parent.es[0]
-                font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text
+                font.family: dlg.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: dlg.th.text
             }
             Image {
                 visible: !!parent.es[1]
@@ -1032,22 +1035,22 @@ Popup {
         // The footer.
         Rectangle {
             y: dlg.height - 80; width: content.width; height: 80
-            color: theme.surface
+            color: dlg.th.surface
             bottomRightRadius: 8
             Rectangle {
                 id: hcFill2
                 visible: dlg.selected.length > 0
                 x: 24; y: 24; height: 32; width: selText.implicitWidth + 47.8; radius: 18
-                color: clearHover.hovered ? theme.menuHover : "transparent"
-                border.color: theme.pick("#605E5C", "#A19F9D", "#FFFFFF"); border.width: 0.67
+                color: clearHover.hovered ? dlg.th.menuHover : "transparent"
+                border.color: dlg.th.pick("#605E5C", "#A19F9D", "#FFFFFF"); border.width: 0.67
                 Text {
                     id: selText
                     x: 12.7; anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.PlainText
                     text: dlg.selected.length + " selected"
-                    font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill2, theme.text)
+                    font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.onFill(hcFill2, dlg.th.text)
                 }
-                FluentIcon { x: selText.x + selText.implicitWidth + 8; anchors.verticalCenter: parent.verticalCenter; size: 12; name: "dismiss-12"; color: theme.onFill(hcFill2, theme.text) }
+                FluentIcon { x: selText.x + selText.implicitWidth + 8; anchors.verticalCenter: parent.verticalCenter; size: 12; name: "dismiss-12"; color: dlg.th.onFill(hcFill2, dlg.th.text) }
                 HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: dlg.selected = [] }
                 Accessible.role: Accessible.Button
@@ -1057,11 +1060,11 @@ Popup {
                 id: hcFill3
                 x: parent.width - 192; y: 24; width: 80; height: 32; radius: 2
                 readonly property bool on: dlg.selected.length > 0
-                color: on ? (attachHover.hovered ? theme.brandHover : theme.brand) : theme.pick("#F5F5F5", "#2E2E2E", "#000000")
+                color: on ? (attachHover.hovered ? dlg.th.brandHover : dlg.th.brand) : dlg.th.pick("#F5F5F5", "#2E2E2E", "#000000")
                 Text {
                     anchors.centerIn: parent; textFormat: Text.PlainText; text: dlg.confirmLabel
-                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                    color: theme.onFill(hcFill3, parent.on ? "white" : theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F"))
+                    font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                    color: dlg.th.onFill(hcFill3, parent.on ? "white" : dlg.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F"))
                 }
                 HoverHandler { id: attachHover; enabled: parent.on; cursorShape: Qt.PointingHandCursor }
                 TapHandler { enabled: parent.on; onTapped: dlg.attach() }
@@ -1071,9 +1074,9 @@ Popup {
             Rectangle {
                 id: hcFill4
                 x: parent.width - 104; y: 24; width: 80; height: 32; radius: 2
-                color: cancelHover.hovered ? theme.menuHover : theme.surface
-                border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
-                Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill4, theme.text) }
+                color: cancelHover.hovered ? dlg.th.menuHover : dlg.th.surface
+                border.color: dlg.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
+                Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(hcFill4, dlg.th.text) }
                 HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: dlg.close() }
                 Accessible.role: Accessible.Button
@@ -1089,14 +1092,14 @@ Popup {
     Rectangle {
         id: rail
         width: dlg.navOpen ? 210 : 68; height: dlg.height
-        color: theme.pick("#F5F5F5", "#1F1F1F", "#000000")
+        color: dlg.th.pick("#F5F5F5", "#1F1F1F", "#000000")
         topLeftRadius: 8; bottomLeftRadius: 8
         FluentSurface { visible: dlg.navOpen; z: -1; anchors.fill: parent; depth: 16; radius: 8 }
         Text {
             visible: dlg.navOpen
             x: 24; y: 14; height: 37.3; verticalAlignment: Text.AlignVCenter
             text: qsTr("OneDrive")
-            font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text
+            font.family: dlg.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: dlg.th.text
         }
         RailItem { y: 18; icon: dlg.navOpen ? "panel-left-contract-20" : "panel-left-expand-20"; tip: qsTr("Navigation Pane"); iconX: dlg.navOpen ? 162 : 8; onClicked: dlg.navOpen = !dlg.navOpen }
         RailItem { y: 51.3; key: "home"; icon: "home-20"; text: qsTr("Home") }
@@ -1109,7 +1112,7 @@ Popup {
                 visible: dlg.navOpen
                 x: 8; anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("Browse by")
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
+                font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.text
             }
             FluentIcon { visible: !dlg.navOpen; x: 10; anchors.verticalCenter: parent.verticalCenter; size: 16; name: "chevron-down-16"; color: dlg.ink }
             Accessible.role: Accessible.Heading
@@ -1118,11 +1121,11 @@ Popup {
         RailItem { y: 239.3; key: "people"; icon: "person-20"; text: qsTr("People") }
         RailItem { y: 275.3; key: "meetings"; icon: "calendar-ltr-20"; text: qsTr("Meetings") }
         RailItem { y: 311.3; key: "media"; icon: "image-20"; text: qsTr("Media") }
-        Rectangle { visible: !dlg.navOpen; x: 22; y: 366.8; width: 24; height: 1; radius: 1; color: theme.pick("#D1D1D1", "#3D3D3D", "#000000") }
+        Rectangle { visible: !dlg.navOpen; x: 22; y: 366.8; width: 24; height: 1; radius: 1; color: dlg.th.pick("#D1D1D1", "#3D3D3D", "#000000") }
         Row {
             visible: dlg.navOpen
             x: 24; y: 364; spacing: 6
-            Text { text: qsTr("Quick access"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+            Text { text: qsTr("Quick access"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.text }
             FluentIcon { y: 1.3; size: 16; name: "info-16"; color: dlg.ink }
         }
         Column {
@@ -1144,7 +1147,7 @@ Popup {
             Text {
                 visible: dlg.navOpen
                 y: 10; text: qsTr("More places...")
-                font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: dlg.railBlue
+                font.family: dlg.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: dlg.railBlue
             }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: dlg.openPlace("more") }
@@ -1185,19 +1188,19 @@ Popup {
         modal: true
         anchors.centerIn: Overlay.overlay
         width: 390.7 + 2 * 24; padding: 24
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+        background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
         Overlay.modal: Rectangle { color: "transparent" }
         Column {
             width: 390.7
             spacing: 0
             Item {
                 width: parent.width; height: 28
-                Text { text: qsTr("Create a folder"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text; lineHeight: 28; lineHeightMode: Text.FixedHeight }
+                Text { text: qsTr("Create a folder"); font.family: dlg.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: dlg.th.text; lineHeight: 28; lineHeightMode: Text.FixedHeight }
                 Rectangle {
                     id: nfClose
                     x: 374.7; y: -12; width: 32; height: 30; radius: 4
-                    color: nfCloseHover.hovered ? theme.menuHover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; size: 20; name: "dismiss-20"; color: theme.onFill(nfClose, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
+                    color: nfCloseHover.hovered ? dlg.th.menuHover : "transparent"
+                    FluentIcon { anchors.centerIn: parent; size: 20; name: "dismiss-20"; color: dlg.th.onFill(nfClose, dlg.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
                     HoverHandler { id: nfCloseHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: newFolderDialog.close() }
                     Accessible.role: Accessible.Button
@@ -1205,36 +1208,36 @@ Popup {
                 }
             }
             Item { width: 1; height: 8 }
-            Text { text: qsTr("Name"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text; lineHeight: 20; lineHeightMode: Text.FixedHeight }
+            Text { text: qsTr("Name"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.text; lineHeight: 20; lineHeightMode: Text.FixedHeight }
             Item { width: 1; height: 10 }
             Rectangle {
-                width: 390.7; height: 32; radius: 4; color: theme.surface
-                border.width: 0.67; border.color: theme.pick("#B3B3B3", "#757575", "#FFFFFF")
-                Rectangle { anchors.bottom: parent.bottom; x: 0.67; width: parent.width - 1.33; height: newFolderName.activeFocus ? 2 : 0.67; color: newFolderName.activeFocus ? theme.pick("#0F6CBD", "#479EF5", "#FFFFFF") : theme.pick("#4D4D4D", "#ADADAD", "#FFFFFF") }
+                width: 390.7; height: 32; radius: 4; color: dlg.th.surface
+                border.width: 0.67; border.color: dlg.th.pick("#B3B3B3", "#757575", "#FFFFFF")
+                Rectangle { anchors.bottom: parent.bottom; x: 0.67; width: parent.width - 1.33; height: newFolderName.activeFocus ? 2 : 0.67; color: newFolderName.activeFocus ? dlg.th.pick("#0F6CBD", "#479EF5", "#FFFFFF") : dlg.th.pick("#4D4D4D", "#ADADAD", "#FFFFFF") }
                 TextInput {
                     id: newFolderName
                     x: 8.7; width: parent.width - 17.4; anchors.verticalCenter: parent.verticalCenter
-                    font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true; selectByMouse: true
+                    font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.text; clip: true; selectByMouse: true
                     Keys.onReturnPressed: dlg.createFolder()
-                    Text { visible: !newFolderName.text; text: qsTr("Enter your folder name"); font: newFolderName.font; color: theme.textSecondary }
+                    Text { visible: !newFolderName.text; text: qsTr("Enter your folder name"); font: newFolderName.font; color: dlg.th.textSecondary }
                     Accessible.role: Accessible.EditableText
                     Accessible.name: qsTr("Name")
                 }
             }
             Item { width: 1; height: 28 }
-            Text { text: qsTr("Folder color"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text; lineHeight: 20; lineHeightMode: Text.FixedHeight }
+            Text { text: qsTr("Folder color"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.text; lineHeight: 20; lineHeightMode: Text.FixedHeight }
             Item { width: 1; height: 6 }
             Grid {
                 columns: 8; columnSpacing: 27; rowSpacing: 18
                 x: 4; topPadding: 6
                 Repeater {
-                    model: theme.folderColors.slice().sort((a, b) => Number(a.code) - Number(b.code))
+                    model: dlg.th.folderColors.slice().sort((a, b) => Number(a.code) - Number(b.code))
                     Item {
                         id: sw
                         required property var modelData
                         readonly property bool on: dlg.newFolderColor === Number(modelData.code)
                         width: 24; height: 24
-                        Rectangle { visible: sw.on; anchors.centerIn: parent; width: 32; height: 32; radius: 16; color: "transparent"; border.width: 2; border.color: theme.pick("#0078D4", "#479EF5", "#FFFFFF") }
+                        Rectangle { visible: sw.on; anchors.centerIn: parent; width: 32; height: 32; radius: 16; color: "transparent"; border.width: 2; border.color: dlg.th.pick("#0078D4", "#479EF5", "#FFFFFF") }
                         Rectangle { anchors.centerIn: parent; width: 24; height: 24; radius: 12; color: sw.modelData.hex }
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: dlg.newFolderColor = Number(sw.modelData.code) }
@@ -1252,8 +1255,8 @@ Popup {
                     id: nfCreate
                     readonly property bool on: !!newFolderName.text.trim()
                     width: 121; height: 32; radius: 2
-                    color: on ? (nfCreateHover.hovered ? theme.brandHover : theme.brand) : theme.pick("#F5F5F5", "#2E2E2E", "#000000")
-                    Text { anchors.centerIn: parent; text: qsTr("Create"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(nfCreate, parent.on ? "white" : theme.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
+                    color: on ? (nfCreateHover.hovered ? dlg.th.brandHover : dlg.th.brand) : dlg.th.pick("#F5F5F5", "#2E2E2E", "#000000")
+                    Text { anchors.centerIn: parent; text: qsTr("Create"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(nfCreate, parent.on ? "white" : dlg.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
                     HoverHandler { id: nfCreateHover; enabled: parent.on; cursorShape: Qt.PointingHandCursor }
                     TapHandler { enabled: parent.on; onTapped: dlg.createFolder() }
                     Accessible.role: Accessible.Button
@@ -1262,9 +1265,9 @@ Popup {
                 Rectangle {
                     id: nfCancel
                     width: 83.3; height: 32; radius: 2
-                    color: nfCancelHover.hovered ? theme.menuHover : theme.surface
-                    border.width: 0.67; border.color: theme.pick("#8A8886", "#666666", "#FFFFFF")
-                    Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(nfCancel, theme.text) }
+                    color: nfCancelHover.hovered ? dlg.th.menuHover : dlg.th.surface
+                    border.width: 0.67; border.color: dlg.th.pick("#8A8886", "#666666", "#FFFFFF")
+                    Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: dlg.th.onFill(nfCancel, dlg.th.text) }
                     HoverHandler { id: nfCancelHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: newFolderDialog.close() }
                     Accessible.role: Accessible.Button
@@ -1296,8 +1299,8 @@ Popup {
         property string tip
         signal clicked()
         width: 32; height: 31.3; radius: 4
-        color: mbHover.hovered ? theme.rowHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; size: 20; name: mb.icon; color: theme.onFill(mb, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
+        color: mbHover.hovered ? dlg.th.rowHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; size: 20; name: mb.icon; color: dlg.th.onFill(mb, dlg.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
         HoverHandler { id: mbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: mb.clicked() }
         ToolTip.visible: mbHover.hovered && !!tip; ToolTip.text: tip; ToolTip.delay: 500
@@ -1312,14 +1315,14 @@ Popup {
         property bool chevron: false
         signal clicked()
         width: w; height: 44
-        Rectangle { anchors.fill: parent; color: ciHover.hovered ? theme.pick("#F3F2F1", "#2E2E2E", "#1AEBFF") : "transparent" }
-        FluentIcon { x: 8; y: 14; size: 16; name: ci.icon; color: theme.pick("#5B5FC7", "#7F85F5", "#FFFFFF") }
+        Rectangle { anchors.fill: parent; color: ciHover.hovered ? dlg.th.pick("#F3F2F1", "#2E2E2E", "#1AEBFF") : "transparent" }
+        FluentIcon { x: 8; y: 14; size: 16; name: ci.icon; color: dlg.th.pick("#5B5FC7", "#7F85F5", "#FFFFFF") }
         Text {
             visible: !!ci.label
             x: 32; y: 15; textFormat: Text.PlainText; text: ci.label
-            font.family: theme.font; font.pixelSize: 14; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF")
+            font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.pick("#424242", "#D6D6D6", "#FFFFFF")
         }
-        FluentIcon { visible: ci.chevron; x: ci.label ? ci.width - 16 : 32; y: 18; size: 8; name: "chevron-down-12"; color: theme.pick("#8A8A8A", "#ADADAD", "#FFFFFF") }
+        FluentIcon { visible: ci.chevron; x: ci.label ? ci.width - 16 : 32; y: 18; size: 8; name: "chevron-down-12"; color: dlg.th.pick("#8A8A8A", "#ADADAD", "#FFFFFF") }
         HoverHandler { id: ciHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ci.clicked() }
         ToolTip.visible: !ci.label && ciHover.hovered; ToolTip.delay: 500; ToolTip.text: ci.tip
@@ -1340,7 +1343,7 @@ Popup {
         Rectangle {
             visible: ri.open || riHover.hovered
             width: dlg.navOpen ? ri.width : 36; height: 36; radius: 4
-            color: theme.pick("#EBEBEB", "#2E2E2E", "#000000")
+            color: dlg.th.pick("#EBEBEB", "#2E2E2E", "#000000")
         }
         Rectangle { visible: ri.open; x: -12; y: 10; width: 4; height: 16; radius: 2; color: dlg.railBlue }
         FluentIcon {
@@ -1356,7 +1359,7 @@ Popup {
             elide: Text.ElideRight
             textFormat: Text.PlainText
             text: ri.text
-            font.family: theme.font; font.pixelSize: 14; font.weight: ri.open ? Font.DemiBold : Font.Normal; color: dlg.label
+            font.family: dlg.th.font; font.pixelSize: 14; font.weight: ri.open ? Font.DemiBold : Font.Normal; color: dlg.label
         }
         HoverHandler { id: riHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: { if (ri.key && !ri.tile) dlg.openPlace(ri.key); ri.clicked() } }
@@ -1367,6 +1370,7 @@ Popup {
         Accessible.name: ri.text || ri.tip
     }
     component PickCircle: Item {
+        id: pickCircle
         property bool on: false
         property bool shown: false
         width: 18; height: 18
@@ -1374,9 +1378,9 @@ Popup {
             id: hcFill5
             visible: parent.on || parent.shown
             anchors.fill: parent; radius: 9
-            color: parent.on ? theme.brand : "transparent"
-            border.color: parent.on ? theme.brand : dlg.faint; border.width: 1
-            FluentIcon { visible: parent.parent.on; anchors.centerIn: parent; size: 12; name: "checkmark-12"; color: theme.onFill(hcFill5, "white") }
+            color: parent.on ? dlg.th.brand : "transparent"
+            border.color: parent.on ? dlg.th.brand : dlg.faint; border.width: 1
+            FluentIcon { visible: pickCircle.on; anchors.centerIn: parent; size: 12; name: "checkmark-12"; color: dlg.th.onFill(hcFill5, "white") }
         }
     }
 
@@ -1392,7 +1396,7 @@ Popup {
         return ({ edit: "edit-16", comment: "comment-16", commentResponse: "arrow-reply-16", share: "share-16", mention: "mention-16" })[kind] || "edit-16"
     }
     function activityText(r) {
-        const esc = s => theme.esc(s || "")
+        const esc = s => dlg.th.esc(s || "")
         const t = esc(r.activity).replace("{0}", "<b>" + esc(r.activity_user) + "</b>")
         return r.activity_time ? t + " · " + esc(r.activity_time) : t
     }

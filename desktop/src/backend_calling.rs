@@ -208,6 +208,9 @@ pub mod qobject {
         /// for it: "deniedFromLobby", "notAdmittedForLongTime", "removed"
         /// or "".
         #[qproperty(QString, call_end_reason)]
+        /// Who answered the call on another device or line, for the
+        /// "acceptedElsewhere" end screen ("" when Teams doesn't say who).
+        #[qproperty(QString, call_answered_by)]
         /// The meeting's options as Teams' Controls menu reads them:
         /// {options: [...] (name, type, values, currentValue, isDisabled),
         /// error} or "" before they load.
@@ -373,6 +376,14 @@ pub mod qobject {
         /// {key, transcript, confidence, durationS, audio (its file),
         /// isRead}; {key, error} when it can't be read; empty before.
         #[qproperty(QString, voicemail_json)]
+        /// The recap of the call the Calls history's Details show
+        /// (TASK-0630): {key (its call id), recap (recordings, transcript,
+        /// subject...) or null}; empty before.
+        #[qproperty(QString, call_recap_json)]
+        /// The Transfer the call dialog's people (TASK-0622): {people:
+        /// Teams' zero-query suggestions ({id, name, sub, guest}),
+        /// suggested: Teams' Suggested list ({id, name})}; empty before.
+        #[qproperty(QString, transfer_people_json)]
         type CallBackend = super::CallRust;
     }
 
@@ -1483,6 +1494,20 @@ pub mod qobject {
         /// and its audio, into voicemail_json.
         #[qinvokable]
         fn load_voicemail(self: Pin<&mut CallBackend>, internet_message_id: &QString);
+        /// Read a call's recap (its recording and transcript cards) from
+        /// its chat (a 1:1 call's: the chat with `peer_mri`), into
+        /// call_recap_json.
+        #[qinvokable]
+        fn load_call_recap(
+            self: Pin<&mut CallBackend>,
+            thread_id: &QString,
+            peer_mri: &QString,
+            call_id: &QString,
+        );
+        /// Read the Transfer the call dialog's people into
+        /// transfer_people_json.
+        #[qinvokable]
+        fn load_transfer_people(self: Pin<&mut CallBackend>);
         /// Report a call to Microsoft (Teams' Report a concern); `reported`
         /// is the other person's MRI, empty for a group call.
         #[qinvokable]
@@ -1880,6 +1905,9 @@ pub(crate) fn set_call_notes_url(v: QString) {
 pub(crate) fn set_call_end_reason(v: QString) {
     CALL.with(|o| o.set_call_end_reason(v));
 }
+pub(crate) fn set_call_answered_by(v: QString) {
+    CALL.with(|o| o.set_call_answered_by(v));
+}
 pub(crate) fn set_call_controls_json(v: QString) {
     CALL.with(|o| o.set_call_controls_json(v));
 }
@@ -2245,6 +2273,7 @@ pub struct CallRust {
     other_device_call_json: QString,
     call_notes_url: QString,
     call_end_reason: QString,
+    call_answered_by: QString,
     call_controls_json: QString,
     ddv_json: QString,
     voice_isolation_json: QString,
@@ -2426,6 +2455,8 @@ pub struct CallRust {
     pub(super) incoming_video_off: bool,
     calls_json: QString,
     voicemail_json: QString,
+    call_recap_json: QString,
+    transfer_people_json: QString,
 }
 
 impl Drop for CallRust {
@@ -3545,6 +3576,11 @@ impl qobject::CallBackend {
         }
         calling::set_call_state(QString::from("connecting"));
         let qt = self.qt_thread();
+        // Leave while the answer is on its way (it waits for the push
+        // channel while that reconnects, TASK-0803) withdraws it, as Leave
+        // withdraws a call being placed.
+        let (leave, mut left) = tokio::sync::oneshot::channel();
+        let answering_id = set_cancel_placing(leave);
         // The call accepted: only it is answered (while its probe finishes,
         // it may hang up and another ring in its place).
         let accepted = self.rust().call_ids.ringing.clone();
@@ -3556,10 +3592,12 @@ impl qobject::CallBackend {
             if let Some(other) = slot.ringing.as_ref()
                 && accepted.as_ref() != Some(&call_waiting::waiting_key(other))
             {
+                clear_cancel_placing(answering_id);
                 tracing::info!("the call accepted isn't the one ringing now; not answered");
                 return;
             }
             let Some(call) = slot.ringing.take() else {
+                clear_cancel_placing(answering_id);
                 // A waiting call accepted that ended meanwhile: back to the
                 // call it was accepted over.
                 if call_waiting::restore(&qt, &mut slot) {
@@ -3573,15 +3611,35 @@ impl qobject::CallBackend {
                 .replacement_muted
                 .take()
                 .is_some_and(|k| k == call_waiting::waiting_key(&call));
+            // Its answer is out: another device taking it first now ends
+            // our window on "Call was answered by …".
+            slot.answering = Some(call.call_id().unwrap_or_default());
+            slot.answer_lost = false;
             drop(slot);
             // The meeting's roster from the attach (a room invited into a
             // meeting: what is presented there already).
             let initial_roster = call.initial_roster_event();
             let result = async {
                 let auth = CallAuth::load().await?;
-                auth.answer(call, with_video, !muted).await
+                auth.answer_unless_left(call, with_video, !muted, &mut left)
+                    .await
             }
             .await;
+            // Left after the wait, while the answer went out: the answered
+            // call is hung up, never taken on (its window has ended).
+            let withdrawn = left_while_answering(&mut left);
+            clear_cancel_placing(answering_id);
+            let result = match result {
+                Ok(active) if withdrawn => {
+                    tracing::info!("left while the call was answered; hanging it up");
+                    let ended = async { CallAuth::load().await?.hang_up(active).await }.await;
+                    if let Err(e) = ended {
+                        tracing::warn!("hang up failed: {}", short_error(&e));
+                    }
+                    Err(anyhow::anyhow!("Call cancelled"))
+                }
+                result => result,
+            };
             match result {
                 Ok(mut active) => {
                     let has_audio = active.has_audio();
@@ -3629,7 +3687,11 @@ impl qobject::CallBackend {
                             }
                         });
                     }
-                    call_slot().lock().await.active = Some(active);
+                    {
+                        let mut slot = call_slot().lock().await;
+                        slot.answering = None;
+                        slot.active = Some(active);
+                    }
                     spawn_call_stats_logger(qt.clone());
                     // What roster updates before the answer said is
                     // presented (they can be newer than the attach's roster).
@@ -3676,11 +3738,26 @@ impl qobject::CallBackend {
                 }
                 Err(e) => {
                     let msg = short_error(&e);
-                    tracing::warn!("answer failed: {msg}");
+                    // Another device took it first: its end shows who (the
+                    // window ends there), not this failure.
+                    if answer_lost(teams_cli::calling::signaling::answer_refused_as_taken(&e)).await
+                    {
+                        tracing::info!("answer refused, the call taken elsewhere: {msg}");
+                        return;
+                    }
+                    // Left while it was answered: no error to show.
+                    let cancelled = call_was_cancelled(&e);
+                    if cancelled {
+                        tracing::info!("answer withdrawn: {msg}");
+                    } else {
+                        tracing::warn!("answer failed: {msg}");
+                    }
                     // A waiting call answered over a call: back to that call.
                     let restored = call_waiting::restore(&qt, &mut *call_slot().lock().await);
                     let _ = qt.queue(move |mut this| {
-                        core_status(QString::from(msg.as_str()));
+                        if !cancelled {
+                            core_status(QString::from(msg.as_str()));
+                        }
                         if !restored {
                             this.as_mut().end_call_ui();
                         }
@@ -4197,8 +4274,13 @@ impl qobject::CallBackend {
                     drop(slot);
                     let msg = short_error(&e);
                     tracing::info!("outgoing call ended: {msg}");
+                    // Hung up while it rang: not an error (Teams shows
+                    // none; OST showed "Call cancelled" in red, TASK-0785).
+                    let cancelled = call_was_cancelled(&e);
                     let _ = qt.queue(move |mut this| {
-                        core_status(QString::from(msg.as_str()));
+                        if !cancelled {
+                            core_status(QString::from(msg.as_str()));
+                        }
                         this.as_mut().end_call_ui();
                     });
                 }
@@ -4450,7 +4532,7 @@ impl qobject::CallBackend {
                     drop(slot);
                     tracing::info!("group call ended: {msg}");
                     let failed_kind = call_kind;
-                    let cancelled = format!("{e:#}").contains("Call cancelled");
+                    let cancelled = call_was_cancelled(&e);
                     let failed_chat = chat_id.clone();
                     let _ = qt.queue(move |mut this| {
                         // Cancelled from the pre-join (Cancel ended the
@@ -7965,7 +8047,9 @@ impl qobject::CallBackend {
         runtime().spawn(async move {
             let auth = answered_call_auth().await;
             let request = {
-                let slot = call_slot().lock().await;
+                let mut slot = call_slot().lock().await;
+                // (set before it goes out: its acceptance may come first)
+                slot.blind_transfer_out = !how.to_voicemail && !how.ring_back;
                 match (slot.active.as_ref(), slot.outgoing.as_ref()) {
                     (Some(call), _) => {
                         loaded_auth(&auth).map(|auth| call.transfer_request(auth, &target, &how))
@@ -7978,6 +8062,9 @@ impl qobject::CallBackend {
                 Ok(request) => request.await,
                 Err(e) => Err(e),
             };
+            if result.is_err() {
+                call_slot().lock().await.blind_transfer_out = false;
+            }
             if let Err(e) = &result {
                 tracing::warn!("transfer: {}", short_error(e));
             }
@@ -8132,6 +8219,9 @@ impl qobject::CallBackend {
             if action != Action::SendTransfer {
                 return;
             }
+            // A consult transfer ends on its completion, not its acceptance
+            // (Teams' ConsultativeTransfer).
+            slot.blind_transfer_out = false;
             // Teams' Transferring state for the held call (its outcome comes
             // back on transferCompletion).
             let _ = qt.queue(|_| calling::set_call_transfer("transferring"));
@@ -8950,42 +9040,53 @@ impl qobject::CallBackend {
         let qt = self.qt_thread();
         let thread = thread.to_string();
         runtime().spawn(async move {
+            // The join's answer names the meeting's full link (its
+            // organizer and tenant) and subject, as Teams takes them from
+            // the meeting's details: Controls works even when the chat
+            // can't be read (throttled).
+            let joined = call_slot()
+                .lock()
+                .await
+                .outgoing
+                .as_ref()
+                .and_then(|c| c.meeting_info());
+            let join_link = joined.as_ref().and_then(|i| {
+                outgoing::MeetingLink::for_chat(&thread, &i.full_join_url, &i.organizer_id, &i.tenant_id)
+            });
+            let join_title = joined.map(|i| i.title).filter(|t| !t.is_empty());
             let props = async {
                 let client = TeamsClient::new().await?;
                 api::tab_add::thread_properties(&client, &thread).await
             }
             .await;
-            let props = match props {
-                Ok(p) => p,
+            let (topic, link) = match props {
+                Ok(props) => {
+                    let topic = props["topic"]
+                        .as_str()
+                        .filter(|t| !t.is_empty())
+                        .map(str::to_string);
+                    // The chat's `meeting` property (JSON in a string):
+                    // its join link, else the organizer and tenant.
+                    let meeting: serde_json::Value = props["meeting"]
+                        .as_str()
+                        .and_then(|m| serde_json::from_str(m).ok())
+                        .unwrap_or_default();
+                    let s = |k: &str| meeting[k].as_str().unwrap_or_default();
+                    (
+                        topic.or(join_title),
+                        join_link.or_else(|| {
+                            outgoing::MeetingLink::for_chat(&thread, s("meetingJoinUrl"), s("organizerId"), s("tenantId"))
+                        }),
+                    )
+                }
                 Err(e) => {
-                    tracing::info!("meeting chat properties: {}", short_error(&e));
-                    return;
+                    tracing::info!(from_join = join_link.is_some(), "meeting chat properties: {}", short_error(&e));
+                    (join_title, join_link)
                 }
             };
-            let topic = props["topic"]
-                .as_str()
-                .filter(|t| !t.is_empty())
-                .map(str::to_string);
-            // The chat's `meeting` property (JSON in a string): its join
-            // link, else the organizer and tenant to make one.
-            let meeting: serde_json::Value = props["meeting"]
-                .as_str()
-                .and_then(|m| serde_json::from_str(m).ok())
-                .unwrap_or_default();
-            let link = meeting["meetingJoinUrl"]
-                .as_str()
-                .and_then(outgoing::MeetingLink::parse)
-                .filter(|l| l.thread_id == thread && l.organizer_id.is_some())
-                .or_else(|| {
-                    let (o, t) = (meeting["organizerId"].as_str()?, meeting["tenantId"].as_str()?);
-                    Some(outgoing::MeetingLink {
-                        thread_id: thread.clone(),
-                        message_id: "0".into(),
-                        organizer_id: Some(o.to_string()),
-                        tenant_id: Some(t.to_string()),
-                        meeting_data: None,
-                    })
-                });
+            if topic.is_none() && link.is_none() {
+                return;
+            }
             let _ = qt.queue(move |mut this| {
                 if calling::call_thread_id().to_string() != thread {
                     return;
@@ -10647,6 +10748,49 @@ impl qobject::CallBackend {
         });
     }
 
+    /// Teams' people picker in the Transfer the call dialog (26334, the
+    /// add-participant picker): before anything is typed, Teams' zero-query
+    /// people (the top-N list the new chat form shows, with its second line:
+    /// the uppercase alias, a guest's address; Guest tagged); you're left
+    /// out. Teams' Suggested list comes from your pinned items
+    /// ([`api::search::suggested_transfer_targets`]), read from its calling
+    /// store's user preferences (`myUserPreferencesStore.getUserPreferences()
+    /// .pinned`). In 26304 that store's query (`Mi`) never asks for
+    /// `pinned` (it is only in the store's defaults, `{}`), so Teams' list is
+    /// always empty, and so is OST's.
+    pub fn load_transfer_people(self: Pin<&mut Self>) {
+        let (my_mail, my_name) = (
+            core_get(|b| b.user_mail().clone()).to_string(),
+            core_get(|b| b.user_name().clone()).to_string(),
+        );
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let people = async {
+                let client = TeamsClient::new().await?;
+                let me = client.object_id().unwrap_or_default();
+                api::search::zero_state_people(&me, &my_mail, &my_name).await
+            }
+            .await
+            .unwrap_or_else(|e| {
+                tracing::debug!("transfer people: {}", short_error(&e));
+                Vec::new()
+            });
+            let rows: Vec<serde_json::Value> = people
+                .iter()
+                .filter(|p| p["you"] != true)
+                .map(|p| {
+                    let name = p["plain_name"].as_str().or(p["name"].as_str()).unwrap_or_default();
+                    serde_json::json!({ "id": p["oid"], "name": name, "sub": p["sub"], "guest": p["guest"] == true })
+                })
+                .collect();
+            let text = serde_json::json!({ "people": rows, "suggested": [] }).to_string();
+            let _ = qt.queue(move |mut this| {
+                this.as_mut()
+                    .set_transfer_people_json(QString::from(text.as_str()))
+            });
+        });
+    }
+
     pub fn load_voicemail(self: Pin<&mut Self>, internet_message_id: &QString) {
         // Only the voicemail asked for last is shown: an earlier one that
         // finishes later neither writes the audio file nor replaces it.
@@ -10708,6 +10852,94 @@ impl qobject::CallBackend {
             let _ = qt.queue(move |mut this| {
                 this.as_mut()
                     .set_voicemail_json(QString::from(text.as_str()))
+            });
+        });
+    }
+
+    pub fn load_call_recap(
+        self: Pin<&mut Self>,
+        thread_id: &QString,
+        peer_mri: &QString,
+        call_id: &QString,
+    ) {
+        // Each Calls view (the main window's, a popped-out one) keeps the
+        // answer for the call it shows, by its key; none is dropped here.
+        let key = call_id.to_string();
+        let thread = thread_id.to_string();
+        let peer = peer_mri.to_string();
+        // (Every call gets Teams' Copilot area; only a call with a chat can
+        // have a recording.)
+        if key.is_empty() {
+            let text = serde_json::json!({ "key": key, "recap": null }).to_string();
+            self.set_call_recap_json(QString::from(text.as_str()));
+            return;
+        }
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let found = async {
+                let client = TeamsClient::new().await?;
+                // Teams' Copilot area (every call's Details): Copilot by the
+                // licence (useAIFeatureLicense for CallSummary, as OST's
+                // other Copilot entry points read it), recap mode by Teams
+                // Premium's isTPManagement, then Calling's flags.
+                let license = api::ecs::license(&client).await;
+                let flag = |k: &str| {
+                    license
+                        .as_ref()
+                        .and_then(|l| l.get(k))
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false)
+                };
+                let copilot = teams_cli::policy::current().copilot_allowed() && flag("isCopilot");
+                let calling = |k: &str| {
+                    api::ecs::setting("calling", k)
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false)
+                };
+                let area = call_summary_copilot(copilot, flag("isTPManagement"), calling);
+                let new_recap = new_calls_recap_available(copilot, flag("isTPManagement"), calling);
+                // A 1:1 call's log names no chat: it's the 1:1 chat with
+                // its person.
+                let thread = if thread.is_empty() {
+                    let oid = |m: &str| m.rsplit(':').next().unwrap_or_default().to_string();
+                    let me = oid(&client.self_mri().unwrap_or_default());
+                    teams_cli::calling::outgoing::one_to_one_chat_id(&me, &oid(&peer))
+                        .unwrap_or_default()
+                } else {
+                    thread
+                };
+                let recap = if thread.is_empty() {
+                    None
+                } else {
+                    match api::messages::call_recap(&client, &thread, &key).await {
+                        Ok(r) => r,
+                        Err(e) => {
+                            tracing::debug!("call recap: {}", short_error(&e));
+                            None
+                        }
+                    }
+                };
+                // Its thumbnail cached as a chat's recap card's is.
+                let mut view = api::messages::MessageView {
+                    id: format!("call-{key}"),
+                    recap,
+                    ..Default::default()
+                };
+                localize_recap(&client, &mut view).await;
+                anyhow::Ok(serde_json::json!({
+                    "key": key, "recap": view.recap, "copilot": area, "thread": thread,
+                    "newRecap": new_recap,
+                }))
+            }
+            .await
+            .unwrap_or_else(|e| {
+                tracing::debug!("call recap: {}", short_error(&e));
+                serde_json::json!({ "key": key, "recap": null })
+            });
+            let text = found.to_string();
+            let _ = qt.queue(move |mut this| {
+                this.as_mut()
+                    .set_call_recap_json(QString::from(text.as_str()))
             });
         });
     }
@@ -10882,6 +11114,112 @@ impl qobject::CallBackend {
     }
 }
 
+/// A transfer to us (Teams' transfer request): the call to the target is
+/// placed, the call we're transferred from hands over to it (its mute
+/// comes along), Teams is told how it went, and the window shows the new
+/// call. The decisions are in `calling_logic` (`transfer_call`,
+/// `transferred_peer`, the completion codes).
+pub(crate) async fn take_transfer(
+    qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    request: teams_cli::calling::incoming::TransferRequest,
+) {
+    let auth = match CallAuth::load().await {
+        Ok(a) => a,
+        Err(e) => {
+            tracing::warn!("transfer: {}", short_error(&e));
+            return;
+        }
+    };
+    let my_oid = teams_cli::config::Config::load()
+        .ok()
+        .and_then(|c| c.object_id())
+        .unwrap_or_default();
+    let (chat, extras) = calling_logic::transfer_call(&my_oid, &request);
+    let tag = outgoing::new_call_tag();
+    let (_cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
+    let result =
+        outgoing::place_transfer_call(&chat, &request.target_mri, &extras, &tag, cancel_rx).await;
+    match result {
+        Ok(call) => {
+            // The call we're transferred from: its mute goes with us (Teams
+            // keeps it; the window keeps showing it). First, before
+            // anything else waits, as it is now; again at the hand-over
+            // below, where a change made meanwhile counts.
+            let muted = call_slot().lock().await.shown_mute();
+            call.set_muted(muted);
+            tracing::info!(muted, "transferred call connected");
+            let e2ee = call.is_e2ee();
+            let e2ee_numbers = call.e2ee_numbers().join(" ");
+            let answered_by = call.answered_by().map(str::to_string);
+            let mut slot = call_slot().lock().await;
+            // The hand-over: the mute (the old call's, which the window
+            // controlled until now), the conversation told when muted; the
+            // calls we leave end on their own, their events not ours.
+            let muted = slot.transfer_hand_over();
+            let tell = call.take_over_mute(muted);
+            // Nothing of a share in it carries over to the new call.
+            shared_call_gone(&qt);
+            slot.outgoing = Some(call);
+            // The window shows it, queued while the slot is still ours: a
+            // mute change made from here on (toggle_mute works on the slot,
+            // then queues its own update) comes after this one, never
+            // under it.
+            let _ = qt.queue(move |_| calling::set_call_muted(muted));
+            drop(slot);
+            // Only now (the old call superseded, its events no longer ours,
+            // the new one in its place) tell the transferor: it leaves the
+            // old call on the acceptance (Teams' blind transfer), and its
+            // end must not end the call we now have.
+            if let Some(link) = &request.acceptance_link
+                && let Err(e) =
+                    teams_cli::calling::incoming::answer_transfer_request(&auth, link, None).await
+            {
+                tracing::warn!("transfer acceptance: {}", short_error(&e));
+            }
+            if let Some(link) = &request.completion_link
+                && let Err(e) = teams_cli::calling::incoming::answer_transfer_request(
+                    &auth,
+                    link,
+                    Some(calling_logic::TRANSFER_CONNECTED),
+                )
+                .await
+            {
+                tracing::warn!("transfer completion: {}", short_error(&e));
+            }
+            if let Err(e) = tell.await {
+                tracing::warn!("transferred call's mute state: {}", short_error(&e));
+            }
+            let name =
+                calling_logic::transferred_peer(&request.target_name, answered_by.as_deref());
+            let mri = request.target_mri.clone();
+            let _ = qt.queue(move |_| {
+                calling::set_call_continues(true);
+                calling::set_call_held(false);
+                calling::set_call_held_by_peer(false);
+                calling::set_call_e2ee(e2ee);
+                calling::set_call_e2ee_numbers(QString::from(e2ee_numbers.as_str()));
+                calling::set_call_peer(QString::from(name.as_str()));
+                calling::set_call_peer_id(QString::from(mri.as_str()));
+            });
+        }
+        Err(e) => {
+            tracing::warn!("transferred call failed: {}", short_error(&e));
+            // The call we were transferred from carries on (Teams'
+            // onTransferFailed keeps it); the failed leg's late events (its
+            // end, tagged) are its own, not the call shown's.
+            call_slot().lock().await.left_tags.push(tag.clone());
+            if let Some(link) = &request.completion_link {
+                let _ = teams_cli::calling::incoming::answer_transfer_request(
+                    &auth,
+                    link,
+                    Some(calling_logic::TRANSFER_FAILED),
+                )
+                .await;
+            }
+        }
+    }
+}
+
 /// `setVideoWidths`' JSON: `[[mri, px], …]` in the stage's order (or an
 /// object `{mri: px}`, unordered): the widths and the order.
 pub(crate) fn parse_video_widths(
@@ -10925,7 +11263,59 @@ pub(crate) fn sort_cameras(cameras: &mut [(String, i64, u32)], focus: &[String],
     });
 }
 
+/// Whether a call ended because we withdrew it (hung up while it rang:
+/// outgoing's 487 "Call cancelled"), which is no error to show.
+fn call_was_cancelled(e: &anyhow::Error) -> bool {
+    format!("{e:#}").contains("Call cancelled")
+}
+
+/// Whether Leave came for the call being answered: its cancel, kept as a
+/// placing call's, was sent (not merely dropped as the answer finished).
+fn left_while_answering(left: &mut tokio::sync::oneshot::Receiver<()>) -> bool {
+    left.try_recv().is_ok()
+}
+
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod cancelled_call_tests {
+    use super::{
+        CANCEL_PLACING_TESTS, call_was_cancelled, clear_cancel_placing, left_while_answering,
+        set_cancel_placing, take_cancel_placing,
+    };
+
+    #[test]
+    fn a_withdrawn_call_is_no_error() {
+        let e = anyhow::anyhow!("Call cancelled").context("outgoing call");
+        assert!(call_was_cancelled(&e));
+        assert!(!call_was_cancelled(&anyhow::anyhow!("486 Busy Here")));
+    }
+
+    /// A call being answered (waiting for the push channel, TASK-0803)
+    /// keeps its Leave as a placing call does: Leave takes and sends it,
+    /// and the answer is withdrawn; an answer nobody left isn't, and
+    /// clears its own Leave when it's done.
+    #[test]
+    fn leave_withdraws_a_call_being_answered() {
+        let _serial = CANCEL_PLACING_TESTS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let (leave, mut left) = tokio::sync::oneshot::channel();
+        let answering = set_cancel_placing(leave);
+        assert!(!left_while_answering(&mut left));
+        assert!(take_cancel_placing().is_some_and(|c| c.send(()).is_ok()));
+        assert!(left_while_answering(&mut left));
+        clear_cancel_placing(answering);
+
+        let (leave, mut left) = tokio::sync::oneshot::channel();
+        let answering = set_cancel_placing(leave);
+        clear_cancel_placing(answering);
+        assert!(take_cancel_placing().is_none());
+        assert!(!left_while_answering(&mut left));
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod stage_video_tests {
     use super::{parse_video_widths, sort_cameras};
 
@@ -10958,6 +11348,115 @@ mod stage_video_tests {
 /// before it rolls the change back.
 const HAND_CONFIRM_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// Teams' reply to a re-offer of ours (camera or screen). Returns false
+/// when it isn't one (some other mediaAnswer), so the event is handled as
+/// before.
+pub(crate) async fn reoffer_reply(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    reply: anyhow::Result<teams_cli::calling::incoming::ReofferAnswer>,
+) -> bool {
+    let generation = call_generation();
+    // The answer is taken by the call whose re-offer waits, at once (a
+    // token refresh for its acknowledgement is awaited only after, and the
+    // acknowledgement goes to that call only).
+    let mut guard = call_slot().lock().await;
+    let slot = &mut *guard;
+    let pending = slot.share_pending.take();
+    let Some(mut call) = MediaCall::of(slot).filter(|c| c.reoffer_pending()) else {
+        slot.share_pending = pending;
+        return false;
+    };
+    let answered = media_call_id(&call);
+    // The answer's acknowledgement link: acknowledged once the slot is let go.
+    let mut ack = None;
+    let outcome = match reply {
+        Ok(answer) => {
+            ack = answer.ack.clone();
+            call.take_reoffer_answer(&answer.sdp)
+        }
+        Err(e) => {
+            call.cancel_reoffer();
+            Err(e)
+        }
+    };
+    // What the UI shows afterwards: (camera, sharing), when they change.
+    // A camera that didn't start counts as Teams counts a busy camera.
+    let mut camera_start = false;
+    let step = outcome.map(|(change, taken)| calling_logic::reoffer_step(change, taken, pending));
+    let result: anyhow::Result<(Option<bool>, Option<bool>)> = match step {
+        Ok(ReofferStep::StartShare((capture, frames))) => call
+            .start_share(capture, frames)
+            .map(|()| (None, Some(true))),
+        Ok(ReofferStep::StartCamera) => {
+            camera_start = true;
+            call.set_camera(true).map(|()| (Some(true), None))
+        }
+        Ok(ReofferStep::Show(camera, sharing)) => Ok((camera, sharing)),
+        Ok(ReofferStep::Refused(why)) => Err(anyhow::anyhow!(why)),
+        Ok(ReofferStep::Unmixed { asked, taken }) => {
+            tracing::info!(asked, taken, "spatial audio: meeting audio renegotiated");
+            Ok((None, None))
+        }
+        Err(e) => Err(e),
+    };
+    // A meeting is told what our camera and sharing lines now do, as Teams
+    // does, so its roster shows them and others can ask for them.
+    drop(guard);
+    // The window shows it at once, for this call only (the call shown may
+    // change while the acknowledgement is out).
+    match result {
+        Ok((camera, sharing)) => {
+            tracing::info!(?camera, ?sharing, "media changed");
+            let _ = qt.queue(move |mut this| {
+                if call_generation() != generation {
+                    return;
+                }
+                if let Some(c) = camera {
+                    this.as_mut().show_call_camera(c);
+                }
+                if let Some(s) = sharing {
+                    calling::set_call_sharing(s);
+                }
+            });
+            if sharing == Some(true) {
+                spawn_share_watch(qt.clone());
+            }
+        }
+        Err(e) if camera_start => {
+            let _ = qt.queue(move |mut this| {
+                if call_generation() == generation {
+                    this.as_mut().camera_start_failed(&e);
+                }
+            });
+        }
+        Err(e) => {
+            tracing::warn!("re-offer: {}", short_error(&e));
+            let _ = qt.queue(move |_| {
+                if call_generation() != generation {
+                    return;
+                }
+                calling::set_call_sharing(false);
+                core_status(QString::from(short_error(&e).as_str()));
+            });
+        }
+    }
+    if let Some(link) = ack {
+        let auth = answered_call_auth().await;
+        let ack = MediaCall::of(&mut *call_slot().lock().await)
+            .filter(|c| answered.is_some() && media_call_id(c) == answered)
+            .map(|c| c.acknowledge_answer_request(&auth, &link));
+        match ack {
+            Some(ack) => {
+                if let Err(e) = ack.await {
+                    tracing::warn!("re-offer: {}", short_error(&e));
+                }
+            }
+            None => tracing::info!("re-offer: the call changed before its answer was acknowledged"),
+        }
+    }
+    true
+}
+
 /// What the hand shows once the roster says `roster` (raised or not)
 /// while `pending` (raised, turn) waits for confirmation: the pending
 /// state until the roster agrees, then the roster's. Returns (shown, the
@@ -10973,6 +11472,7 @@ pub(crate) fn hand_after_roster(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod hand_tests {
     use super::hand_after_roster;
 
@@ -10987,5 +11487,174 @@ mod hand_tests {
         assert_eq!(hand_after_roster(true, Some((true, 1))), (true, None));
         // Nothing pending: the roster's state (lowered by an organizer).
         assert_eq!(hand_after_roster(false, None), (false, None));
+    }
+}
+
+/// Teams' Copilot area in a call's History details (26304, 187223's `fn`
+/// and the context it reads): which button shows and what it opens.
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub(crate) struct CallSummaryCopilot {
+    /// "copilot", "recap", or "" for none.
+    pub button: &'static str,
+    /// What the button opens: "details" (the call's Copilot in Details, its
+    /// `rn` pane; in recap mode its recap) or "bizChat" (Microsoft 365
+    /// Copilot for the call).
+    pub opens: &'static str,
+    /// A second button opening Microsoft 365 Copilot for the call
+    /// (meeting_collab_recap_m365_copilot_button).
+    pub m365: bool,
+    /// Teams shows its newer container (`un`, enableNewCallsRecap2) instead.
+    pub newer: bool,
+}
+
+/// The rule: Teams' context gives isCopilotEnabled (the licence) and
+/// isCopilotRecapModeEnabled (isTPManagement and Calling's
+/// enableCopilotRecapInCallSummary). With enableNewCallsRecap2 and either,
+/// the newer container shows instead. Otherwise a Copilot user gets
+/// "Copilot": Microsoft 365 Copilot when enableBizChatCopilotForCallingDetails
+/// is on and enableBizChatM365CopilotForCallDetails off, else the Copilot
+/// pane, plus the Microsoft 365 Copilot button when that second flag is on.
+/// A user in recap mode without Copilot gets "Recap" while
+/// enableNewCallsRecap is off. Anyone else gets nothing.
+pub(crate) fn call_summary_copilot(
+    copilot: bool,
+    tp_management: bool,
+    calling: impl Fn(&str) -> bool,
+) -> CallSummaryCopilot {
+    let recap_mode = tp_management && calling("enableCopilotRecapInCallSummary");
+    let none = CallSummaryCopilot {
+        button: "",
+        opens: "",
+        m365: false,
+        newer: false,
+    };
+    if calling("enableNewCallsRecap2") && (copilot || recap_mode) {
+        return CallSummaryCopilot {
+            newer: true,
+            ..none
+        };
+    }
+    if copilot {
+        let m365 = calling("enableBizChatM365CopilotForCallDetails");
+        let biz = !m365 && calling("enableBizChatCopilotForCallingDetails");
+        return CallSummaryCopilot {
+            button: "copilot",
+            opens: if biz { "bizChat" } else { "details" },
+            m365,
+            newer: false,
+        };
+    }
+    if recap_mode && !calling("enableNewCallsRecap") {
+        return CallSummaryCopilot {
+            button: "recap",
+            opens: "details",
+            ..none
+        };
+    }
+    none
+}
+
+/// Whether Teams' newer recap shows a call's recording in its History
+/// details (26304 context `isNewCallsRecapAvailable`: Copilot or Teams
+/// Premium's isTPManagement, with Calling's enableNewCallsRecap): the
+/// recording's chat card. Otherwise its older "Recording and transcript"
+/// section (187223 `vt`): the recording and transcript tiles.
+pub(crate) fn new_calls_recap_available(
+    copilot: bool,
+    tp_management: bool,
+    calling: impl Fn(&str) -> bool,
+) -> bool {
+    (copilot || tp_management) && calling("enableNewCallsRecap")
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod call_summary_copilot_tests {
+    use super::*;
+
+    /// The newer recap (the chat card) needs Copilot or Teams Premium, and
+    /// Calling's enableNewCallsRecap: ost-test1 (Copilot) saw the card,
+    /// ost-test2 (neither) the older section (2026-12-13).
+    #[test]
+    fn the_newer_recap_needs_copilot_or_premium() {
+        let on = |k: &str| k == "enableNewCallsRecap";
+        let off = |_: &str| false;
+        assert!(new_calls_recap_available(true, false, on));
+        assert!(new_calls_recap_available(false, true, on));
+        assert!(!new_calls_recap_available(false, false, on));
+        assert!(!new_calls_recap_available(true, true, off));
+    }
+
+    /// One case of Teams' rule: the licence, isTPManagement and the Calling
+    /// flags on, and what shows.
+    struct Case {
+        copilot: bool,
+        tp: bool,
+        on: &'static [&'static str],
+        button: &'static str,
+        opens: &'static str,
+        m365: bool,
+        newer: bool,
+    }
+
+    const fn case(
+        copilot: bool,
+        tp: bool,
+        on: &'static [&'static str],
+        button: &'static str,
+        opens: &'static str,
+        m365: bool,
+        newer: bool,
+    ) -> Case {
+        Case {
+            copilot,
+            tp,
+            on,
+            button,
+            opens,
+            m365,
+            newer,
+        }
+    }
+
+    const BIZ: &str = "enableBizChatCopilotForCallingDetails";
+    const M365: &str = "enableBizChatM365CopilotForCallDetails";
+    const RECAP: &str = "enableCopilotRecapInCallSummary";
+    const NEW: &str = "enableNewCallsRecap";
+    const NEW2: &str = "enableNewCallsRecap2";
+
+    /// Teams' rule over the licence, recap mode and Calling's flags.
+    #[test]
+    fn the_details_copilot_area_follows_teams_rule() {
+        let cases = [
+            // Copilot, no flags.
+            case(true, false, &[], "copilot", "details", false, false),
+            // ost-test1 on testpc1 (2026-12-12/13): one "Copilot" button,
+            // opening Microsoft 365 Copilot for the call.
+            case(true, false, &[BIZ], "copilot", "bizChat", false, false),
+            case(true, false, &[M365], "copilot", "details", true, false),
+            case(true, false, &[BIZ, M365], "copilot", "details", true, false),
+            // Copilot with recap mode too: still Copilot.
+            case(true, true, &[RECAP], "copilot", "details", false, false),
+            // Recap mode without Copilot: Recap, unless enableNewCallsRecap.
+            case(false, true, &[RECAP], "recap", "details", false, false),
+            case(false, true, &[RECAP, NEW], "", "", false, false),
+            // Teams Premium without Calling's recap flag: no recap mode.
+            case(false, true, &[], "", "", false, false),
+            // Neither.
+            case(false, false, &[RECAP, BIZ], "", "", false, false),
+            // The newer container takes over for Copilot or recap mode only.
+            case(true, false, &[NEW2], "", "", false, true),
+            case(false, true, &[NEW2, RECAP], "", "", false, true),
+            case(false, false, &[NEW2], "", "", false, false),
+        ];
+        for (i, c) in cases.iter().enumerate() {
+            let got = call_summary_copilot(c.copilot, c.tp, |k| c.on.contains(&k));
+            assert_eq!(
+                (got.button, got.opens, got.m365, got.newer),
+                (c.button, c.opens, c.m365, c.newer),
+                "case {i}"
+            );
+        }
     }
 }

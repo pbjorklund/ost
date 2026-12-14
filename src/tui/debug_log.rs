@@ -83,6 +83,7 @@ impl DebugLogState {
 
     /// Get the current line count.
     #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
     pub fn line_count(&self) -> usize {
         self.lines.len()
     }
@@ -154,6 +155,7 @@ fn colorize_log_line(line: &str) -> Line<'static> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

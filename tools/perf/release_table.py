@@ -63,6 +63,10 @@ def main():
                 if not line.strip():
                     continue
                 r = json.loads(line)
+                # An idle run during which the account did something
+                # (ost_bench's "valid": false) doesn't count.
+                if r.get("valid") is False:
+                    continue
                 m = RENAME.get(r["metric"], r["metric"])
                 warm_only = ("startup_warm", "qml_ready", "first_frame")
                 if r.get("client") == "ost" and r.get("mode") == "warm" and not m.startswith(warm_only):

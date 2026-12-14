@@ -334,9 +334,24 @@ async fn teams_to_join_are_suggested_found_and_joined() {
     let sent = server.requests_to(&format!("{MT}/beta/teams/joinByCode"));
     assert_eq!(
         sent[0].query("restrictJoinToPublicTeam").as_deref(),
-        Some("false")
+        Some("true")
     );
     assert_eq!(sent[0].json(), json!("abc123"));
+
+    // Teams' reply today: the JoinTeamInfo in `value` (a private team's,
+    // as Teams web got it on 2026-12-13), returned unwrapped.
+    server.json(
+        "POST",
+        &format!("{MT}/beta/teams/joinByCode"),
+        200,
+        json!({"value": {"isTeamOwnerApprovalRequired": true, "objectId": "19:t@thread.tacv2", "displayName": "OST TEST private",
+                         "accessType": "Private", "skypeThreadId": "19:t@thread.tacv2", "description": "d", "siteInfo": {"groupId": "g-p"}},
+               "type": "Microsoft.Teams.MiddleTier.TeamsAndChannels.Contracts.Models.JoinTeamInfo"}),
+    );
+    let v = join_by_code(&client, "priv123").await.unwrap();
+    assert_eq!(v["isTeamOwnerApprovalRequired"], true);
+    assert_eq!(v["displayName"], "OST TEST private");
+    assert_eq!(v["siteInfo"]["groupId"], "g-p");
 
     server.json(
         "POST",

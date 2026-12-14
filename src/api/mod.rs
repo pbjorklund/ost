@@ -287,6 +287,7 @@ pub async fn list_teams() -> Result<()> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod path_segment_tests {
     use super::path_segment;
 
@@ -311,6 +312,7 @@ mod path_segment_tests {
 mod net_tests;
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tag_attr_tests {
     use super::tag_attr;
 
@@ -335,3 +337,7 @@ mod tag_attr_tests {
         assert_eq!(tag_attr("", "src"), None);
     }
 }
+
+#[cfg(test)]
+#[path = "mod_tag_attr_tests.rs"]
+mod tag_attr_edge_tests;

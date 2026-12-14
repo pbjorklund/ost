@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -24,6 +25,8 @@ import QtQuick.Controls.Basic
 // - Analytics: AnalyticsView.
 Rectangle {
     id: page
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property string teamId: ""
     property string teamName: ""
     property string channelId: ""
@@ -47,7 +50,7 @@ Rectangle {
     signal manageChannel(string channelId)
     signal teamAnalytics(string teamId)
     signal workflows(string channelId)
-    color: theme.pick("#FFFFFF", "#292929", "#000000")
+    color: page.th.pick("#FFFFFF", "#292929", "#000000")
 
     function loadModeration() {
         generalSetting = -1
@@ -93,7 +96,7 @@ Rectangle {
     Rectangle {
         id: header
         width: parent.width; height: 61
-        color: theme.pick("#FFFFFF", "#292929", "#000000")
+        color: page.th.pick("#FFFFFF", "#292929", "#000000")
         Avatar {
             x: 20; y: 14.2
             size: 32; square: true; squareRadius: 4
@@ -107,9 +110,9 @@ Rectangle {
             width: Math.min(implicitWidth, parent.width * 0.35); elide: Text.ElideRight
             textFormat: Text.PlainText
             text: page.channel.general ? qsTr("General") : (page.channel.name || "")
-            font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold
+            font.family: page.th.font; font.pixelSize: 18; font.weight: Font.Bold
             lineHeight: 24; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: page.th.text
         }
         Row {
             x: title.x + title.width + 2; y: 2; height: 56.3
@@ -132,15 +135,15 @@ Rectangle {
                         x: 8; y: 16.2
                         textFormat: Text.PlainText
                         text: tabItem.modelData[1]
-                        font.family: theme.font; font.pixelSize: 14; font.weight: tabItem.sel ? Font.DemiBold : Font.Normal
+                        font.family: page.th.font; font.pixelSize: 14; font.weight: tabItem.sel ? Font.DemiBold : Font.Normal
                         lineHeight: 20; lineHeightMode: Text.FixedHeight
-                        color: tabItem.sel ? theme.text : theme.textStrong
+                        color: tabItem.sel ? page.th.text : page.th.textStrong
                     }
                     Rectangle {
                         visible: tabItem.sel
                         x: 8; width: tabText.implicitWidth; height: 3; radius: 1.5
                         anchors.bottom: parent.bottom
-                        color: theme.brand
+                        color: page.th.brand
                     }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: page.tab = tabItem.modelData[0] }
@@ -153,14 +156,14 @@ Rectangle {
         Rectangle {
             id: moreButton
             x: parent.width - 39; y: 18.2; width: 32; height: 24; radius: 4
-            color: moreHover.hovered ? theme.hover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: theme.onFill(moreButton, channelMenu.menu.opened ? theme.brand : theme.textStrong) }
+            color: moreHover.hovered ? page.th.hover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: page.th.onFill(moreButton, channelMenu.menu.opened ? page.th.brand : page.th.textStrong) }
             HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: channelMenu.show(moreButton, moreButton.width - channelMenu.menu.implicitWidth, moreButton.height) }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("More options")
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: page.th.divider }
     }
     ChannelMenu {
         id: channelMenu
@@ -229,23 +232,23 @@ Rectangle {
                         width: Math.min(380, parent.width - 38); elide: Text.ElideRight
                         textFormat: Text.PlainText
                         text: page.channel.general ? qsTr("General") : (page.channel.name || "")
-                        font.family: theme.font; font.pixelSize: 28; font.weight: Font.DemiBold
+                        font.family: page.th.font; font.pixelSize: 28; font.weight: Font.DemiBold
                         lineHeight: 36; lineHeightMode: Text.FixedHeight
-                        color: theme.text
+                        color: page.th.text
                     }
                     Rectangle {
                         x: 38; y: 66
                         width: layoutText.implicitWidth + 16; height: 25.3; radius: 4
-                        color: theme.pick("#E6E6E6", "#3D3D3D", "#000000")
-                        border.color: theme.stroke; border.width: 0.67
-                        Text { id: layoutText; anchors.centerIn: parent; text: page.channel.layout === "Conversational" ? qsTr("Threads") : qsTr("Posts"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+                        color: page.th.pick("#E6E6E6", "#3D3D3D", "#000000")
+                        border.color: page.th.stroke; border.width: 0.67
+                        Text { id: layoutText; anchors.centerIn: parent; text: page.channel.layout === "Conversational" ? qsTr("Threads") : qsTr("Posts"); font.family: page.th.font; font.pixelSize: 14; color: page.th.textSecondary }
                     }
                     Rectangle {
                         id: hcFill1
                         x: 38; y: 106.3
                         width: 96; height: 31.3; radius: 4
-                        color: editHover.hovered ? theme.brandHover : theme.brandFill
-                        Text { anchors.centerIn: parent; text: qsTr("Edit"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill1, "white") }
+                        color: editHover.hovered ? page.th.brandHover : page.th.brandFill
+                        Text { anchors.centerIn: parent; text: qsTr("Edit"); font.family: page.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: page.th.onFill(hcFill1, "white") }
                         HoverHandler { id: editHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: editDialog.start(page.channel) }
                         Accessible.role: Accessible.Button
@@ -271,7 +274,7 @@ Rectangle {
                 Item {
                     visible: page.general
                     width: parent.width; height: 148.7
-                    Text { x: 38; y: 2; text: qsTr("General Channel:"); font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                    Text { x: 38; y: 2; text: qsTr("General Channel:"); font.family: page.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: page.th.text }
                     Column {
                         x: 38; y: 24
                         spacing: -4
@@ -301,12 +304,12 @@ Rectangle {
                     id: shareAction
                     height: 32; radius: 4
                     width: actionRow.implicitWidth + 16
-                    color: actHover.hovered ? theme.hover : "transparent"
+                    color: actHover.hovered ? page.th.hover : "transparent"
                     Row {
                         id: actionRow
                         x: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 8
-                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 20; name: page.channelType === 2 ? "share-20" : "add-20"; color: theme.onFill(shareAction, theme.text) }
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: page.channelType === 2 ? qsTr("Share with people") : qsTr("Add member"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(shareAction, theme.text) }
+                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; size: 20; name: page.channelType === 2 ? "share-20" : "add-20"; color: page.th.onFill(shareAction, page.th.text) }
+                        Text { anchors.verticalCenter: parent.verticalCenter; text: page.channelType === 2 ? qsTr("Share with people") : qsTr("Add member"); font.family: page.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: page.th.onFill(shareAction, page.th.text) }
                     }
                     HoverHandler { id: actHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: page.share("people") }
@@ -317,8 +320,8 @@ Rectangle {
                     id: shareChevron
                     visible: page.channelType === 2
                     x: shareAction.width; width: 24; height: 32; radius: 4
-                    color: chevHover.hovered ? theme.hover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; size: 16; name: "chevron-down-20"; color: theme.onFill(shareChevron, theme.textStrong) }
+                    color: chevHover.hovered ? page.th.hover : "transparent"
+                    FluentIcon { anchors.centerIn: parent; size: 16; name: "chevron-down-20"; color: page.th.onFill(shareChevron, page.th.textStrong) }
                     HoverHandler { id: chevHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { shareMenu.parent = shareAction; shareMenu.x = 0; shareMenu.y = shareAction.height + 4; shareMenu.open() } }
                     Accessible.role: Accessible.Button
@@ -332,12 +335,12 @@ Rectangle {
                 Rectangle {
                     anchors.right: parent.right
                     width: 280; height: 32; radius: 4
-                    color: theme.input; border.width: 0.67; border.color: memberSearch.activeFocus ? theme.brand : theme.stroke
+                    color: page.th.input; border.width: 0.67; border.color: memberSearch.activeFocus ? page.th.brand : page.th.stroke
                     TextInput {
                         id: memberSearch
                         x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
-                        font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true
-                        Text { visible: !memberSearch.text; text: qsTr("Search members"); font: memberSearch.font; color: theme.textSecondary }
+                        font.family: page.th.font; font.pixelSize: 14; color: page.th.text; clip: true
+                        Text { visible: !memberSearch.text; text: qsTr("Search members"); font: memberSearch.font; color: page.th.textSecondary }
                         Accessible.name: qsTr("Search members")
                     }
                 }
@@ -359,9 +362,9 @@ Rectangle {
                     width: membersTab.width
                     Rectangle {
                         width: parent.width; height: 44; radius: 4
-                        color: msHover.hovered ? theme.hover : "transparent"
-                        FluentIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: memSec.open ? "chevron-down-20" : "chevron-right-20"; size: 20; color: theme.text }
-                        Text { x: 38; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: memSec.modelData[0]; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                        color: msHover.hovered ? page.th.hover : "transparent"
+                        FluentIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: memSec.open ? "chevron-down-20" : "chevron-right-20"; size: 20; color: page.th.text }
+                        Text { x: 38; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: memSec.modelData[0]; font.family: page.th.font; font.pixelSize: 14; color: page.th.text }
                         HoverHandler { id: msHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: memSec.open = !memSec.open }
                         Accessible.role: Accessible.Button
@@ -372,7 +375,7 @@ Rectangle {
                         width: parent.width; height: visible ? 40 : 0
                         Repeater {
                             model: [[qsTr("Name"), 0], [qsTr("Title"), 0.18], [qsTr("Location"), 0.36], [qsTr("Tags"), 0.54], [qsTr("Channel role"), 0.72]]
-                            Text { required property var modelData; x: 22 + (memSec.width - 44) * modelData[1]; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: modelData[0]; font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
+                            Text { required property var modelData; x: 22 + (memSec.width - 44) * modelData[1]; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: modelData[0]; font.family: page.th.font; font.pixelSize: 12; color: page.th.textStrong }
                         }
                     }
                     Repeater {
@@ -382,13 +385,13 @@ Rectangle {
                             required property var modelData
                             width: memSec.width; height: 52
                             Avatar { x: 22; anchors.verticalCenter: parent.verticalCenter; size: 32; name: mrow.modelData.name || ""; photoId: mrow.modelData.team ? "" : (mrow.modelData.mri || ""); square: !!mrow.modelData.team; squareRadius: 4 }
-                            Text { x: 64; anchors.verticalCenter: parent.verticalCenter; width: (memSec.width - 44) * 0.18 + 22 - 64 + 120; elide: Text.ElideRight; textFormat: Text.PlainText; text: mrow.modelData.name || ""; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                            Text { x: 64; anchors.verticalCenter: parent.verticalCenter; width: (memSec.width - 44) * 0.18 + 22 - 64 + 120; elide: Text.ElideRight; textFormat: Text.PlainText; text: mrow.modelData.name || ""; font.family: page.th.font; font.pixelSize: 14; color: page.th.text }
                             Text {
                                 x: 22 + (memSec.width - 44) * 0.72; anchors.verticalCenter: parent.verticalCenter
                                 text: mrow.modelData.team ? (mrow.modelData.host ? qsTr("Host team") : qsTr("Member team")) : mrow.modelData.owner ? qsTr("Owner") : mrow.modelData.guest ? qsTr("Guest") : qsTr("Member")
-                                font.family: theme.font; font.pixelSize: 14; color: theme.text
+                                font.family: page.th.font; font.pixelSize: 14; color: page.th.text
                             }
-                            Rectangle { anchors.bottom: parent.bottom; x: 16; width: parent.width - 32; height: 0.67; color: theme.divider }
+                            Rectangle { anchors.bottom: parent.bottom; x: 16; width: parent.width - 32; height: 0.67; color: page.th.divider }
                         }
                     }
                 }
@@ -402,19 +405,19 @@ Rectangle {
             x: 20; y: 20; width: flick.width - 40
             Item {
                 width: parent.width; height: 44
-                FluentIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: theme.text }
+                FluentIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: page.th.text }
                 Text {
                     x: 38; anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.PlainText
                     text: page.sentInvites.length === 1 ? qsTr("Sent invites (1 team)") : qsTr("Sent invites (%1 teams)").arg(page.sentInvites.length)
-                    font.family: theme.font; font.pixelSize: 14; color: theme.text
+                    font.family: page.th.font; font.pixelSize: 14; color: page.th.text
                 }
             }
             Item {
                 visible: page.sentInvites.length > 0
                 width: parent.width; height: 40
-                Text { x: 22; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Name"); font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
-                Text { x: 22 + (parent.width - 44) * 0.34; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Expires in"); font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
+                Text { x: 22; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Name"); font.family: page.th.font; font.pixelSize: 12; color: page.th.textStrong }
+                Text { x: 22 + (parent.width - 44) * 0.34; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Expires in"); font.family: page.th.font; font.pixelSize: 12; color: page.th.textStrong }
             }
             Repeater {
                 model: page.sentInvites
@@ -424,12 +427,12 @@ Rectangle {
                     readonly property var person: page.names[modelData.inviteeMri || ""] ? ({ name: page.names[modelData.inviteeMri] }) : null
                     width: invitesTab.width; height: 52
                     Avatar { x: 22; anchors.verticalCenter: parent.verticalCenter; size: 32; name: irow.person ? irow.person.name : ""; photoId: irow.modelData.inviteeMri || "" }
-                    Text { x: 64; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: irow.person ? irow.person.name : (irow.modelData.inviteeMri || ""); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Text { x: 64; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: irow.person ? irow.person.name : (irow.modelData.inviteeMri || ""); font.family: page.th.font; font.pixelSize: 14; color: page.th.text }
                     Text {
                         x: 22 + (parent.width - 44) * 0.34 + 16; anchors.verticalCenter: parent.verticalCenter
                         textFormat: Text.PlainText
                         text: { const d = Math.ceil(((Date.parse(irow.modelData.systemExpirationDateTime) || Date.now()) - Date.now()) / 86400000); return d > 0 ? qsTr("%1 days").arg(d) : "" }
-                        font.family: theme.font; font.pixelSize: 14; color: theme.text
+                        font.family: page.th.font; font.pixelSize: 14; color: page.th.text
                     }
                     // An invite the team owner accepted waits for this
                     // channel's owner (Teams' approve / deny).
@@ -443,9 +446,9 @@ Rectangle {
                                 id: ab
                                 required property var modelData
                                 width: 96; height: 31.3; radius: 4
-                                color: modelData[0] === "approve" ? (abh.hovered ? theme.brandHover : theme.brandFill) : (abh.hovered ? theme.menuHover : theme.surface)
-                                border.color: modelData[0] === "approve" ? "transparent" : theme.stroke; border.width: 0.67
-                                Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: ab.modelData[1]; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(ab, ab.modelData[0] === "approve" ? theme.textOnBrand : theme.text) }
+                                color: modelData[0] === "approve" ? (abh.hovered ? page.th.brandHover : page.th.brandFill) : (abh.hovered ? page.th.menuHover : page.th.surface)
+                                border.color: modelData[0] === "approve" ? "transparent" : page.th.stroke; border.width: 0.67
+                                Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: ab.modelData[1]; font.family: page.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: page.th.onFill(ab, ab.modelData[0] === "approve" ? page.th.textOnBrand : page.th.text) }
                                 HoverHandler { id: abh; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: chatBackend.channelAction("channel-invitation", page.teamId, page.channelId, JSON.stringify({ id: irow.modelData.id, action: ab.modelData[0] })) }
                                 Accessible.role: Accessible.Button
@@ -453,7 +456,7 @@ Rectangle {
                             }
                         }
                     }
-                    Rectangle { anchors.bottom: parent.bottom; x: 16; width: parent.width - 32; height: 0.67; color: theme.divider }
+                    Rectangle { anchors.bottom: parent.bottom; x: 16; width: parent.width - 32; height: 0.67; color: page.th.divider }
                 }
             }
         }
@@ -484,10 +487,10 @@ Rectangle {
         Rectangle {
             id: hcFill2
             width: parent.width; height: 44; radius: 4
-            color: secHover.hovered ? theme.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
-            FluentIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: sec.open ? "chevron-down-20" : "chevron-right-20"; size: 20; color: theme.onFill(hcFill2, theme.text) }
-            Text { id: secLabel; x: 38; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: sec.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill2, theme.text) }
-            Text { x: secLabel.x + secLabel.implicitWidth + 30; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: sec.hint; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill2, theme.textSecondary) }
+            color: secHover.hovered ? page.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
+            FluentIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: sec.open ? "chevron-down-20" : "chevron-right-20"; size: 20; color: page.th.onFill(hcFill2, page.th.text) }
+            Text { id: secLabel; x: 38; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: sec.label; font.family: page.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: page.th.onFill(hcFill2, page.th.text) }
+            Text { x: secLabel.x + secLabel.implicitWidth + 30; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: sec.hint; font.family: page.th.font; font.pixelSize: 14; color: page.th.onFill(hcFill2, page.th.textSecondary) }
             HoverHandler { id: secHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: sec.toggled() }
             Accessible.role: Accessible.Button
@@ -495,7 +498,7 @@ Rectangle {
         }
         Column { id: bodyCol; visible: sec.open; width: parent.width }
         Item { width: 1; height: sec.open ? 13 : 0 }
-        Rectangle { width: parent.width; height: 1; color: theme.divider }
+        Rectangle { width: parent.width; height: 1; color: page.th.divider }
     }
     component Radio: Item {
         id: rb
@@ -506,8 +509,8 @@ Rectangle {
         Rectangle {
             x: 8; y: 10; width: 16; height: 16; radius: 8
             color: "transparent"
-            border.color: rb.chosen ? theme.checkedFill : theme.textSecondary; border.width: 0.67
-            Rectangle { visible: rb.chosen; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: theme.brandFill }
+            border.color: rb.chosen ? page.th.checkedFill : page.th.textSecondary; border.width: 0.67
+            Rectangle { visible: rb.chosen; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: page.th.brandFill }
         }
         Text {
             id: rbText
@@ -515,8 +518,8 @@ Rectangle {
             width: Math.min(496, implicitWidth); wrapMode: Text.Wrap
             textFormat: Text.PlainText
             text: rb.label
-            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: rb.chosen ? theme.text : theme.textSecondary
+            font.family: page.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+            color: rb.chosen ? page.th.text : page.th.textSecondary
         }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler {

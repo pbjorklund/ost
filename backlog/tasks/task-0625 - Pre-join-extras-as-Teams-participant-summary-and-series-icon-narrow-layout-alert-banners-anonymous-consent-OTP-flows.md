@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude-people-pane'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-10T14:22:00Z'
+updated_date: '2026-12-14T04:11:00Z'
 labels:
   - parity
   - desktop
@@ -58,4 +58,24 @@ Pre-meeting consent, live (2026-12-10): the test tenant couldn't produce it. Wha
 The roadmap item (RM561914 / MC1454114, 'Mandatory pre-meeting consent', GA September 2026) may not have reached this tenant yet, or the policy takes longer than 3 hours to apply. OST's consent dialog therefore stays matched to Teams 26304's calling-app strings by content, not seen live.
 CAPTCHA: as noted above, not live-verifiable (the setting is retired). OST keeps the port because Teams 26304 still ships the dialog and its requests, so it matches if the service ever sends enableCaptcha.
 AC #4: consent and CAPTCHA are built as Teams builds them (join checks, dialogs, answers, retries and refusals, with unit tests); email OTP and the drop survey are recorded as not reachable for signed-in desktop users. Neither of the first two could be seen live in this tenant, for the reasons above.
+
+- AC #4 evidence, CAPTCHA (meetx, 2026-12-14):
+  - The test-infra agent granted the test-only meeting policy "OST-TEST testinfra captcha" (CaptchaVerificationForMeetingJoin = AnonymousUsersAndUntrustedOrganizations) to the new account ost-test5 only, at 2026-12-13 21:55 UTC.
+  - At 2026-12-14 03:09:30 UTC (5 h 14 min later), an anonymous joiner joined a Meet now organized by ost-test5 through Teams web (/_#/l/meetup-join/…&anon=true, "OST anon check test"). The joiner was a real, non-headless Chrome 158 on winpc, signed out, with fake camera and mic.
+  - After Join now, Teams went straight to its lobby screen (data-tid calling-lobby-screen: "Hi, OST anon check test. Someone will let you in when the meeting starts."). There was no CAPTCHA dialog, HIP challenge or verification step.
+  - Microsoft has announced this setting retired (locked since May 2026, per the test-infra agent). So it is recorded as retired by Microsoft, not as an OST gap. OST's CaptchaDialog stays for any service that still sends enableCaptcha.
+  - Headless Chromium is not a usable anonymous client: Teams web's Join now fails there ("store not initialized", 401s). Use a real browser for such checks.
+- AC #4, pre-meeting consent: not producible. New-CsTeamsMeetingPolicy needs a consent content id, and its help says "This feature has not been fully released yet, so the setting will have no effect." (test-infra agent, 2026-12-13).
+- AC #4, email code: Teams Premium's meeting option "Require unverified participants to verify their info before joining" now shows for a Premium organizer (ost-test2, 2026-12-14 01:12 UTC). The live check of the flow (and whether OST's Meeting options lists it) is still to do; ost-test5 has a Premium seat for it.
+
+- AC #4 evidence, email code (meetx, 2026-12-14 04:05-04:09 UTC):
+  - ost-test5 (Teams Premium) organized a Meet now from OST: testpc2 WSL, integration harness build, connected.
+  - OST's Meeting options lists Teams' "Require unverified participants to verify their info before joining" (service option AllowAnonymousUsersToJoinMeeting, label from Teams' meetingsOptions strings). It was turned on through the dialog's apply path (callWindow.applyMeetingOptions), read back true.
+  - An anonymous joiner then joined that meeting through Teams web (real Chrome on winpc, signed out) and pressed Join now. Teams showed its verification dialog instead of the lobby:
+    - 480 x 392 at 274,122.5 in a 1028 x 637 window;
+    - "We need to verify your info before you can join";
+    - "We'll check to see if you have an account or email you a code to join. Your email will be visible to people in the meeting organizer's org.";
+    - an "Enter your email" field, Next (disabled until filled), "Privacy and cookies" and Close.
+  - The option was set back to off afterwards.
+  - The flow applies only to unverified (anonymous) joiners. OST always joins signed in, so it can't reach this flow as a joiner. As organizer, OST offers and saves the option as Teams does. No OST gap.
 <!-- SECTION:NOTES:END -->

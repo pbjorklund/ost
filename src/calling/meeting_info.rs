@@ -34,6 +34,14 @@ pub struct MeetingInfo {
     /// The calendar instance's subject (`meetingDetails.instanceDetails.
     /// subject`): what Teams names the meeting's notes after.
     pub instance_subject: String,
+    /// The meeting's full link (`/l/meetup-join/…`, whose context names
+    /// the organizer and tenant): `meetingChatProperties.meetingJoinUrl`,
+    /// else the details' `joinUrl`. Controls' meeting options come from it
+    /// when the meeting was joined by its short link or ID.
+    pub full_join_url: String,
+    /// The organizer and tenant `meetingChatProperties` names.
+    pub organizer_id: String,
+    pub tenant_id: String,
 }
 
 fn details(json: &Value) -> Option<&Value> {
@@ -96,6 +104,12 @@ pub fn from_join_response(json: &Value) -> Option<MeetingInfo> {
             })
             .unwrap_or_default()
             .to_string(),
+        full_join_url: [s(&props, "meetingJoinUrl"), s(d, "joinUrl")]
+            .into_iter()
+            .find(|u| u.starts_with("https://teams.microsoft.com/l/meetup-join/"))
+            .unwrap_or_default(),
+        organizer_id: s(&props, "organizerId"),
+        tenant_id: s(&props, "tenantId"),
     })
 }
 
@@ -595,6 +609,7 @@ fn pt_to_px(html: &str) -> String {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -629,6 +644,26 @@ mod tests {
             notes_title(&from_join_response(&v).unwrap()),
             "OST calendar test: created from OST"
         );
+        // The full link and the organizer (Controls' meeting options).
+        assert_eq!(
+            m.full_join_url,
+            "https://teams.microsoft.com/l/meetup-join/x"
+        );
+        v["meetingDetails"]["joinUrl"] = "https://teams.microsoft.com/l/meetup-join/y".into();
+        v["meetingDetails"]["meetingChatProperties"] =
+            serde_json::json!({"organizerId": "o1", "tenantId": "t1"});
+        let m = from_join_response(&v).unwrap();
+        assert_eq!(
+            (
+                m.full_join_url.as_str(),
+                m.organizer_id.as_str(),
+                m.tenant_id.as_str()
+            ),
+            ("https://teams.microsoft.com/l/meetup-join/y", "o1", "t1")
+        );
+        // (Only a meetup-join link: the short one names no organizer.)
+        v["meetingDetails"]["joinUrl"] = "https://teams.microsoft.com/meet/29?p=a".into();
+        assert_eq!(from_join_response(&v).unwrap().full_join_url, "");
         v["meetingDetails"]["meetingChatProperties"] = serde_json::json!({});
         v["meetingDetails"]["instanceDetails"] =
             serde_json::json!({"subject": "OST TEST 248 agenda", "iCalUid": "040000"});

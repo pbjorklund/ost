@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
@@ -26,6 +27,8 @@ import QtQuick.Dialogs
 // `message()`), as Teams makes the chat as the first message goes.
 Rectangle {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// The chat backend and the theme, held once (qmllint: one unqualified
     /// access each).
     readonly property var backendRef: chatBackend
@@ -79,7 +82,7 @@ Rectangle {
     readonly property string existingChat: allowHistory && picked.length === 1 && !nameField.text.trim() ? chatWith(picked[0].id) : ""
     readonly property bool history: existingChat.length > 0 && !refused
     onExistingChatChanged: if (visible) root.previewChat(existingChat, existingChat ? picked[0].name : "")
-    color: history ? "transparent" : theme.surface
+    color: history ? "transparent" : root.th.surface
 
     onVisibleChanged: if (visible) reset()
     /// Teams free refused to make the chat (its groups service's 403,
@@ -153,7 +156,7 @@ Rectangle {
     // and the second line ("OST Test 2", "OST-TEST2",
     // "ostguest02@osttestlab2611…").
     function marked(t) {
-        const esc = t => theme.esc(t)
+        const esc = t => root.th.esc(t)
         const terms = field.text.trim().toLowerCase().split(/\s+/).filter(x => x.length > 0)
         if (!t || terms.length === 0) return esc(t || "")
         let out = "", i = 0
@@ -264,20 +267,20 @@ Rectangle {
             id: nameRow
             visible: root.naming
             width: parent.width; height: visible ? 61 : 0
-            color: theme.surface
+            color: root.th.surface
             Text {
                 id: nameLabel
                 x: 32; anchors.verticalCenter: parent.verticalCenter
                 text: qsTr("Group name:")
-                font.family: theme.font; font.pixelSize: theme.base
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: root.th.base
+                color: root.th.text
             }
             TextField {
                 id: nameField
                 anchors { left: nameLabel.right; leftMargin: 8; right: parent.right; rightMargin: 20; verticalCenter: parent.verticalCenter }
                 leftPadding: 0
-                font.family: theme.font; font.pixelSize: theme.base
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: root.th.base
+                color: root.th.text
                 background: Item {}
                 Keys.onEscapePressed: root.cancelled()
                 Accessible.name: qsTr("Group name")
@@ -285,19 +288,19 @@ Rectangle {
             Rectangle {
                 anchors.bottom: parent.bottom; x: 20; width: parent.width - 40
                 height: nameField.activeFocus ? 2 : 1
-                color: nameField.activeFocus ? theme.brand : theme.divider
+                color: nameField.activeFocus ? root.th.brand : root.th.divider
             }
         }
         Rectangle {
             id: toRow
             width: parent.width; height: Math.max(61, chips.height + 29)
-            color: theme.surface
+            color: root.th.surface
             Text {
                 id: toLabel
                 x: 32; y: (61 - height) / 2
                 text: qsTr("To:")
-                font.family: theme.font; font.pixelSize: theme.base
-                color: theme.text
+                font.family: root.th.font; font.pixelSize: root.th.base
+                color: root.th.text
             }
             Flow {
                 id: chips
@@ -315,22 +318,22 @@ Rectangle {
                         required property var modelData
                         height: 32; radius: 16
                         width: 41 + chipName.implicitWidth + 20
-                        color: theme.pick("#F0F0F0", "#0A0A0A", "#000000")
-                        border.width: theme.highContrast ? 1 : 0; border.color: theme.text
+                        color: root.th.pick("#F0F0F0", "#0A0A0A", "#000000")
+                        border.width: root.th.highContrast ? 1 : 0; border.color: root.th.text
                         Avatar { x: 1; anchors.verticalCenter: parent.verticalCenter; size: 32; name: chip.modelData.name; photoId: chip.modelData.id }
                         Text {
                             id: chipName
                             x: 41; anchors.verticalCenter: parent.verticalCenter
                             textFormat: Text.PlainText
                             text: chip.modelData.name
-                            font.family: theme.font; font.pixelSize: theme.base; color: theme.text
+                            font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text
                         }
                         Rectangle {
                             id: chipX
                             x: chipName.x + chipName.implicitWidth; anchors.verticalCenter: parent.verticalCenter
                             width: 20; height: 20; radius: 10
-                            color: xh.hovered ? theme.rowHover : "transparent"
-                            FluentIcon { anchors.centerIn: parent; name: "dismiss-12"; size: 12; color: theme.onFill(chipX, theme.textStrong) }
+                            color: xh.hovered ? root.th.rowHover : "transparent"
+                            FluentIcon { anchors.centerIn: parent; name: "dismiss-12"; size: 12; color: root.th.onFill(chipX, root.th.textStrong) }
                             HoverHandler { id: xh; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: root.unpick(chip.modelData.id) }
                             Accessible.role: Accessible.Button
@@ -344,9 +347,9 @@ Rectangle {
                     height: 32
                     leftPadding: 0
                     placeholderText: root.picked.length ? "" : qsTr("Enter name, chat, channel, email or tag")
-                    placeholderTextColor: theme.textSecondary
-                    font.family: theme.font; font.pixelSize: theme.base
-                    color: theme.text
+                    placeholderTextColor: root.th.textSecondary
+                    font.family: root.th.font; font.pixelSize: root.th.base
+                    color: root.th.text
                     background: Item {}
                     focus: true
                     onTextEdited: { root.suggestOpen = true; root.highlight = -1; debounce.restart() }
@@ -373,9 +376,9 @@ Rectangle {
                 id: chevron
                 x: parent.width - 35.5 - width / 2
                 y: (61 - height) / 2
-                width: 32; height: 32; radius: theme.radius
-                color: cvh.hovered ? theme.rowHover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: root.naming ? "chevron-up-20" : "chevron-down-20"; size: 20; color: theme.onFill(chevron, theme.textStrong) }
+                width: 32; height: 32; radius: root.th.radius
+                color: cvh.hovered ? root.th.rowHover : "transparent"
+                FluentIcon { anchors.centerIn: parent; name: root.naming ? "chevron-up-20" : "chevron-down-20"; size: 20; color: root.th.onFill(chevron, root.th.textStrong) }
                 HoverHandler { id: cvh; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { root.naming = !root.naming; if (root.naming) nameField.forceActiveFocus(); else { nameField.text = ""; field.forceActiveFocus() } } }
                 Accessible.role: Accessible.Button
@@ -385,12 +388,12 @@ Rectangle {
             Rectangle {
                 anchors.bottom: parent.bottom; width: parent.width
                 height: 1
-                color: field.activeFocus ? theme.brand : theme.divider
+                color: field.activeFocus ? root.th.brand : root.th.divider
             }
         }
     }
     // The chips' width on the picker's last line (the field takes the rest).
-    FontMetrics { id: chipFont; font.family: theme.font; font.pixelSize: theme.base }
+    FontMetrics { id: chipFont; font.family: root.th.font; font.pixelSize: root.th.base }
     readonly property real chipsWidth: {
         let line = 0
         for (const p of root.picked) {
@@ -409,7 +412,7 @@ Rectangle {
         visible: root.refusedOne
         z: 4
         width: parent.width; height: rows.height
-        color: theme.surface
+        color: root.th.surface
         Avatar {
             x: 20; anchors.verticalCenter: parent.verticalCenter; size: 32
             name: root.refusedOne ? root.picked[0].name : ""
@@ -417,10 +420,10 @@ Rectangle {
         }
         Column {
             x: 64; anchors.verticalCenter: parent.verticalCenter
-            Text { textFormat: Text.PlainText; text: root.refusedOne ? root.picked[0].name : ""; font.family: theme.font; font.pixelSize: 20; font.weight: Font.Bold; lineHeight: 26; lineHeightMode: Text.FixedHeight; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
-            Text { visible: text.length > 0; textFormat: Text.PlainText; text: root.refusedOne ? (root.picked[0].mail || "") : ""; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.text }
+            Text { textFormat: Text.PlainText; text: root.refusedOne ? root.picked[0].name : ""; font.family: root.th.font; font.pixelSize: 20; font.weight: Font.Bold; lineHeight: 26; lineHeightMode: Text.FixedHeight; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+            Text { visible: text.length > 0; textFormat: Text.PlainText; text: root.refusedOne ? (root.picked[0].mail || "") : ""; font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.text }
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: root.th.divider }
     }
     // Over the compose box: Teams free's start (their 96 px picture, "Now
     // chatting with {name}" 20/28 bold, "{name} is in your contacts"
@@ -457,9 +460,9 @@ Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
             textFormat: Text.PlainText
             text: root.refusedOne ? qsTr("Now chatting with %1").arg(root.picked[0].name) : ""
-            font.family: theme.font; font.pixelSize: 20; font.weight: Font.Bold
+            font.family: root.th.font; font.pixelSize: 20; font.weight: Font.Bold
             lineHeight: 28; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: root.th.text
         }
         Item { visible: root.refusedOne; width: 1; height: 8 }
         Text {
@@ -467,19 +470,19 @@ Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
             textFormat: Text.PlainText
             text: root.refusedOne ? qsTr("%1 is in your contacts").arg(root.picked[0].name) : ""
-            font.family: theme.font; font.pixelSize: 14
+            font.family: root.th.font; font.pixelSize: 14
             lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: root.th.text
         }
         // (148 as measured, less in a short window.)
         Item { visible: root.refusedOne; width: 1; height: Math.max(24, Math.min(148, refusedFlick.height - 264 - 60 * Math.max(0, (root.refused ? root.refused.messages.length : 1) - 1))) }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
             textFormat: Text.PlainText
-            text: root.refused ? qsTr("Today %1").arg(theme.time(root.refused.time)) : ""
-            font.family: theme.font; font.pixelSize: 12
+            text: root.refused ? qsTr("Today %1").arg(root.th.time(root.refused.time)) : ""
+            font.family: root.th.font; font.pixelSize: 12
             lineHeight: 16; lineHeightMode: Text.FixedHeight
-            color: theme.textSecondary
+            color: root.th.textSecondary
         }
         Item { width: 1; height: 16 }
         Repeater {
@@ -493,9 +496,9 @@ Rectangle {
                 Text {
                     anchors.right: parent.right; anchors.rightMargin: 14
                     text: qsTr("Failed to send.", "messaging:kmkig6iv")
-                    font.family: theme.font; font.pixelSize: 12
+                    font.family: root.th.font; font.pixelSize: 12
                     lineHeight: 16; lineHeightMode: Text.FixedHeight
-                    color: theme.redForeground1
+                    color: root.th.redForeground1
                     Accessible.role: Accessible.StaticText; Accessible.name: text
                 }
                 Item { width: 1; height: 4 }
@@ -506,21 +509,21 @@ Rectangle {
                         x: parent.width - width
                         width: Math.min(failedText.implicitWidth + 24, parent.width * 0.75); height: failedText.height + 16
                         radius: 4
-                        color: theme.redBackground1; border.color: theme.redBorder1; border.width: 1
+                        color: root.th.redBackground1; border.color: root.th.redBorder1; border.width: 1
                         Text {
                             id: failedText
                             x: 12; y: 8; width: parent.width - 24
                             wrapMode: Text.Wrap
                             textFormat: Text.PlainText
                             text: failedMsg.modelData ? (failedMsg.modelData.text || "") : ""
-                            font.family: theme.font; font.pixelSize: 14
+                            font.family: root.th.font; font.pixelSize: 14
                             lineHeight: 20; lineHeightMode: Text.FixedHeight
-                            color: theme.text
+                            color: root.th.text
                         }
                     }
                     FluentIcon {
                         x: parent.width + 8; y: failedBubble.height - 14
-                        name: "warning-12-filled"; size: 12; color: theme.redForeground1
+                        name: "warning-12-filled"; size: 12; color: root.th.redForeground1
                         Accessible.name: qsTr("Failed")
                     }
                     // Retry and Delete (icon only, transparent; Delete in red).
@@ -535,10 +538,10 @@ Rectangle {
                                 id: refusedBtn
                                 required property var modelData
                                 width: 24; height: 24; radius: 4
-                                color: refusedHover.hovered ? theme.menuHover : "transparent"
+                                color: refusedHover.hovered ? root.th.menuHover : "transparent"
                                 FluentIcon {
                                     anchors.centerIn: parent; size: 16; name: refusedBtn.modelData.icon
-                                    color: theme.onFill(refusedBtn, refusedBtn.modelData.key === "delete" ? theme.redForeground1 : theme.textStrong)
+                                    color: root.th.onFill(refusedBtn, refusedBtn.modelData.key === "delete" ? root.th.redForeground1 : root.th.textStrong)
                                 }
                                 HoverHandler { id: refusedHover; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: refusedBtn.modelData.key === "retry" ? root.retryRefused() : root.deleteRefused(failedMsg.index) }
@@ -547,7 +550,7 @@ Rectangle {
                                     y: parent.height + 4
                                     padding: 8
                                     background: FluentSurface { depth: 16; radius: 4 }
-                                    contentItem: Text { textFormat: Text.PlainText; text: refusedBtn.modelData.tip; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                                    contentItem: Text { textFormat: Text.PlainText; text: refusedBtn.modelData.tip; font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text }
                                 }
                                 Accessible.role: Accessible.Button
                                 Accessible.name: modelData.name
@@ -583,18 +586,18 @@ Rectangle {
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
             text: qsTr("You're starting a new conversation")
-            font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
+            font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold
             lineHeight: 22; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: root.th.text
             Accessible.role: Accessible.Heading
             Accessible.name: text
         }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
             text: qsTr("Type your first message below.")
-            font.family: theme.font; font.pixelSize: theme.base
+            font.family: root.th.font; font.pixelSize: root.th.base
             lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: root.th.text
         }
     }
 
@@ -643,7 +646,7 @@ Rectangle {
         onCloudLinkRequested: key => cloudAttach.openLink(key)
         onAttachRequested: a => cloudAttach.openMenu(a || compose)
         canRecordClip: !root.externalPicked
-        onRecordClipRequested: { clipRecorderLoader.active = true; clipRecorderLoader.item.openFor("") }
+        onRecordClipRequested: { clipRecorderLoader.active = true; (clipRecorderLoader.item as VideoClipRecorder).openFor("") }
         onClipRemoved: {
             if (compose.videoClip) {
                 if (compose.videoClip.path) backend.removeRecorderFile(compose.videoClip.path)
@@ -668,7 +671,7 @@ Rectangle {
         x: 52.67; y: rows.height + 2
         width: root.width - 52.67 - 71.33
         height: Math.min(225, suggestCol.height + 8)
-        depth: 16; radius: 4; color: theme.surface
+        depth: 16; radius: 4; color: root.th.surface
         clip: true
         Flickable {
             id: suggestFlick
@@ -702,7 +705,7 @@ Rectangle {
                         ? (person.modelData.count === 1 ? qsTr("1 person will be added") : qsTr("%1 people will be added").arg(person.modelData.count || 0))
                         : person.modelData.sub || ""
                     width: suggestCol.width; height: guest ? 52 : 50; radius: 4
-                    color: hover.hovered || root.highlight === index ? theme.hc(theme.menuHover, theme.hcHighlight) : "transparent"
+                    color: hover.hovered || root.highlight === index ? root.th.hc(root.th.menuHover, root.th.hcHighlight) : "transparent"
                     // A chat's merged picture; a channel's or team's team
                     // picture; a list's or group's own.
                     readonly property string kind: person.modelData.kind || (person.modelData.chat ? "chat" : "person")
@@ -733,23 +736,23 @@ Rectangle {
                         x: 60; y: !person.second ? 15 : person.guest ? 8 : 6.5
                         textFormat: Text.StyledText
                         text: root.marked(person.modelData.name)
-                        font.family: theme.font; font.pixelSize: theme.base; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                        color: theme.onFill(person, theme.textStrong)
+                        font.family: root.th.font; font.pixelSize: root.th.base; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                        color: root.th.onFill(person, root.th.textStrong)
                     }
                     Rectangle {
                         id: guestTag
                         visible: person.modelData.guest === true
                         x: personName.x + personName.implicitWidth + 4; y: 6
                         width: 12 + 16 + 2 + guestText.implicitWidth; height: 24; radius: 4
-                        color: theme.pick("#EBEBEB", "#3D3D3D", "transparent")
-                        border.width: theme.highContrast ? 1 : 0; border.color: theme.text
-                        FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: "guest-16-filled"; size: 16; color: theme.onFill(guestTag, theme.textSecondary) }
+                        color: root.th.pick("#EBEBEB", "#3D3D3D", "transparent")
+                        border.width: root.th.highContrast ? 1 : 0; border.color: root.th.text
+                        FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: "guest-16-filled"; size: 16; color: root.th.onFill(guestTag, root.th.textSecondary) }
                         Text {
                             id: guestText
                             x: 24; anchors.verticalCenter: parent.verticalCenter
                             text: qsTr("Guest")
-                            font.family: theme.font; font.pixelSize: theme.small; font.weight: Font.DemiBold
-                            color: theme.onFill(guestTag, theme.textSecondary)
+                            font.family: root.th.font; font.pixelSize: root.th.small; font.weight: Font.DemiBold
+                            color: root.th.onFill(guestTag, root.th.textSecondary)
                         }
                     }
                     // Someone on Teams free found by their address: Teams'
@@ -764,8 +767,8 @@ Rectangle {
                         elide: Text.ElideRight
                         textFormat: Text.StyledText
                         text: root.marked(person.second)
-                        font.family: theme.font; font.pixelSize: theme.small; lineHeight: 16; lineHeightMode: Text.FixedHeight
-                        color: theme.onFill(person, theme.textSecondary)
+                        font.family: root.th.font; font.pixelSize: root.th.small; lineHeight: 16; lineHeightMode: Text.FixedHeight
+                        color: root.th.onFill(person, root.th.textSecondary)
                     }
                     HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.pick(person.modelData) }
@@ -780,7 +783,7 @@ Rectangle {
         visible: field.activeFocus && field.text.length >= 2 && root.typedItems !== null && root.typedItems.length === 0 && !debounce.running
         x: 52.67 + 16; y: rows.height + 18
         text: qsTr("No people found")
-        font.family: theme.font; font.pixelSize: theme.base
-        color: theme.textSecondary
+        font.family: root.th.font; font.pixelSize: root.th.base
+        color: root.th.textSecondary
     }
 }

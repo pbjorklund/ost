@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import "channel_files.mjs" as ChannelFilesJs
@@ -11,7 +12,7 @@ Item {
     id: root
     /// The window's theme, filesBackend and backend (Main.qml's ids), named
     /// once so the code below and CreateFiles read them qualified.
-    readonly property var ui: theme
+    readonly property Theme ui: theme
     readonly property var filesApi: filesBackend
     readonly property var mainApi: backend
     /// The team (group id) and channel (thread id) shown.
@@ -62,23 +63,24 @@ Item {
     Row {
         id: crumbs
         x: 24; y: 14; height: 36; spacing: 6
-        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "folder-20"; size: 20; color: theme.textStrong }
+        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "folder-20"; size: 20; color: root.ui.textStrong }
         Repeater {
             model: root.trail
             Row {
+                id: crumb
                 required property var modelData
                 required property int index
                 anchors.verticalCenter: parent.verticalCenter; spacing: 6
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-12"; size: 12; color: theme.textStrong }
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-12"; size: 12; color: root.ui.textStrong }
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     textFormat: Text.PlainText
-                    text: modelData.name
-                    font.family: theme.font; font.pixelSize: index === root.trail.length - 1 ? 20 : theme.base + 1
-                    font.weight: index === root.trail.length - 1 ? Font.Bold : Font.Normal
-                    color: theme.text
-                    TapHandler { enabled: index < root.trail.length - 1; onTapped: root.back(index) }
-                    HoverHandler { cursorShape: index < root.trail.length - 1 ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                    text: crumb.modelData.name
+                    font.family: root.ui.font; font.pixelSize: crumb.index === root.trail.length - 1 ? 20 : root.ui.base + 1
+                    font.weight: crumb.index === root.trail.length - 1 ? Font.Bold : Font.Normal
+                    color: root.ui.text
+                    TapHandler { enabled: crumb.index < root.trail.length - 1; onTapped: root.back(crumb.index) }
+                    HoverHandler { cursorShape: crumb.index < root.trail.length - 1 ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 }
             }
         }
@@ -124,13 +126,13 @@ Item {
         Rectangle { width: 1; height: 20; anchors.verticalCenter: parent.verticalCenter; color: root.ui.dividerSoft }
         Rectangle {
             id: hcFill1
-            width: cuRow.implicitWidth + 24; height: 32; radius: theme.radius
+            width: cuRow.implicitWidth + 24; height: 32; radius: root.ui.radius
             anchors.verticalCenter: parent.verticalCenter
-            color: cuh.hovered ? theme.brandHover : theme.brandFill
+            color: cuh.hovered ? root.ui.brandHover : root.ui.brandFill
             opacity: root.here ? 1 : 0.5
             Row { id: cuRow; anchors.centerIn: parent; spacing: 6
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "add-20"; size: 18; color: theme.onFill(hcFill1, "white") }
-                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Create or upload"); color: theme.onFill(hcFill1, "white"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold }
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "add-20"; size: 18; color: root.ui.onFill(hcFill1, "white") }
+                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Create or upload"); color: root.ui.onFill(hcFill1, "white"); font.family: root.ui.font; font.pixelSize: root.ui.base; font.weight: Font.DemiBold }
             }
             HoverHandler { id: cuh; cursorShape: Qt.PointingHandCursor }
             TapHandler { enabled: !!root.here; onTapped: createMenu.open() }
@@ -150,8 +152,9 @@ Item {
 
     // The table
     Rectangle {
+        id: table
         anchors { fill: parent; topMargin: 64; leftMargin: 16; rightMargin: 16; bottomMargin: 12 }
-        radius: 6; color: theme.surface; border.color: theme.dividerSoft
+        radius: 6; color: root.ui.surface; border.color: root.ui.dividerSoft
         clip: true
         // Files dragged from the desktop onto the list upload here (Teams
         // shows no drop mark of its own: the system's copy cursor).
@@ -170,12 +173,12 @@ Item {
         Row {
             id: head
             x: 0; y: 6; height: 40
-            Item { width: 64; height: 40; FluentIcon { anchors.centerIn: parent; name: "document-20"; size: 18; color: theme.textStrong } }
-            HeadCell { width: parent.parent.wName; label: qsTr("Name") }
+            Item { width: 64; height: 40; FluentIcon { anchors.centerIn: parent; name: "document-20"; size: 18; color: root.ui.textStrong } }
+            HeadCell { width: table.wName; label: qsTr("Name") }
             HeadCell { width: 180; label: qsTr("Modified") }
             HeadCell { width: 200; label: qsTr("Modified By") }
         }
-        Rectangle { x: 16; y: head.y + head.height; width: parent.width - 32; height: 1; color: theme.dividerSoft }
+        Rectangle { x: 16; y: head.y + head.height; width: parent.width - 32; height: 1; color: root.ui.dividerSoft }
         ListView {
             anchors { top: head.bottom; topMargin: 1; left: parent.left; right: parent.right; bottom: parent.bottom }
             clip: true
@@ -186,11 +189,11 @@ Item {
                 id: frow
                 required property var modelData
                 width: ListView.view.width; height: 48
-                color: fh.hovered ? theme.rowHover : "transparent"
+                color: fh.hovered ? root.ui.rowHover : "transparent"
                 Row {
                     height: parent.height
-                    Item { width: 64; height: parent.height; FluentIcon { anchors.centerIn: parent; name: frow.modelData.is_folder ? "folder-20-filled" : "document-20"; size: 20; color: theme.onFill(frow, frow.modelData.is_folder ? theme.hc("#C19C00", "#FFFFFF") : theme.textSecondary) } }
-                    Cell { width: frow.parent.parent.parent.wName; text: frow.modelData.name; strong: true }
+                    Item { width: 64; height: parent.height; FluentIcon { anchors.centerIn: parent; name: frow.modelData.is_folder ? "folder-20-filled" : "document-20"; size: 20; color: root.ui.onFill(frow, frow.modelData.is_folder ? root.ui.hc("#C19C00", "#FFFFFF") : root.ui.textSecondary) } }
+                    Cell { width: table.wName; text: frow.modelData.name; strong: true }
                     Cell { width: 180; text: root.ago(frow.modelData.modified) }
                     Cell { width: 200; text: frow.modelData.modified_by }
                 }
@@ -198,9 +201,9 @@ Item {
                     id: moreButton
                     visible: fh.hovered || actions.item === frow.modelData && actions.menuOpen
                     anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
-                    width: 32; height: 32; radius: theme.radius
-                    color: mh.hovered ? theme.hc(theme.pane, theme.hcHighlight) : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: theme.onFill(moreButton, theme.textStrong) }
+                    width: 32; height: 32; radius: root.ui.radius
+                    color: mh.hovered ? root.ui.hc(root.ui.pane, root.ui.hcHighlight) : "transparent"
+                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.ui.onFill(moreButton, root.ui.textStrong) }
                     HoverHandler { id: mh; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: actions.popup(frow.modelData, moreButton, 0, moreButton.height) }
                     Accessible.role: Accessible.Button
@@ -221,15 +224,15 @@ Item {
             visible: !root.busy && !root.error && root.items.length === 0 && !!root.here
             anchors.centerIn: parent
             spacing: 12
-            Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("This folder is empty"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text }
-            FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; name: "folder-20"; size: 96; color: theme.brandTint }
+            Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("This folder is empty"); font.family: root.ui.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.ui.text }
+            FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; name: "folder-20"; size: 96; color: root.ui.brandTint }
         }
         Text {
             visible: !!root.error
             anchors.centerIn: parent
             textFormat: Text.PlainText
             text: root.error
-            font.family: theme.font; font.pixelSize: theme.base; color: theme.danger
+            font.family: root.ui.font; font.pixelSize: root.ui.base; color: root.ui.danger
         }
         BusyIndicator { anchors.centerIn: parent; running: root.busy; visible: root.busy }
     }
@@ -303,18 +306,18 @@ Item {
         anchors.centerIn: parent
         width: 380; padding: 24; modal: true
         onOpened: { folderName.text = ""; folderName.forceActiveFocus() }
-        background: Rectangle { radius: 8; color: theme.menu; border.color: theme.dividerSoft }
+        background: Rectangle { radius: 8; color: root.ui.menu; border.color: root.ui.dividerSoft }
         contentItem: Column {
             spacing: 14
-            Text { text: qsTr("Create a folder"); font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; color: theme.text }
+            Text { text: qsTr("Create a folder"); font.family: root.ui.font; font.pixelSize: 18; font.weight: Font.Bold; color: root.ui.text }
             Rectangle {
-                width: 332; height: 32; radius: theme.radius
-                color: theme.input; border.color: folderName.activeFocus ? theme.brand : theme.stroke
+                width: 332; height: 32; radius: root.ui.radius
+                color: root.ui.input; border.color: folderName.activeFocus ? root.ui.brand : root.ui.stroke
                 TextInput {
                     id: folderName
                     x: 10; width: parent.width - 20; anchors.verticalCenter: parent.verticalCenter
-                    font.family: theme.font; font.pixelSize: theme.base; color: theme.text; clip: true
-                    Text { visible: !folderName.text; text: qsTr("Folder name"); color: theme.textTertiary; font: folderName.font }
+                    font.family: root.ui.font; font.pixelSize: root.ui.base; color: root.ui.text; clip: true
+                    Text { visible: !folderName.text; text: qsTr("Folder name"); color: root.ui.textTertiary; font: folderName.font }
                     Keys.onReturnPressed: folderDialog.done()
                     Accessible.name: qsTr("Folder name")
                 }
@@ -323,15 +326,15 @@ Item {
                 spacing: 8; layoutDirection: Qt.RightToLeft; width: 332
                 Rectangle {
                     id: hcFill2
-                    width: 90; height: 32; radius: theme.radius; color: theme.brandFill
-                    Text { anchors.centerIn: parent; text: qsTr("Create"); color: theme.onFill(hcFill2, "white"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold }
+                    width: 90; height: 32; radius: root.ui.radius; color: root.ui.brandFill
+                    Text { anchors.centerIn: parent; text: qsTr("Create"); color: root.ui.onFill(hcFill2, "white"); font.family: root.ui.font; font.pixelSize: root.ui.base; font.weight: Font.DemiBold }
                     TapHandler { onTapped: folderDialog.done() }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Create")
                 }
                 Rectangle {
-                    width: 90; height: 32; radius: theme.radius; color: theme.input; border.color: theme.stroke
-                    Text { anchors.centerIn: parent; text: qsTr("Cancel"); color: theme.text; font.family: theme.font; font.pixelSize: theme.base }
+                    width: 90; height: 32; radius: root.ui.radius; color: root.ui.input; border.color: root.ui.stroke
+                    Text { anchors.centerIn: parent; text: qsTr("Cancel"); color: root.ui.text; font.family: root.ui.font; font.pixelSize: root.ui.base }
                     TapHandler { onTapped: folderDialog.close() }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Cancel")
@@ -350,14 +353,14 @@ Item {
         property string label
         property bool chevron: false
         signal clicked()
-        width: tbRow.implicitWidth + 16; height: 32; radius: theme.radius
+        width: tbRow.implicitWidth + 16; height: 32; radius: root.ui.radius
         anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-        color: tbh.hovered && enabled ? theme.rowHover : "transparent"
+        color: tbh.hovered && enabled ? root.ui.rowHover : "transparent"
         opacity: enabled ? 1 : 0.45
         Row { id: tbRow; anchors.centerIn: parent; spacing: 6
-            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: tb.icon; size: 18; color: theme.onFill(tb, theme.textStrong) }
-            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: tb.label; font.family: theme.font; font.pixelSize: theme.base; color: theme.onFill(tb, theme.text) }
-            FluentIcon { visible: tb.chevron; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.onFill(tb, theme.textStrong) }
+            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: tb.icon; size: 18; color: root.ui.onFill(tb, root.ui.textStrong) }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: tb.label; font.family: root.ui.font; font.pixelSize: root.ui.base; color: root.ui.onFill(tb, root.ui.text) }
+            FluentIcon { visible: tb.chevron; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: root.ui.onFill(tb, root.ui.textStrong) }
         }
         HoverHandler { id: tbh; cursorShape: tb.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: tb.enabled; onTapped: tb.clicked() }
@@ -367,13 +370,13 @@ Item {
     component HeadCell: Item {
         property string label
         height: 40
-        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.label; font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.text }
+        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.label; font.family: root.ui.font; font.pixelSize: root.ui.base; font.weight: Font.DemiBold; color: root.ui.text }
     }
     component Cell: Item {
         property alias text: t.text
         property bool strong: false
         height: 48
-        Text { id: t; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; width: parent.width - 12; elide: Text.ElideRight; font.family: theme.font; font.pixelSize: theme.base; color: parent.strong ? theme.text : theme.textStrong }
+        Text { id: t; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; width: parent.width - 12; elide: Text.ElideRight; font.family: root.ui.font; font.pixelSize: root.ui.base; color: parent.strong ? root.ui.text : root.ui.textStrong }
     }
 
     // Test harness hooks

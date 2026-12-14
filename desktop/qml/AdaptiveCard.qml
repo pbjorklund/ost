@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -21,6 +22,8 @@ import QtQuick.Controls.Basic
 //   brand-filled.
 Item {
     id: card
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property var content: ({})
     property real cardWidth: 448
     /// Body from the top (Teams: 26; a shared app's card: 16).
@@ -56,23 +59,23 @@ Item {
     function spacingOf(e) { const s = lc(e.spacing, "default"); return spacingPx[s] !== undefined ? spacingPx[s] : 12 }
     function styleBg(style) {
         switch (lc(style, "default")) {
-        case "emphasis": return theme.pick("#F5F5F5", "#141414")
-        case "accent": return theme.pick("#F2F4FC", "#00061D")
-        case "good": return theme.pick("#E9F9E8", "#052505")
-        case "warning": return theme.pick("#FFF9F5", "#331C00")
-        case "attention": return theme.pick("#FDF3F4", "#3B1418")
-        default: return theme.pick("#FAFAFA", "#1F1F1F")
+        case "emphasis": return card.th.pick("#F5F5F5", "#141414")
+        case "accent": return card.th.pick("#F2F4FC", "#00061D")
+        case "good": return card.th.pick("#E9F9E8", "#052505")
+        case "warning": return card.th.pick("#FFF9F5", "#331C00")
+        case "attention": return card.th.pick("#FDF3F4", "#3B1418")
+        default: return card.th.pick("#FAFAFA", "#1F1F1F")
         }
     }
     function colorOf(c, subtle) {
         switch (lc(c, "default")) {
-        case "accent": return theme.brandForeground1
-        case "good": return theme.successFg
-        case "warning": return theme.pick("#8A3707", "#F9E2AE")
-        case "attention": return theme.pick("#B10E1C", "#DC626D")
-        case "light": return theme.pick("#FFFFFF", "#FFFFFF")
-        case "dark": return theme.pick("#242424", "#242424")
-        default: return subtle ? theme.textSecondary : theme.text
+        case "accent": return card.th.brandForeground1
+        case "good": return card.th.successFg
+        case "warning": return card.th.pick("#8A3707", "#F9E2AE")
+        case "attention": return card.th.pick("#B10E1C", "#DC626D")
+        case "light": return card.th.pick("#FFFFFF", "#FFFFFF")
+        case "dark": return card.th.pick("#242424", "#242424")
+        default: return subtle ? card.th.textSecondary : card.th.text
         }
     }
     function weightOf(w) { const v = lc(w, "default"); return v === "bolder" ? Font.DemiBold : v === "lighter" ? Font.Light : Font.Normal }
@@ -113,11 +116,11 @@ Item {
         const links = []
         let s = String(t).replace(/[\u0001-\u0003]/g, "")
             .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, label, url) => { var h = card.href(url); if (!h) return label; links.push(h); return "\u0001" + (links.length - 1) + "\u0002" + label + "\u0003" })
-        s = theme.esc(s)
+        s = card.th.esc(s)
         s = s.replace(/\*\*([^*]+)\*\*/g, '<b style="font-weight:700">$1</b>')
         s = s.replace(/(^|[^\w*])\*([^*\n]+)\*(?!\*)/g, '$1<i>$2</i>')
         s = s.replace(/(^|[^\w])_([^_\n]+)_(?!\w)/g, '$1<i>$2</i>')
-        s = s.replace(/\u0001(\d+)\u0002/g, (m, i) => '<a href="' + links[Number(i)] + '" style="color:' + theme.brandForeground1 + '">').replace(/\u0003/g, "</a>")
+        s = s.replace(/\u0001(\d+)\u0002/g, (m, i) => '<a href="' + links[Number(i)] + '" style="color:' + card.th.brandForeground1 + '">').replace(/\u0003/g, "</a>")
         const lines = s.split(/\r?\n/)
         let out = "", list = ""
         for (const line of lines) {
@@ -140,7 +143,7 @@ Item {
         width: card.cardWidth
         height: body.y + body.height + (actions.visible ? 12 + actions.height : 0)
             + (showCardHost.visible ? 16 + showCardHost.height : 16)
-            + (footerSlot.item ? footerSlot.item.height : 0)
+            + (footerSlot.item ? (footerSlot.item as Item).height : 0)
             + (card.bottomExtra > 0 ? card.bottomExtra - 5.33 : 0)
         depth: card.framed ? 2 : 0; radius: 6
         color: card.framed ? card.styleBg("default") : "transparent"
@@ -209,7 +212,7 @@ Item {
                     Rectangle {
                         visible: slot.modelData.separator === true
                         y: card.spacingOf(slot.modelData) / 2; width: parent.width; height: 0.67
-                        color: theme.stroke
+                        color: card.th.stroke
                     }
                 }
                 Loader {
@@ -221,9 +224,9 @@ Item {
         }
     }
     // The natural width of a column's elements (Teams' "auto" columns).
-    FontMetrics { id: fmNormal; font.family: theme.font; font.pixelSize: 14 }
-    FontMetrics { id: fmBold; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
-    FontMetrics { id: fmLight; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Light }
+    FontMetrics { id: fmNormal; font.family: card.th.font; font.pixelSize: 14 }
+    FontMetrics { id: fmBold; font.family: card.th.font; font.pixelSize: 14; font.weight: Font.DemiBold }
+    FontMetrics { id: fmLight; font.family: card.th.font; font.pixelSize: 14; font.weight: Font.Light }
     function naturalWidth(items) {
         let w = 0
         for (const i of items) {
@@ -272,17 +275,17 @@ Item {
             property string parentStyle
             readonly property string sz: card.lc(e.size, "default")
             width: parent ? parent.width : 0
-            text: theme.linkCss(linkColor) + card.markdown(e.text)
+            text: card.th.linkCss(linkColor) + card.markdown(e.text)
             textFormat: Text.RichText
             wrapMode: e.wrap === true ? Text.Wrap : Text.NoWrap
             elide: e.wrap === true ? Text.ElideNone : Text.ElideRight
             maximumLineCount: e.maxLines > 0 ? e.maxLines : (e.wrap === true ? 100000 : 1)
             lineHeight: card.lineH[sz] || 20; lineHeightMode: Text.FixedHeight
-            font.family: card.lc(e.fontType, "") === "monospace" ? "monospace" : theme.font
+            font.family: card.lc(e.fontType, "") === "monospace" ? "monospace" : card.th.font
             font.pixelSize: card.sizePx[sz] || 14
             font.weight: card.weightOf(e.weight)
             color: card.colorOf(e.color, e.isSubtle === true)
-            linkColor: theme.brandForeground1
+            linkColor: card.th.brandForeground1
             horizontalAlignment: card.lc(e.horizontalAlignment, "left") === "center" ? Text.AlignHCenter : card.lc(e.horizontalAlignment, "left") === "right" ? Text.AlignRight : Text.AlignLeft
             onLinkActivated: link => backend.openExternal(link)
             HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
@@ -297,13 +300,13 @@ Item {
             textFormat: Text.RichText
             wrapMode: Text.Wrap
             lineHeight: 20; lineHeightMode: Text.FixedHeight
-            font.family: theme.font; font.pixelSize: 14
-            color: theme.text
-            linkColor: theme.brandForeground1
+            font.family: card.th.font; font.pixelSize: 14
+            color: card.th.text
+            linkColor: card.th.brandForeground1
             horizontalAlignment: card.lc(e.horizontalAlignment, "left") === "center" ? Text.AlignHCenter : card.lc(e.horizontalAlignment, "left") === "right" ? Text.AlignRight : Text.AlignLeft
-            text: theme.linkCss(linkColor) + (e.inlines || []).map(r => {
+            text: card.th.linkCss(linkColor) + (e.inlines || []).map(r => {
                 if (typeof r === "string") return card.markdown(r)
-                var t = theme.esc(r.text || "")
+                var t = card.th.esc(r.text || "")
                 var st = []
                 st.push("font-size:" + (card.sizePx[card.lc(r.size, "default")] || 14) + "px")
                 st.push("color:" + card.colorOf(r.color, r.isSubtle === true))
@@ -311,7 +314,7 @@ Item {
                 if (r.italic) st.push("font-style:italic")
                 if (r.strikethrough) st.push("text-decoration:line-through")
                 if (r.underline) st.push("text-decoration:underline")
-                if (r.highlight) st.push("background-color:" + theme.pick("#FFEDD6", "#4D2A00"))
+                if (r.highlight) st.push("background-color:" + card.th.pick("#FFEDD6", "#4D2A00"))
                 if (card.lc(r.fontType, "") === "monospace") st.push("font-family:monospace")
                 t = '<span style="' + st.join(";") + '">' + t + "</span>"
                 var link = r.selectAction && card.lc(r.selectAction.type, "") === "action.openurl" ? card.href(r.selectAction.url) : ""
@@ -424,15 +427,16 @@ Item {
     Component {
         id: imageSet
         Flow {
+            id: imageFlow
             property var e: ({})
             property string parentStyle
             width: parent ? parent.width : 0
             spacing: 10
             Repeater {
-                model: e.images || []
+                model: imageFlow.e.images || []
                 Image {
                     required property var modelData
-                    readonly property real side: card.imagePx[card.lc(parent.e.imageSize, "medium")] || 54
+                    readonly property real side: card.imagePx[card.lc(imageFlow.e.imageSize, "medium")] || 54
                     width: side; height: side
                     source: { backend.emoticonsVersion; return backend.cardImage(modelData.url || "") }
                     fillMode: Image.PreserveAspectFit
@@ -521,8 +525,8 @@ Item {
                     id: nb
                     property bool next: false
                     width: 24; height: 24; radius: 4
-                    color: nbh.hovered ? theme.menuHover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; size: 20; name: nb.next ? "chevron-right-20" : "chevron-left-20"; color: theme.onFill(nb, theme.textStrong) }
+                    color: nbh.hovered ? card.th.menuHover : "transparent"
+                    FluentIcon { anchors.centerIn: parent; size: 20; name: nb.next ? "chevron-right-20" : "chevron-left-20"; color: card.th.onFill(nb, card.th.textStrong) }
                     HoverHandler { id: nbh; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: car.step(nb.next ? 1 : -1) }
                     Accessible.role: Accessible.Button
@@ -538,7 +542,7 @@ Item {
                             Rectangle {
                                 anchors.centerIn: parent
                                 width: parent.index === car.page ? 16 : 8; height: 8; radius: 4
-                                color: theme.text
+                                color: card.th.text
                                 opacity: parent.index === car.page ? 1 : 0.65
                             }
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -592,7 +596,7 @@ Item {
                         Item {
                             visible: colSlot.index > 0
                             width: card.spacingOf(colSlot.modelData); height: colBox.height
-                            Rectangle { visible: colSlot.modelData.separator === true; x: parent.width / 2; width: 0.67; height: parent.height; color: theme.stroke }
+                            Rectangle { visible: colSlot.modelData.separator === true; x: parent.width / 2; width: 0.67; height: parent.height; color: card.th.stroke }
                         }
                         Rectangle {
                             id: colBox
@@ -639,20 +643,21 @@ Item {
                 Repeater {
                     model: fs.facts
                     Row {
+                        id: factRow
                         required property var modelData
                         spacing: 16
                         Text {
                             width: fs.titleW; wrapMode: Text.Wrap
-                            text: card.markdown(modelData.title); textFormat: Text.RichText
+                            text: card.markdown(factRow.modelData.title); textFormat: Text.RichText
                             lineHeight: 20; lineHeightMode: Text.FixedHeight
-                            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
+                            font.family: card.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: card.th.text
                         }
                         Text {
                             width: fs.width - fs.titleW - 16; wrapMode: Text.Wrap
-                            text: theme.linkCss(linkColor) + card.markdown(modelData.value); textFormat: Text.RichText
+                            text: card.th.linkCss(linkColor) + card.markdown(factRow.modelData.value); textFormat: Text.RichText
                             lineHeight: 20; lineHeightMode: Text.FixedHeight
-                            font.family: theme.font; font.pixelSize: 14; color: theme.text
-                            linkColor: theme.brandForeground1
+                            font.family: card.th.font; font.pixelSize: 14; color: card.th.text
+                            linkColor: card.th.brandForeground1
                             onLinkActivated: link => backend.openExternal(link)
                         }
                     }
@@ -686,7 +691,7 @@ Item {
             width: parent ? parent.width : 0
             height: rowsCol.height + 1.33
             color: "transparent"
-            border.color: grid ? theme.divider : "transparent"; border.width: 0.67
+            border.color: grid ? card.th.divider : "transparent"; border.width: 0.67
             Column {
                 id: rowsCol
                 x: 0.67; y: 0.67
@@ -698,7 +703,7 @@ Item {
                         required property int index
                         readonly property bool header: tbl.e.firstRowAsHeader !== false && index === 0
                         width: tbl.inner; height: cellsRow.height + (index > 0 && tbl.grid ? 0.67 : 0)
-                        Rectangle { visible: trow.index > 0 && tbl.grid; width: parent.width; height: 0.67; color: theme.divider }
+                        Rectangle { visible: trow.index > 0 && tbl.grid; width: parent.width; height: 0.67; color: card.th.divider }
                         Row {
                             id: cellsRow
                             y: trow.index > 0 && tbl.grid ? 0.67 : 0
@@ -734,12 +739,12 @@ Item {
             readonly property string kind: card.lc(e.type, "")
             width: parent ? parent.width : 0
             spacing: 4
-            Text { visible: !!ti.e.label; textFormat: Text.PlainText; text: (ti.e.label || "") + (ti.e.isRequired ? " *" : ""); lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+            Text { visible: !!ti.e.label; textFormat: Text.PlainText; text: (ti.e.label || "") + (ti.e.isRequired ? " *" : ""); lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: card.th.font; font.pixelSize: 14; color: card.th.text }
             Rectangle {
                 width: ti.width; height: ti.e.isMultiline ? 90 : 32; radius: 4
-                color: theme.surface
-                border.color: field.activeFocus ? theme.brand : theme.stroke; border.width: 0.67
-                Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: field.activeFocus ? 2 : 0.67; color: field.activeFocus ? theme.brand : theme.textSecondary }
+                color: card.th.surface
+                border.color: field.activeFocus ? card.th.brand : card.th.stroke; border.width: 0.67
+                Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: field.activeFocus ? 2 : 0.67; color: field.activeFocus ? card.th.brand : card.th.textSecondary }
                 TextEdit {
                     id: field
                     x: 12; y: ti.e.isMultiline ? 6.7 : (parent.height - contentHeight) / 2
@@ -748,13 +753,13 @@ Item {
                     wrapMode: ti.e.isMultiline ? TextEdit.Wrap : TextEdit.NoWrap
                     clip: true
                     text: ti.e.value !== undefined ? String(ti.e.value) : ""
-                    font.family: theme.font; font.pixelSize: 14; color: theme.text
+                    font.family: card.th.font; font.pixelSize: 14; color: card.th.text
                     onTextChanged: card.setValue(ti.e.id, text)
                     Text {
                         visible: !field.text
                         textFormat: Text.PlainText
                         text: ti.e.placeholder || (ti.kind === "input.date" ? qsTr("Select a date...") : ti.kind === "input.time" ? qsTr("Select a time...") : "")
-                        font: field.font; color: theme.textSecondary
+                        font: field.font; color: card.th.textSecondary
                     }
                     Accessible.role: Accessible.EditableText
                     Accessible.name: ti.e.label || ti.e.placeholder || ""
@@ -762,7 +767,7 @@ Item {
                 FluentIcon {
                     visible: ti.kind === "input.date" || ti.kind === "input.time"
                     anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter
-                    name: ti.kind === "input.date" ? "calendar-ltr-20" : "clock-20"; size: 20; color: theme.textStrong
+                    name: ti.kind === "input.date" ? "calendar-ltr-20" : "clock-20"; size: 20; color: card.th.textStrong
                 }
             }
         }
@@ -781,11 +786,11 @@ Item {
             Rectangle {
                 id: hcFill1
                 x: 8; y: 8; width: 16; height: 16; radius: 2
-                color: tg.on ? theme.brand : theme.surface
-                border.color: tg.on ? theme.brand : theme.textSecondary; border.width: 0.67
-                FluentIcon { visible: tg.on; anchors.centerIn: parent; name: "checkmark-12-filled"; size: 12; color: theme.onFill(hcFill1, "white") }
+                color: tg.on ? card.th.brand : card.th.surface
+                border.color: tg.on ? card.th.brand : card.th.textSecondary; border.width: 0.67
+                FluentIcon { visible: tg.on; anchors.centerIn: parent; name: "checkmark-12-filled"; size: 12; color: card.th.onFill(hcFill1, "white") }
             }
-            Text { x: 36; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 44; textFormat: Text.PlainText; text: tg.e.title || ""; font.family: theme.font; font.pixelSize: 14; color: tg.on ? theme.text : theme.textSecondary; wrapMode: Text.Wrap }
+            Text { x: 36; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 44; textFormat: Text.PlainText; text: tg.e.title || ""; font.family: card.th.font; font.pixelSize: 14; color: tg.on ? card.th.text : card.th.textSecondary; wrapMode: Text.Wrap }
             TapHandler { onTapped: { tg.on = !tg.on; card.setValue(tg.e.id, tg.on ? (tg.e.valueOn === undefined ? "true" : tg.e.valueOn) : (tg.e.valueOff === undefined ? "false" : tg.e.valueOff)) } }
             Accessible.role: Accessible.CheckBox
             Accessible.checked: on
@@ -802,23 +807,23 @@ Item {
             width: parent ? parent.width : 0
             spacing: 6
             readonly property bool compact: card.lc(ch.e.style, "compact") !== "expanded" && !ch.e.isMultiSelect
-            Text { visible: !!ch.e.label; textFormat: Text.PlainText; text: ch.e.label || ""; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+            Text { visible: !!ch.e.label; textFormat: Text.PlainText; text: ch.e.label || ""; font.family: card.th.font; font.pixelSize: 14; color: card.th.text }
             // Compact: a Fluent dropdown.
             Rectangle {
                 id: drop
                 visible: ch.compact
                 width: ch.width; height: 32; radius: 4
-                color: theme.surface
-                border.color: theme.stroke; border.width: 0.67
-                Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: 0.67; color: theme.textSecondary }
+                color: card.th.surface
+                border.color: card.th.stroke; border.width: 0.67
+                Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: 0.67; color: card.th.textSecondary }
                 readonly property var current: (ch.e.choices || []).find(c => String(c.value) === ch.picked[0])
                 Text {
                     x: 12; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 44; elide: Text.ElideRight
                     textFormat: Text.PlainText
                     text: drop.current ? drop.current.title : (ch.e.placeholder || "")
-                    font.family: theme.font; font.pixelSize: 14; color: drop.current ? theme.text : theme.textSecondary
+                    font.family: card.th.font; font.pixelSize: 14; color: drop.current ? card.th.text : card.th.textSecondary
                 }
-                FluentIcon { anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: theme.textStrong }
+                FluentIcon { anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: card.th.textStrong }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { choiceMenu.width = drop.width; choiceMenu.open() } }
                 MenuPopup {
@@ -843,12 +848,12 @@ Item {
                             id: hcFill3
                             x: 8; y: 8; width: 16; height: 16
                             radius: ch.e.isMultiSelect ? 2 : 8
-                            color: opt.on && ch.e.isMultiSelect ? theme.brand : theme.surface
-                            border.color: opt.on ? theme.brand : theme.textSecondary; border.width: 0.67
-                            Rectangle { id: hcFill2; visible: opt.on && !ch.e.isMultiSelect; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: theme.brand }
-                            FluentIcon { visible: opt.on && !!ch.e.isMultiSelect; anchors.centerIn: parent; name: "checkmark-12-filled"; size: 12; color: theme.onFill([hcFill2, hcFill3], "white") }
+                            color: opt.on && ch.e.isMultiSelect ? card.th.brand : card.th.surface
+                            border.color: opt.on ? card.th.brand : card.th.textSecondary; border.width: 0.67
+                            Rectangle { id: hcFill2; visible: opt.on && !ch.e.isMultiSelect; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: card.th.brand }
+                            FluentIcon { visible: opt.on && !!ch.e.isMultiSelect; anchors.centerIn: parent; name: "checkmark-12-filled"; size: 12; color: card.th.onFill([hcFill2, hcFill3], "white") }
                         }
-                        Text { x: 36; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: opt.modelData.title || ""; font.family: theme.font; font.pixelSize: 14; color: opt.on ? theme.text : theme.textSecondary }
+                        Text { x: 36; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: opt.modelData.title || ""; font.family: card.th.font; font.pixelSize: 14; color: opt.on ? card.th.text : card.th.textSecondary }
                         TapHandler {
                             onTapped: {
                                 const v = String(opt.modelData.value)
@@ -880,8 +885,8 @@ Item {
                 required property var modelData
                 readonly property bool expanded: card.lc(modelData.type, "") === "action.showcard" && card.openShowCard === (modelData.id || modelData.title)
                 width: Math.min(ar.width, label.implicitWidth + 24 + 1.33); height: 31.3; radius: 4
-                color: expanded ? (btnHover.hovered ? theme.brandHover : theme.brandFill) : btnHover.hovered ? theme.menuHover : theme.surface
-                border.color: expanded ? "transparent" : theme.stroke; border.width: 0.67
+                color: expanded ? (btnHover.hovered ? card.th.brandHover : card.th.brandFill) : btnHover.hovered ? card.th.menuHover : card.th.surface
+                border.color: expanded ? "transparent" : card.th.stroke; border.width: 0.67
                 Text {
                     id: label
                     anchors.centerIn: parent
@@ -889,8 +894,8 @@ Item {
                     elide: Text.ElideRight
                     textFormat: Text.PlainText
                     text: btn.modelData.title || ""
-                    font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                    color: theme.onFill(btn, btn.expanded ? "white" : theme.text)
+                    font.family: card.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                    color: card.th.onFill(btn, btn.expanded ? "white" : card.th.text)
                 }
                 HoverHandler { id: btnHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: card.run(btn.modelData) }
@@ -898,7 +903,7 @@ Item {
                     visible: btnHover.hovered && card.lc(btn.modelData.type, "") === "action.openurl"; delay: 500
                     y: -height - 4; padding: 8
                     background: FluentSurface { depth: 16; radius: 4 }
-                    contentItem: Text { textFormat: Text.PlainText; text: (btn.modelData.title || "") + "\n" + qsTr("This is a card action with a link"); font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+                    contentItem: Text { textFormat: Text.PlainText; text: (btn.modelData.title || "") + "\n" + qsTr("This is a card action with a link"); font.family: card.th.font; font.pixelSize: card.th.small; color: card.th.text }
                 }
                 Accessible.role: Accessible.Button
                 Accessible.name: modelData.title || ""

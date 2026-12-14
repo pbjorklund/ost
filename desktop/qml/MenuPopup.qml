@@ -173,7 +173,7 @@ Popup {
     readonly property bool hovered: surfaceHover.hovered
     background: FluentSurface { depth: 16; radius: 4; color: root.darkCallout ? theme.hc("#1B1A19", "#000000") : theme.menu; HoverHandler { id: surfaceHover } }
     // advanceWidth() is a call, not a property: a menu measured before
-    // Selawik finished loading kept the fallback font's narrower widths and
+    // OST Sans finished loading kept the fallback font's narrower widths and
     // elided its labels. Measure again each time the menu opens.
     property int measureRev: 0
     QtObject {

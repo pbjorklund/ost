@@ -24,7 +24,7 @@ Item {
     Rectangle {
         anchors.fill: parent
         radius: 4
-        color: tap.pressed ? jb.th.pick("#383966", "#383966", "#1AEBFF") : hover.hovered ? jb.th.brandHover : jb.th.brandFill
+        color: tap.pressed ? jb.th.brandPressed : hover.hovered ? jb.th.brandHover : jb.th.brandFill
         border.width: 1
         border.color: jb.th.pick(Qt.rgba(1, 1, 1, 0.2), Qt.rgba(1, 1, 1, 0.2), "#000000")
     }

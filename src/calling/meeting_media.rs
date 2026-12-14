@@ -960,6 +960,7 @@ fn logs_input_bytes(n: u64, key: bool) -> bool {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     #[test]
     fn slots_past_nine_skip_the_sharing_and_data_lines() {

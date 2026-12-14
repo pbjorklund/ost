@@ -60,9 +60,12 @@ REMOTE_TREE='tree() { echo $1; for c in $(cat /proc/$1/task/*/children 2>/dev/nu
 pss_mb() { rsh "$REMOTE_TREE; s=0; for p in \$(tree \$(cat $RDIR/chrome.pid)); do v=\$(awk '/^Pss:/{print \$2}' /proc/\$p/smaps_rollup 2>/dev/null); s=\$((s+\${v:-0})); done; echo \$((s/1024))"; }
 # CPU % of the tree over $1 seconds (100% = one core)
 cpu_pct() { T=$(( $1 + 30 )) rsh "$REMOTE_TREE; ticks() { for p in \$(tree \$(cat $RDIR/chrome.pid)); do v=\$(awk '{print \$14+\$15}' /proc/\$p/stat 2>/dev/null) && echo \"\$p \$v\"; done; }; a=\$(ticks); s0=\$(date +%s%N); sleep $1; b=\$(ticks); s1=\$(date +%s%N); printf '%s\\n--\\n%s\\n' \"\$a\" \"\$b\" | awk -v d=\$(( (s1-s0)/1000000 )) -v hz=\$(getconf CLK_TCK) '/^--/{s=1; next} NF==2 && !s {a[\$1]=\$2} NF==2 && s {u += \$2 - ((\$1 in a) ? a[\$1] : 0)} END{if (u<0) u=0; printf \"%.2f\", 100*u/hz/(d/1000)}'"; }
+# The record's UTC time to the millisecond: %N in full, less its last six digits
+# (uutils' date drops %N's leading zeros for %3N: see ci_guard.sh).
+utc_ms() { local t; t=$(date -u +%Y-%m-%dT%H:%M:%S.%N); echo "${t%??????}Z"; }
 emit() { # metric value-key value run load [note]
   printf '{"client":"teams-web","host":"linuxlt","metric":"%s","run":%s,"%s":%s,"load":"%s","ts":"%s"%s}\n' \
-    "$1" "$4" "$2" "$3" "$5" "$(date -u +%Y-%m-%dT%H:%M:%S.%3NZ)" "${6:+,\"note\":\"$6\"}" | tee -a "$OUT"
+    "$1" "$4" "$2" "$3" "$5" "$(utc_ms)" "${6:+,\"note\":\"$6\"}" | tee -a "$OUT"
 }
 
 cmd=${1:-}; shift || true

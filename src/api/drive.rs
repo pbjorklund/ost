@@ -1752,6 +1752,7 @@ pub async fn local_copy_if(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -2072,6 +2073,7 @@ mod tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod paging_tests {
     use super::*;
     use serde_json::{Value, json};

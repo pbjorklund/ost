@@ -55,6 +55,7 @@ pub async fn record_action(client: &TeamsClient, action: &str) -> Result<()> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

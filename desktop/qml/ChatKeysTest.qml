@@ -43,6 +43,7 @@ Item {
             if (root.iconPhase) { root.iconStep(s); return }
             if (root.communityCheck) { root.communityStep(s); return }
             if (root.badgeCheck) { root.badgeStep(s); return }
+            if (root.overlapCheck) { root.overlapStep(s); return }
             switch (s) {
             case 0: {
                 root.refs.kRail.current = "chat"
@@ -781,6 +782,63 @@ Item {
             root.log("teams with unread channels:", unread.map(t => t.name).join(", "))
         }
         else if (s >= 77) { console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit() }
+    }
+    // --chat-overlap-check (TASK-0784): with a row's ··· showing (keyboard
+    // focus, as on hover), its name, however long, and a quick view's New
+    // badge end before the ···; a community's name ends 58 from the
+    // list's edge, as Teams' name area. Each row kind is given a long name
+    // in place (nothing is written to the service).
+    readonly property bool overlapCheck: Qt.application.arguments.indexOf("--chat-overlap-check") >= 0
+    property var overlapRows: []
+    property int overlapWaits: 0
+    function overlapStep(s) {
+        const L = root.list
+        const longName = "Overlap check " + "W".repeat(60)
+        const rowOf = id => L.rowsForTest[id] || null
+        // (At the list's narrowest, 280; widthVw is set here only, not saved.)
+        if (s === 0) { root.refs.kRail.current = "chat"; root.win.requestActivate(); L.clearFilters(); L.widthVw = 280 * 100 / L.windowWidth }
+        else if (s === 6) {
+            // (Waits up to 40 s for the chats and teams to be listed.)
+            if ((!L.chats.length || !L.teams.length) && root.overlapWaits++ < 50) { root.step = 6; return }
+            root.check("the list at its narrowest", Math.abs(L.width - 280) < 0.01)
+            const chat = L.chats.find(c => !c.isSelf && rowOf(c.id) && rowOf(c.id).nameForTest)
+            const community = (L.communities || []).find(c => rowOf(c.id))
+            const links = Object.keys(L.rowsForTest).filter(k => { var r = rowOf(k); return r && r.newForTest !== undefined && r.moreLabel !== "" && r.moreForTest && r.moreForTest.parent === r })
+            const team = L.teams.find(t => rowOf("team:" + t.id))
+            const channel = team ? (team.channels || []).find(c => rowOf(c.id) && rowOf(c.id).nameForTest) : null
+            root.overlapRows = [chat ? { kind: "chat", id: chat.id } : null, community ? { kind: "community", id: community.id } : null,
+                team ? { kind: "team", id: "team:" + team.id } : null, channel ? { kind: "channel", id: channel.id } : null]
+                .concat(links.map(k => ({ kind: "link", id: k }))).filter(x => !!x)
+            root.check("a team and a channel row to check", !!team && !!channel)
+            root.log("rows to check", JSON.stringify(root.overlapRows), "community", !!community)
+            root.check("a chat row to check", !!chat)
+            root.check("a link row with a ··· to check", links.some(k => rowOf(k).moreForTest))
+        }
+        else if (s >= 8 && s < 8 + 2 * root.overlapRows.length && (s - 8) % 2 === 0) {
+            const it = root.overlapRows[(s - 8) / 2], r = rowOf(it.id)
+            if (!r) return
+            r.nameForTest.text = longName
+            if (it.kind === "chat" && r.twoLine) r.previewForTest.text = longName
+            if (it.kind === "link") r.isNew = true
+            L.forceActiveFocus(); L.keyboardNav = true; L.focusId = it.kind === "channel" && r.navId ? r.navId : it.id
+        }
+        else if (s >= 8 && s < 8 + 2 * root.overlapRows.length) {
+            const it = root.overlapRows[(s - 9) / 2], r = rowOf(it.id)
+            if (!r) return
+            const n = r.nameForTest, m = r.moreForTest
+            const nameEnd = n.mapToItem(r, n.width, 0).x
+            root.log(it.kind, it.id, "name ends", nameEnd, "··· starts", m.visible ? m.x : "hidden", "row", r.width)
+            root.check(it.kind + ": its ··· shows with the keyboard focus", m.visible)
+            root.check(it.kind + ": a long name ends before the ···", nameEnd <= m.x)
+            if (it.kind === "chat" && r.twoLine) {
+                const p = r.previewForTest, previewEnd = p.mapToItem(r, p.width, 0).x
+                root.log("chat preview ends", previewEnd)
+                root.check("chat: a long preview ends before the ···", previewEnd <= m.x)
+            }
+            if (it.kind === "community") root.check("community: the name ends 58 from the list's edge", nameEnd <= r.width - 58 + 0.5)
+            if (it.kind === "link" && r.newForTest.visible) root.check("link: the New badge ends before the ···", r.newForTest.x + r.newForTest.width <= m.x)
+        }
+        else if (s > 9 + 2 * root.overlapRows.length) { console.warn("CHATKEYS done, failures:", root.fails.length, JSON.stringify(root.fails)); Qt.quit() }
     }
     // --chat-channel-check=<phase> (TASK-0609 #10/#11): a private and a
     // shared channel in OST Test Team. setup (ost-test1, the team's owner):

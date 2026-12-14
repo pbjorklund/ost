@@ -241,6 +241,7 @@ pub async fn change_person(id: &str, user: &str, what: &str) -> Result<()> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

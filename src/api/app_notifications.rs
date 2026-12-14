@@ -201,6 +201,7 @@ pub fn switch_patch(app_id: &str, rows: &[Vec<&str>], on: bool) -> Value {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

@@ -6,6 +6,7 @@ import QtQuick.Dialogs
 import com.ost.desktop
 import "calendar_place.mjs" as CalPlace
 import "sign_in_nav.mjs" as SignInNav
+import "overlap_check.mjs" as OverlapCheck
 
 // The desktop test harness's timers (the --*-test launch flags and the
 // harness runs docs/desktop.md describes), moved out of Main.qml: built in
@@ -61,9 +62,9 @@ QtObject {
     // acceptwaiting [video] | declinewaiting |
     // hangup | hold | share screen|window | stopshare | request | release |
     // acceptcontrol | deny | give <source> | takeback | control <name> |
-    // appsearch <text> | shot <name> | js <expression> | rxshots <name> |
-    // hand | mic | tone <n> | layout <name> | videosfirst on|off |
-    // react <name>. Logs
+    // appsearch <text> | meetnow [subject] | joinmeetnow [subject] |
+    // shot <name> | js <expression> | rxshots <name> | hand | mic |
+    // tone <n> | layout <name> | videosfirst on|off | react <name>. Logs
     // "RC" lines, and the call's give / take control state as it changes.
     readonly property string rcCommands: (Qt.application.arguments.find(a => a.startsWith("--rc-commands=")) || "").slice(14)
     readonly property string tlCommands: (Qt.application.arguments.find(a => a.startsWith("--tl-commands=")) || "").slice(14)
@@ -112,6 +113,14 @@ QtObject {
         else if (cmd === "give") callWindow.screenControl("give", arg)
         else if (cmd === "takeback") callWindow.screenControl("takeBack", "")
         else if (cmd === "control") { callWindow.runControl(arg); console.warn("RC control", arg, callWindow.side); var ap = callWindow.appsPaneForTest(); if (ap) Qt.callLater(() => console.warn("RC apps", ap.stateForTest())) }
+        // A Meet now of your own (nobody invited): "meetnow" makes it,
+        // "joinmeetnow" joins it, camera, mic and audio off.
+        else if (cmd === "meetnow") { needCalendar().meetNowForTest.linkOnly = true; needCalendar().meetNowForTest.link = ""; calendarBackend.calendarAction("meetNow", JSON.stringify({ subject: arg || "OST TEST meet now" })) }
+        else if (cmd === "joinmeetnow") {
+            var link = needCalendar().meetNowForTest.link
+            console.warn("RC joinmeetnow", link ? "link" : "no link")
+            if (link) { window.muteOnJoin = true; window.noAudioOnJoin = true; window.cameraOnJoin = false; callBackend.joinMeeting(link, arg || "OST TEST meet now") }
+        }
         else if (cmd === "appsearch") { var p = callWindow.appsPaneForTest(); if (p) p.searchForTest(arg); console.warn("RC appsearch", arg, p ? p.stateForTest() : "no pane") }
         else if (cmd === "shot") callWindow.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-" + arg + ".png")))
         // rxshots <name>: capture the call window 0.7, 1.4 and 2.8 s after
@@ -1971,7 +1980,7 @@ QtObject {
     Timer {
         id: shotTimer
         interval: 15000
-        running: window.shotPath.length > 0 && Qt.application.arguments.indexOf("--see-more-test") < 0 && Qt.application.arguments.indexOf("--feedback-test") < 0 && Qt.application.arguments.indexOf("--sign-out-test") < 0 && Qt.application.arguments.indexOf("--draft-format-test") < 0 && !harness.callTest && !harness.typingTest && !harness.reactTest && !harness.editTest && !harness.newChatTest && !Qt.application.arguments.some(a => a.startsWith("--search-test")) && !Qt.application.arguments.some(a => a.startsWith("--search-steps=")) && Qt.application.arguments.indexOf("--channel-test") < 0 && Qt.application.arguments.indexOf("--emoji-test") < 0 && Qt.application.arguments.indexOf("--format-test") < 0 && Qt.application.arguments.indexOf("--table-test") < 0 && Qt.application.arguments.indexOf("--hovercard-test") < 0 && Qt.application.arguments.indexOf("--chat-shot") < 0 && Qt.application.arguments.indexOf("--header-test") < 0 && Qt.application.arguments.indexOf("--status-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--pause-test")) && Qt.application.arguments.indexOf("--settings-test") < 0 && Qt.application.arguments.indexOf("--settings-search-test") < 0 && Qt.application.arguments.indexOf("--activity-newest-test") < 0 && Qt.application.arguments.indexOf("--activity-post-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--thread-reply-send=")) && Qt.application.arguments.indexOf("--settings-pages-test") < 0 && Qt.application.arguments.indexOf("--setf-test") < 0 && Qt.application.arguments.indexOf("--calendar-test") < 0 && Qt.application.arguments.indexOf("--group-test") < 0 && Qt.application.arguments.indexOf("--keys-test") < 0 && Qt.application.arguments.indexOf("--mentions-test") < 0 && Qt.application.arguments.indexOf("--join-test") < 0 && Qt.application.arguments.indexOf("--event-card-test") < 0 && Qt.application.arguments.indexOf("--group-call-test") < 0 && Qt.application.arguments.indexOf("--meet-now-test") < 0 && Qt.application.arguments.indexOf("--mute-test") < 0 && Qt.application.arguments.indexOf("--video-call-test") < 0 && Qt.application.arguments.indexOf("--meeting-chat-test") < 0 && Qt.application.arguments.indexOf("--breakpoints-test") < 0 && Qt.application.arguments.indexOf("--fun-picker-test") < 0 && Qt.application.arguments.indexOf("--attach-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--personal-files-test=")) && Qt.application.arguments.indexOf("--copilot-test") < 0 && Qt.application.arguments.indexOf("--attach-link-test") < 0 && Qt.application.arguments.indexOf("--loop-compose-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--open-chat-named=")) && Qt.application.arguments.indexOf("--compose-apps-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--delete-test-messages=")) && Qt.application.arguments.indexOf("--thread-attach-test") < 0 && Qt.application.arguments.indexOf("--picker-bar-test") < 0 && Qt.application.arguments.indexOf("--filecard-test") < 0 && Qt.application.arguments.indexOf("--post-files-test") < 0 && Qt.application.arguments.indexOf("--videoclip-test") < 0 && Qt.application.arguments.indexOf("--recorder-test") < 0 && Qt.application.arguments.indexOf("--recorder-edit-test") < 0 && Qt.application.arguments.indexOf("--recorder-effects-test") < 0 && Qt.application.arguments.indexOf("--teleprompter-test") < 0 && Qt.application.arguments.indexOf("--video-effects-test") < 0 && Qt.application.arguments.indexOf("--video-filters-test") < 0 && Qt.application.arguments.indexOf("--green-screen-test") < 0 && Qt.application.arguments.indexOf("--leave-confirm-test") < 0 && Qt.application.arguments.indexOf("--shortcut-profile-test") < 0 && Qt.application.arguments.indexOf("--new-chat-window-test") < 0 && Qt.application.arguments.indexOf("--chatlist-keys-test") < 0 && Qt.application.arguments.indexOf("--translation-test") < 0 && Qt.application.arguments.indexOf("--regional-test") < 0 && Qt.application.arguments.indexOf("--editor-test") < 0 && Qt.application.arguments.indexOf("--appearance-test") < 0 && Qt.application.arguments.indexOf("--collab-test") < 0 && Qt.application.arguments.indexOf("--notif-test") < 0 && Qt.application.arguments.indexOf("--accounts-test") < 0 && Qt.application.arguments.indexOf("--privacy-test") < 0 && Qt.application.arguments.indexOf("--calls-test") < 0 && Qt.application.arguments.indexOf("--calls-app-test") < 0 && Qt.application.arguments.indexOf("--calls-history-test") < 0 && Qt.application.arguments.indexOf("--calls-pstn-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--calls-quick-test=")) && !Qt.application.arguments.some(a => a.startsWith("--cards-test")) && !Qt.application.arguments.some(a => a.startsWith("--recognition-test=")) && Qt.application.arguments.indexOf("--recognition-states") < 0 && Qt.application.arguments.indexOf("--about-test") < 0 && Qt.application.arguments.indexOf("--room-audio-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--link-preview-test")) && Qt.application.arguments.indexOf("--fileviewer-test") < 0 && Qt.application.arguments.indexOf("--poll-test") < 0 && Qt.application.arguments.indexOf("--media-order-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--custom-emoji")) && Qt.application.arguments.indexOf("--onedrive-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--onedrive-rows-test")) && !Qt.application.arguments.some(a => a.startsWith("--version-history-test")) && !Qt.application.arguments.some(a => a.startsWith("--details-test")) && Qt.application.arguments.indexOf("--preview-test") < 0 && Qt.application.arguments.indexOf("--sortview-test") < 0 && Qt.application.arguments.indexOf("--zip-test") < 0 && Qt.application.arguments.indexOf("--files-links-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--picker-test")) && Qt.application.arguments.indexOf("--folder-bar-test") < 0 && Qt.application.arguments.indexOf("--quick-access-test") < 0 && Qt.application.arguments.indexOf("--picker-views-test") < 0 && Qt.application.arguments.indexOf("--comments-test") < 0 && Qt.application.arguments.indexOf("--bell-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--folder-extras-test")) && Qt.application.arguments.indexOf("--apps-test") < 0 && Qt.application.arguments.indexOf("--channel-files-test") < 0 && Qt.application.arguments.indexOf("--create-files-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--files-cleanup=")) && Qt.application.arguments.indexOf("--store-test") < 0 && Qt.application.arguments.indexOf("--webapp-test") < 0 && Qt.application.arguments.indexOf("--loop-test") < 0 && Qt.application.arguments.indexOf("--tab-menu-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--tab-drag-test=")) && Qt.application.arguments.indexOf("--delete-undo-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--open-chat=")) && harness.appDetailsTest.length === 0 && Qt.application.arguments.indexOf("--chatlist-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--share-test")) && !Qt.application.arguments.some(a => a.startsWith("--file-actions-test")) && Qt.application.arguments.indexOf("--open-file-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--sharefile-test")) && !Qt.application.arguments.some(a => a.startsWith("--search-grid-test")) && !Qt.application.arguments.some(a => a.startsWith("--search-communities-test")) && Qt.application.arguments.indexOf("--meeting-details-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--attendance-test=")) && !Qt.application.arguments.some(a => a.startsWith("--remove-history-")) && !Qt.application.arguments.some(a => a.startsWith("--embedded-apps-test")) && Qt.application.arguments.indexOf("--test-call-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--call-bar-test")) && !Qt.application.arguments.some(a => a.startsWith("--events-test")) && Qt.application.arguments.indexOf("--call-notes-test") < 0 && Qt.application.arguments.indexOf("--recaps-test") < 0 && Qt.application.arguments.indexOf("--phone-audio-test") < 0 && Qt.application.arguments.indexOf("--preheat-test") < 0 && Qt.application.arguments.indexOf("--prejoin-camera-test") < 0 && Qt.application.arguments.indexOf("--camera-privacy-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--e2ee-setting-test")) && !Qt.application.arguments.some(a => /^--(voicemail-greeting|camera-controls|spatial-audio|tty)-test/.test(a)) && Qt.application.arguments.indexOf("--avatar-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--content-camera-test")) && !Qt.application.arguments.some(a => a.startsWith("--group-call-nmc=")) && Qt.application.arguments.indexOf("--va-test") < 0 && Qt.application.arguments.indexOf("--cast-test") < 0 && Qt.application.arguments.indexOf("--room-remote-test") < 0 && !Qt.application.arguments.some(a => /^--(vm-transfer|kb-dialog|ddv|sign-language|voice-isolation|rename-suggest|column-settings|preview-bar|playlist|picker-person)-test/.test(a)) && !Qt.application.arguments.some(a => a.startsWith("--reorder-test=")) && !Qt.application.arguments.some(a => /^--(app-bar|onedrive-narrow|onedrive-fold|calendar-window|fold-hold|profile-org|channel-share|app-window|tab-settings|store-devices|store-filter|quick-start|manage-apps|recap-window|paste-picture|card-action|compose-height|attach-media|loop-access|chat-copilot|edit-copilot|edit-tools|post-copilot|post-edit|meeting-post|meetnow-parity|prejoin-audio|meeting-chat-parity|meeting-window|other-device|companion|handoff|popout-width|post-view)-test/.test(a)) && Qt.application.arguments.indexOf("--personal-meet-test") < 0 && Qt.application.arguments.indexOf("--personal-meet2-test") < 0 && Qt.application.arguments.indexOf("--personal-calls-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--personal-event-test=")) && !Qt.application.arguments.some(a => a.startsWith("--personal-reshare-test=")) && Qt.application.arguments.indexOf("--personal-invitee-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--personal-rsvp-test=")) && !Qt.application.arguments.some(a => a.startsWith("--shared-tab-test=")) && !Qt.application.arguments.some(a => a.startsWith("--link-access-test=")) && !Qt.application.arguments.some(a => a.startsWith("--channel-apps-test=")) && !Qt.application.arguments.some(a => a.startsWith("--prejoin-review="))
+        running: window.shotPath.length > 0 && Qt.application.arguments.indexOf("--see-more-test") < 0 && Qt.application.arguments.indexOf("--feedback-test") < 0 && Qt.application.arguments.indexOf("--sign-out-test") < 0 && Qt.application.arguments.indexOf("--draft-format-test") < 0 && !harness.callTest && !harness.typingTest && !harness.reactTest && !harness.editTest && !harness.newChatTest && !Qt.application.arguments.some(a => a.startsWith("--search-test")) && !Qt.application.arguments.some(a => a.startsWith("--search-steps=")) && Qt.application.arguments.indexOf("--channel-test") < 0 && Qt.application.arguments.indexOf("--emoji-test") < 0 && Qt.application.arguments.indexOf("--format-test") < 0 && Qt.application.arguments.indexOf("--table-test") < 0 && Qt.application.arguments.indexOf("--hovercard-test") < 0 && Qt.application.arguments.indexOf("--chat-shot") < 0 && Qt.application.arguments.indexOf("--header-test") < 0 && Qt.application.arguments.indexOf("--status-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--pause-test")) && Qt.application.arguments.indexOf("--settings-test") < 0 && Qt.application.arguments.indexOf("--settings-search-test") < 0 && Qt.application.arguments.indexOf("--activity-newest-test") < 0 && Qt.application.arguments.indexOf("--activity-post-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--thread-reply-send=")) && Qt.application.arguments.indexOf("--settings-pages-test") < 0 && Qt.application.arguments.indexOf("--setf-test") < 0 && Qt.application.arguments.indexOf("--calendar-test") < 0 && Qt.application.arguments.indexOf("--group-test") < 0 && Qt.application.arguments.indexOf("--keys-test") < 0 && Qt.application.arguments.indexOf("--mentions-test") < 0 && Qt.application.arguments.indexOf("--join-test") < 0 && Qt.application.arguments.indexOf("--event-card-test") < 0 && Qt.application.arguments.indexOf("--group-call-test") < 0 && Qt.application.arguments.indexOf("--meet-now-test") < 0 && Qt.application.arguments.indexOf("--mute-test") < 0 && Qt.application.arguments.indexOf("--video-call-test") < 0 && Qt.application.arguments.indexOf("--meeting-chat-test") < 0 && Qt.application.arguments.indexOf("--breakpoints-test") < 0 && Qt.application.arguments.indexOf("--fun-picker-test") < 0 && Qt.application.arguments.indexOf("--attach-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--personal-files-test=")) && Qt.application.arguments.indexOf("--copilot-test") < 0 && Qt.application.arguments.indexOf("--attach-link-test") < 0 && Qt.application.arguments.indexOf("--loop-compose-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--open-chat-named=")) && Qt.application.arguments.indexOf("--compose-apps-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--delete-test-messages=")) && Qt.application.arguments.indexOf("--thread-attach-test") < 0 && Qt.application.arguments.indexOf("--picker-bar-test") < 0 && Qt.application.arguments.indexOf("--filecard-test") < 0 && Qt.application.arguments.indexOf("--post-files-test") < 0 && Qt.application.arguments.indexOf("--videoclip-test") < 0 && Qt.application.arguments.indexOf("--recorder-test") < 0 && Qt.application.arguments.indexOf("--recorder-edit-test") < 0 && Qt.application.arguments.indexOf("--recorder-effects-test") < 0 && Qt.application.arguments.indexOf("--teleprompter-test") < 0 && Qt.application.arguments.indexOf("--video-effects-test") < 0 && Qt.application.arguments.indexOf("--video-filters-test") < 0 && Qt.application.arguments.indexOf("--green-screen-test") < 0 && Qt.application.arguments.indexOf("--leave-confirm-test") < 0 && Qt.application.arguments.indexOf("--shortcut-profile-test") < 0 && Qt.application.arguments.indexOf("--new-chat-window-test") < 0 && Qt.application.arguments.indexOf("--chatlist-keys-test") < 0 && Qt.application.arguments.indexOf("--translation-test") < 0 && Qt.application.arguments.indexOf("--regional-test") < 0 && Qt.application.arguments.indexOf("--editor-test") < 0 && Qt.application.arguments.indexOf("--appearance-test") < 0 && Qt.application.arguments.indexOf("--collab-test") < 0 && Qt.application.arguments.indexOf("--notif-test") < 0 && Qt.application.arguments.indexOf("--accounts-test") < 0 && Qt.application.arguments.indexOf("--privacy-test") < 0 && Qt.application.arguments.indexOf("--calls-test") < 0 && Qt.application.arguments.indexOf("--calls-app-test") < 0 && Qt.application.arguments.indexOf("--calls-history-test") < 0 && Qt.application.arguments.indexOf("--calls-pstn-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--calls-quick-test=")) && !Qt.application.arguments.some(a => a.startsWith("--cards-test")) && !Qt.application.arguments.some(a => a.startsWith("--recognition-test=")) && Qt.application.arguments.indexOf("--recognition-states") < 0 && Qt.application.arguments.indexOf("--about-test") < 0 && Qt.application.arguments.indexOf("--room-audio-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--link-preview-test")) && Qt.application.arguments.indexOf("--fileviewer-test") < 0 && Qt.application.arguments.indexOf("--poll-test") < 0 && Qt.application.arguments.indexOf("--media-order-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--custom-emoji")) && Qt.application.arguments.indexOf("--onedrive-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--onedrive-rows-test")) && !Qt.application.arguments.some(a => a.startsWith("--version-history-test")) && !Qt.application.arguments.some(a => a.startsWith("--details-test")) && Qt.application.arguments.indexOf("--preview-test") < 0 && Qt.application.arguments.indexOf("--sortview-test") < 0 && Qt.application.arguments.indexOf("--zip-test") < 0 && Qt.application.arguments.indexOf("--files-links-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--picker-test")) && Qt.application.arguments.indexOf("--folder-bar-test") < 0 && Qt.application.arguments.indexOf("--quick-access-test") < 0 && Qt.application.arguments.indexOf("--picker-views-test") < 0 && Qt.application.arguments.indexOf("--comments-test") < 0 && Qt.application.arguments.indexOf("--bell-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--folder-extras-test")) && Qt.application.arguments.indexOf("--apps-test") < 0 && Qt.application.arguments.indexOf("--channel-files-test") < 0 && Qt.application.arguments.indexOf("--create-files-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--files-cleanup=")) && Qt.application.arguments.indexOf("--store-test") < 0 && Qt.application.arguments.indexOf("--webapp-test") < 0 && Qt.application.arguments.indexOf("--loop-test") < 0 && Qt.application.arguments.indexOf("--tab-menu-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--tab-drag-test=")) && Qt.application.arguments.indexOf("--delete-undo-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--open-chat=")) && harness.appDetailsTest.length === 0 && Qt.application.arguments.indexOf("--chatlist-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--share-test")) && !Qt.application.arguments.some(a => a.startsWith("--file-actions-test")) && Qt.application.arguments.indexOf("--open-file-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--sharefile-test")) && !Qt.application.arguments.some(a => a.startsWith("--search-grid-test")) && !Qt.application.arguments.some(a => a.startsWith("--search-communities-test")) && Qt.application.arguments.indexOf("--meeting-details-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--attendance-test=")) && !Qt.application.arguments.some(a => a.startsWith("--remove-history-")) && !Qt.application.arguments.some(a => a.startsWith("--embedded-apps-test")) && Qt.application.arguments.indexOf("--test-call-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--call-bar-test")) && !Qt.application.arguments.some(a => a.startsWith("--events-test")) && Qt.application.arguments.indexOf("--call-notes-test") < 0 && Qt.application.arguments.indexOf("--recaps-test") < 0 && Qt.application.arguments.indexOf("--phone-audio-test") < 0 && Qt.application.arguments.indexOf("--preheat-test") < 0 && Qt.application.arguments.indexOf("--prejoin-camera-test") < 0 && Qt.application.arguments.indexOf("--camera-privacy-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--e2ee-setting-test")) && !Qt.application.arguments.some(a => /^--(voicemail-greeting|camera-controls|spatial-audio|tty)-test/.test(a)) && Qt.application.arguments.indexOf("--avatar-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--content-camera-test")) && !Qt.application.arguments.some(a => a.startsWith("--group-call-nmc=")) && Qt.application.arguments.indexOf("--va-test") < 0 && Qt.application.arguments.indexOf("--cast-test") < 0 && Qt.application.arguments.indexOf("--room-remote-test") < 0 && !Qt.application.arguments.some(a => /^--(vm-transfer|kb-dialog|ddv|sign-language|voice-isolation|rename-suggest|column-settings|preview-bar|playlist|picker-person)-test/.test(a)) && !Qt.application.arguments.some(a => a.startsWith("--reorder-test=")) && !Qt.application.arguments.some(a => /^--(app-bar|onedrive-narrow|onedrive-fold|calendar-window|fold-hold|profile-org|channel-share|app-window|tab-settings|store-devices|store-filter|quick-start|manage-apps|recap-window|paste-picture|card-action|compose-height|attach-media|loop-access|chat-copilot|edit-copilot|edit-tools|post-copilot|post-edit|meeting-post|meetnow-parity|prejoin-audio|meeting-chat-parity|meeting-window|other-device|companion|handoff|popout-width|post-view)-test/.test(a)) && Qt.application.arguments.indexOf("--personal-meet-test") < 0 && Qt.application.arguments.indexOf("--personal-meet2-test") < 0 && Qt.application.arguments.indexOf("--personal-calls-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--personal-event-test=")) && !Qt.application.arguments.some(a => a.startsWith("--personal-reshare-test=")) && Qt.application.arguments.indexOf("--personal-invitee-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--personal-rsvp-test=")) && !Qt.application.arguments.some(a => a.startsWith("--shared-tab-test=")) && !Qt.application.arguments.some(a => a.startsWith("--link-access-test=")) && !Qt.application.arguments.some(a => a.startsWith("--channel-apps-test=")) && !Qt.application.arguments.some(a => a.startsWith("--prejoin-review=")) && Qt.application.arguments.indexOf("--webauthn-dialog-test") < 0 && !Qt.application.arguments.some(a => a.startsWith("--webauthn-live-test="))
         onTriggered: {
             if (!backend.hasCredentials) {
                 if (!backend.signInPage) {
@@ -4490,6 +4499,32 @@ QtObject {
         property string splitSaved: ""
         function cap(tag) { window.contentItem.grabToImage(r => r.saveToFile(dir + "cal-" + tag + ".png")); console.warn("CALTEST shot", tag) }
         function ev(subject) { return JSON.parse(calendarBackend.calendarJson).find(e => e.subject === subject) }
+        // --cal-overlaps: what's drawn over what under an item, by
+        // overlap_check.mjs's findOverlaps (the one detector, with the chat's
+        // --chat-overlap-test): text over text (with the glyphs from
+        // TextMetrics, so a date's box touching its weekday's isn't one),
+        // text over a picture, a picture over a picture, a fill over a text
+        // or a picture, text past its box, a list's side or the window.
+        // Popups aren't under the view: their contentItem is checked on its
+        // own.
+        property TextMetrics inkMetrics: TextMetrics {}
+        readonly property var textEnums: ({ ElideNone: Text.ElideNone, NoWrap: Text.NoWrap, AlignRight: Text.AlignRight, AlignHCenter: Text.AlignHCenter, AlignBottom: Text.AlignBottom, AlignVCenter: Text.AlignVCenter })
+        // A single line's glyphs in the window (null for more lines).
+        function inkOf(t) {
+            if (t.lineCount !== undefined && t.lineCount !== 1) return null
+            inkMetrics.font = t.font
+            inkMetrics.text = t.text
+            var r = inkMetrics.tightBoundingRect, p = t.mapToItem(null, 0, 0)
+            var cw = Math.min(t.contentWidth, t.width), ha = t.horizontalAlignment
+            var dx = ha === Text.AlignRight ? t.width - cw : ha === Text.AlignHCenter ? (t.width - cw) / 2 : 0
+            return { x: p.x + dx + r.x, y: p.y + t.baselineOffset + r.y, w: r.width, h: r.height }
+        }
+        function logOverlaps(tag, top) {
+            var f = top ? OverlapCheck.findOverlaps(top, window.contentItem.width, textEnums, 80, { inkOf: inkOf }) : []
+            console.warn("CALTEST overlaps", tag, root_size(), "items", top ? 1 : 0, "overlaps", f.length, "cut", 0)
+            for (var i = 0; i < Math.min(f.length, 60); i++) console.warn("CALTEST overlap", tag, JSON.stringify(f[i]))
+        }
+        function root_size() { return window.width + "x" + window.height }
         property var conn: Connections {
             target: calendarBackend
             // (Only for --cal-test: a calendar action's reply holds
@@ -4833,6 +4868,57 @@ QtObject {
             } else if (arg("cal-proposals") && step === 4) cap("proposals-card")
             else if (arg("cal-proposals") && step === 5) { needCalendar().detailsForTest.close(); console.warn("CALTEST proposals page", needCalendar().pageForTest(arg("cal-proposals"))) }
             else if (arg("cal-proposals") && step === 8) { console.warn("CALTEST proposals detail", JSON.stringify(needCalendar().pageFormForTest().detail.attendees || [])); cap("proposals-page"); Qt.quit() }
+            else if (arg("cal-bar-fold-test")) {
+                // --cal-bar-fold-test=<subject> (a narrow window, as
+                // -qwindowgeometry 800x600): that event's page, then
+                // barFoldTestForTest: picks from the bar's … do what the
+                // bar's own button and menus do (TASK-0787). CALTEST
+                // bar-fold PASS needs Print, Categories and Private folded
+                // and each the same both ways.
+                const c = needCalendar()
+                if (step === 2) console.warn("CALTEST bar-fold page", c.pageForTest(arg("cal-bar-fold-test"), ""))
+                else if (step === 5) {
+                    const r = JSON.parse(c.pageFormForTest().barFoldTestForTest())
+                    const ok = r.cases.length === 3 && r.cases.every(x => x.same)
+                    console.warn("CALTEST bar-fold", ok ? "PASS" : "FAIL", JSON.stringify(r))
+                    cap("bar-fold")
+                } else if (step === 6) { c.formOpen = false; Qt.quit() }
+            }
+            else if (args.some(a => a === "--cal-overlaps" || a.startsWith("--cal-overlaps="))) {
+                // --cal-overlaps[=<subject>] (with --cal-date): each view's
+                // overlaps (calTest.overlaps), then that event's card and
+                // page, Meet now and Join with an ID; a picture of each.
+                // (--cal-overlaps-invite=<subject>: the invitation for its
+                // page and meeting chat, "OST audit invite open" by default.)
+                const c = needCalendar(), subj = arg("cal-overlaps"), invite = arg("cal-overlaps-invite", "OST audit invite open")
+                const d = arg("cal-date")
+                const seq = [
+                    () => { c.view = "workweek" }, () => {}, () => { logOverlaps("workweek", c); cap("ov-workweek") },
+                    () => { c.view = "week" }, () => {}, () => { logOverlaps("week", c); cap("ov-week") },
+                    () => { c.view = "day" }, () => {}, () => { logOverlaps("day", c); cap("ov-day") },
+                    () => { c.view = "month"; if (d) c.start = c.startFor(new Date(d + "T12:00:00")) }, () => {}, () => { logOverlaps("month", c); cap("ov-month") },
+                    () => { c.view = "workweek"; if (d) c.start = c.startFor(new Date(d + "T12:00:00")) }, () => { if (subj) c.cardForTest(subj) },
+                    () => { if (subj) { logOverlaps("card", c.detailsForTest.contentItem); cap("ov-card") } },
+                    () => { c.detailsForTest.close(); if (subj) console.warn("CALTEST overlaps page", c.pageForTest(subj, "")) }, () => {}, () => {},
+                    () => { if (subj && c.formOpen) { logOverlaps("page", c.pageFormForTest()); cap("ov-page") } },
+                    () => { c.formOpen = false; c.meetNowForTest.openFresh() }, () => { logOverlaps("meetnow", c.meetNowForTest.contentItem); cap("ov-meetnow") },
+                    () => { c.meetNowForTest.close(); c.joinIdForTest.openFresh() }, () => { logOverlaps("joinid", c.joinIdForTest.contentItem); cap("ov-joinid") },
+                    // New meeting (the form) and its Scheduling Assistant.
+                    () => { c.joinIdForTest.close(); c.newMeeting() }, () => {}, () => { logOverlaps("form", c.pageFormForTest()); cap("ov-form") },
+                    () => { c.pageFormForTest().tab = "Scheduling Assistant" }, () => {}, () => { logOverlaps("assistant", c.pageFormForTest()); cap("ov-assistant") },
+                    // An invitation's page (its RSVP bar).
+                    () => { c.formOpen = false; console.warn("CALTEST overlaps invite page", c.pageForTest(invite, "")) }, () => {}, () => {},
+                    () => { if (c.formOpen) { logOverlaps("invite-page", c.pageFormForTest()); cap("ov-invite-page") } },
+                    // The invitation's meeting chat: its header and tabs,
+                    // then its Details.
+                    () => { c.formOpen = false; var e = c.eventBySubject(invite); if (e && e.join_url) window.calendarMeetingChat(e.join_url, e.subject, JSON.parse(calendarBackend.calendarJson)) }, () => {}, () => {},
+                    () => { console.warn("CALTEST overlaps chat tabs", JSON.stringify(conversation.tabNames)); logOverlaps("meeting-chat", conversation); cap("ov-meeting-chat") },
+                    () => { var i = conversation.tabNames.indexOf("Details"); console.warn("CALTEST overlaps details tab", i); if (i > 0) conversation.openTab(i) }, () => {}, () => {},
+                    () => { logOverlaps("meeting-details", conversation); cap("ov-meeting-details") },
+                    () => Qt.quit()
+                ]
+                if (step >= 2 && step - 2 < seq.length) seq[step - 2]()
+            }
             else if (args.indexOf("--cal-event-form") >= 0) {
                 // New ▸ Event's form, kept open for --cal-wait seconds (drive
                 // it over QTWEBENGINE_REMOTE_DEBUGGING), then the calendar.
@@ -9665,6 +9751,48 @@ QtObject {
             step++
         }
     },
+    // --call-bar-test=newcontrols:<join URL>: Teams' New meeting controls
+    // on (this profile's setting, put back at the end): join, picture the
+    // bar, More's grid and list, Captions on (hoisted), off (stays), Notes
+    // clicked (hoisted next), then leave. CALLBAR newcontrols lines;
+    // pictures -nmc-*.png.
+    Timer {
+        readonly property string arg: Qt.application.arguments.find(a => a.startsWith("--call-bar-test=newcontrols:")) || ""
+        running: arg !== "" && backend.signedIn
+        interval: 4000; repeat: true
+        property int step: 0
+        property int connectedAt: 0
+        property string was: ""
+        function cw() { return needCallWindow() }
+        function log(t) { console.warn("CALLBAR newcontrols", t, step, JSON.stringify(callBackend.callState ? { dump: cw().barDumpForTest(), bar: cw().ubar.bar, hoisted: cw().hoistedControls, grid: (cw().ubar.more[0] || { items: [] }).items.map(i => i.name) } : { state: "" })) }
+        function shot(n) { cw().contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-nmc-" + n + ".png"))) }
+        onTriggered: {
+            if (step === 0) {
+                was = settingsBackend.setting("newMeetingControls")
+                settingsBackend.setSetting("newMeetingControls", "true")
+                callBackend.joinMeeting(arg.slice("--call-bar-test=newcontrols:".length), "")
+            }
+            else if (!connectedAt && callBackend.callState === "connected") { connectedAt = step; cw().newControls = true; log("connected") }
+            // (The invite dialog closed first, as was done in Teams.)
+            else if (connectedAt && step === connectedAt + 1) { cw().closeInviteForTest(); log("bar"); shot("bar") }
+            // More stays open five steps (20 s) for a screen capture (its
+            // popup isn't in the window's own picture).
+            else if (connectedAt && step === connectedAt + 2) { cw().runControl("MoreButton"); log("more open") }
+            else if (connectedAt && step === connectedAt + 7) { shot("more"); cw().runControl("MoreButton") }
+            else if (connectedAt && step === connectedAt + 8) cw().setCaptions(true)
+            else if (connectedAt && step === connectedAt + 9) { log("captions on"); shot("captions-on") }
+            else if (connectedAt && step === connectedAt + 10) cw().setCaptions(false)
+            else if (connectedAt && step === connectedAt + 11) { log("captions off"); shot("captions-off"); cw().runControl("MeetingDetailsButton") }
+            else if (connectedAt && step === connectedAt + 13) { log("notes clicked"); shot("notes"); cw().runControl("MoreButton"); log("more open hoisted") }
+            else if (connectedAt && step === connectedAt + 18) cw().runControl("MoreButton")
+            else if ((connectedAt && step === connectedAt + 19) || step > 60) {
+                if (callBackend.callState !== "") callBackend.hangUp()
+                settingsBackend.setSetting("newMeetingControls", was === "" ? "false" : was)
+                Qt.quit(); return
+            }
+            step++
+        }
+    },
     // --call-bar-test=restart:<join URL>: an event's organizer joins its
     // green room, starts it, opens Leave ▾ ▸ Restart event (its dialog
     // pictured) and restarts it; the bar and the event's state logged
@@ -9711,7 +9839,7 @@ QtObject {
         }
     },
     Timer {
-        readonly property string arg: ["--call-bar-test=busy"].indexOf(Qt.application.arguments.find(a => a.startsWith("--call-bar-test")) || "") >= 0 || /^--call-bar-test=(watch|restart):/.test(Qt.application.arguments.find(a => a.startsWith("--call-bar-test")) || "") ? "" : Qt.application.arguments.find(a => a.startsWith("--call-bar-test")) || ""
+        readonly property string arg: ["--call-bar-test=busy"].indexOf(Qt.application.arguments.find(a => a.startsWith("--call-bar-test")) || "") >= 0 || /^--call-bar-test=(watch|restart|newcontrols):/.test(Qt.application.arguments.find(a => a.startsWith("--call-bar-test")) || "") ? "" : Qt.application.arguments.find(a => a.startsWith("--call-bar-test")) || ""
         readonly property bool meetNow: arg === "--call-bar-test=meetnow"
         running: arg !== "" && backend.signedIn && (!meetNow || chatList.chats.some(c => c.name === "OST group test"))
         interval: 2000; repeat: true
@@ -21622,6 +21750,111 @@ QtObject {
             else { log("done"); Qt.quit() }
         }
     },
+    // --banner-screen-test (issue #401): Teams' toasts use the primary
+    // monitor's corner wherever the main window is, and stay there when it
+    // moves. The main window goes to the right edge of the desktop (the
+    // other monitor where it's right of the primary), a banner shows, then
+    // the window goes back to the left one while it shows. Each line names
+    // the screen each window is on. (On Wayland the compositor places
+    // windows: move the main window from outside.) BANNERSCREEN lines.
+    // =hold: nothing moved here; the banner stays up 40 s for moves and
+    // screenshots from outside.
+    Timer {
+        readonly property bool hold: Qt.application.arguments.indexOf("--banner-screen-test=hold") >= 0
+        running: Qt.application.arguments.indexOf("--banner-screen-test") >= 0 || hold
+        interval: 1500; repeat: true
+        property int step: 0
+        onTriggered: {
+            const st = step++
+            const log = (...a) => console.warn("BANNERSCREEN", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
+            const where = w => (w.screen ? w.screen.name : "") + " " + w.x + "," + w.y + " " + w.width + "x" + w.height
+            // =hold: the banner stays up 40 s, both windows logged at each
+            // step, so the main window can be moved and photographed around it.
+            if (hold && st >= 4) {
+                if (st < 30) { log("hold", st, "main", where(window), "banner", where(banners), "visible", banners.visible); return }
+                banners.dismiss("bs-1"); log("done"); Qt.quit(); return
+            }
+            if (st === 0) {
+                log("desktop", window.screen.desktopAvailableWidth + "x" + window.screen.desktopAvailableHeight, "banner support", backend.bannerSupport())
+                window.x = window.screen.desktopAvailableWidth - window.width - 60; window.y = 60
+            } else if (st === 1) {
+                log("main", where(window))
+                banners.add({ id: "bs-1", kind: "standard", title: "OST Test", text: "Banner screen check", chatId: "", messageId: "", senderMri: "", senderName: "OST Test", quickReply: false, seconds: hold ? 120 : 60, silent: true })
+            } else if (st === 3) {
+                log("banner", where(banners))
+                if (!hold) { window.x = 60; window.y = 60 }
+            } else if (st === 5) {
+                log("main", where(window))
+                log("banner after the window moved", where(banners))
+                banners.dismiss("bs-1")
+            } else if (st === 6) { log("done"); Qt.quit() }
+        }
+    },
+    // --banner-keys-test (signed out is enough; no account): a banner takes
+    // the keyboard only when asked and gives it back to the main window when
+    // it lets go (#456: the banner isn't the main window's transient). Its
+    // steps, each a BANNERKEYS line: a banner shown (the main window keeps
+    // the keyboard); Ctrl+Alt+T's path (focusNewest) takes it; the banner
+    // dismissed: back to the main window; a second banner, a click's path in
+    // Send a quick reply (takeKeys on the field) takes it; the main window
+    // activated meanwhile (a chat opened from the banner): back; dismissed.
+    // --banner-keys-test=manual: a quick-reply banner kept up for 90 s (another
+    // 2 s after one is dismissed) and nothing done here; a BANNERKEYS line on every change of who has the
+    // keyboard, and the banner's and its reply field's sizes and offsets, for
+    // input injected from outside (clicks, Ctrl+Alt+T, typing, Escape).
+    Timer {
+        readonly property string mode: (Qt.application.arguments.find(a => a.startsWith("--banner-keys-test")) || "").slice(18)
+        running: Qt.application.arguments.some(a => a.startsWith("--banner-keys-test"))
+        interval: mode === "=manual" ? 250 : 700; repeat: true
+        property int step: 0
+        property string last: ""
+        property real started: 0
+        property real gone: 0
+        onTriggered: {
+            const st = step++
+            const log = (...a) => console.warn("BANNERKEYS", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
+            const name = f => f ? (f.Accessible.name || f.objectName || String(f).split("(")[0]) : "none"
+            const state = () => "main active " + window.active + " main focus " + name(window.activeFocusItem) + " banner active " + banners.active
+                + " takesKeys " + banners.takesKeys + " banner focus " + name(banners.activeFocusItem) + " banner visible " + banners.visible
+            const findReply = () => {
+                var find = it => { if (!it) return null; if (it.Accessible && it.Accessible.name === "Send a quick reply" && it.visible) return it; for (var ch of it.children) { var f = find(ch); if (f) return f } return null }
+                return find(banners.contentItem)
+            }
+            const toast = id => ({ id: id, kind: "standard", title: "OST Test", text: "Banner keys check", chatId: "19:bannerkeys@unq.gbl.spaces", messageId: "1", senderMri: "", senderName: "OST Test", quickReply: true, seconds: 120, silent: true })
+            if (mode === "=manual") {
+                if (st === 0) { started = Date.now(); log("ready", "platform", Qt.platform.pluginName, "banner support", backend.bannerSupport(), state()); banners.add(toast("bk-m")); return }
+                const s = state()
+                if (s !== last) {
+                    last = s
+                    const f = findReply()
+                    const at = f ? f.mapToItem(null, 0, 0) : null
+                    log(Math.round((Date.now() - started) / 100) / 10 + "s", s, "banner", banners.width + "x" + banners.height, "reply field", f && at ? Math.round(at.x) + "," + Math.round(at.y) + " " + Math.round(f.width) + "x" + Math.round(f.height) : "none")
+                }
+                // (dismissed: another one 2 s later, for the next round)
+                if (!banners.visible && !gone) gone = Date.now()
+                if (gone && Date.now() - gone > 2000) { gone = 0; banners.add(toast("bk-m" + st)); log("another banner") }
+                if (Date.now() - started > 90000) { log("done"); Qt.quit() }
+                return
+            }
+            if (st === 0) { log("ready", "platform", Qt.platform.pluginName, "banner support", backend.bannerSupport(), state()); return }
+            if (st === 2) { banners.add(toast("bk-1")); return }
+            if (st === 4) { log("shown", state()); return }
+            if (st === 5) { log("ctrl+alt+t", banners.focusNewest()); return }
+            if (st === 7) { log("ctrl+alt+t took keys", !!banners.activeFocusItem && banners.active, state()); return }
+            if (st === 8) { banners.dismiss("bk-1"); return }
+            if (st === 10) { log("dismissed: main back", window.active && !banners.takesKeys, state()); return }
+            if (st === 11) { banners.add(toast("bk-2")); return }
+            if (st === 13) { const f = findReply(); log("reply field", !!f); if (f) banners.takeKeys(f); return }
+            if (st === 15) { const f = findReply(); log("quick reply took keys", !!f && f.activeFocus && banners.active, state()); return }
+            // (OST activating its main window while the banner holds the
+            // keyboard: opening a chat from it)
+            if (st === 16) { window.requestActivate(); return }
+            if (st === 18) { log("main activated: main back", window.active && !banners.takesKeys, state()); return }
+            if (st === 19) { banners.dismiss("bk-2"); return }
+            if (st === 21) { log("dismissed: main still", window.active && !banners.takesKeys, state()); return }
+            if (st === 22) { log("done"); Qt.quit() }
+        }
+    },
     // --banner-focus-test: banners never take the keyboard (TASK-0634).
     // Opens OST group test, focuses its compose box (BANNERFOCUS ready),
     // then raises a banner every 700 ms for 25 s while something outside
@@ -21813,6 +22046,129 @@ QtObject {
             else if (st === 3) log("after", order())
             else if (st === 4) { var from2 = indexOf(pinned[0]); rail.dropAt(from2, yOf(indexOf(pinned[1]))) }
             else if (st === 6) { log("restored", order(), "same", JSON.stringify(order()) === JSON.stringify(pinned)); log("done"); Qt.quit() }
+        }
+    },
+    // --webauthn-dialog-test (issue #402, TASK-0723): WebAuthDialog driven
+    // through every state by a stand-in with Qt's WebAuthn request API
+    // (QWebEngineWebAuthUxRequest: state, userNames, relyingPartyId,
+    // pinRequest, requestFailureReason, cancel, retry, setSelectedAccount,
+    // setPin). Logs WEBAUTHN lines (what it shows, the calls it makes) and
+    // captures -webauthn-<state>.png.
+    Timer {
+        id: webAuthDialogTest
+        running: Qt.application.arguments.indexOf("--webauthn-dialog-test") >= 0
+        interval: 600; repeat: true
+        property int step: 0
+        property var dlg: null
+        property var fake: null
+        function log(a, b, c, d) { console.warn("WEBAUTHN", step, a, b === undefined ? "" : b, c === undefined ? "" : c, d === undefined ? "" : d) }
+        function shot(n) { window.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-webauthn-" + n + ".png"))) }
+        function shown() { log("shows", JSON.stringify({ open: dlg.opened, title: dlg.title, body: dlg.body, error: dlg.errorText, primary: dlg.primaryText, primaryOn: dlg.primaryOn })) }
+        function go(s) { fake.state = s }
+        // The item with the keyboard focus: an account row by its account,
+        // a button by its screen-reader name.
+        function who(it) { return !it ? "none" : it.modelData !== undefined ? "account " + it.modelData : it.Accessible.name }
+        // Tab's next stop from the focused item (its focus chain), focused.
+        function tab() { const next = window.activeFocusItem.nextItemInFocusChain(true); next.forceActiveFocus(); log("tab", who(next)) }
+        readonly property var st: WebEngineWebAuthUxRequest.WebAuthUxState
+        onTriggered: {
+            step++
+            const S = st
+            const R = WebEngineWebAuthUxRequest.PinEntryReason
+            const E = WebEngineWebAuthUxRequest.PinEntryError
+            const F = WebEngineWebAuthUxRequest.RequestFailureReason
+            switch (step) {
+            case 1:
+                fake = Qt.createQmlObject('import QtQuick; QtObject { property int state; property var userNames: []; property string relyingPartyId: "login.microsoft.com"; '
+                    + 'property var pinRequest: ({}); property int requestFailureReason; property var calls: []; property int cancelledState; property int retryState; '
+                    + 'function cancel() { calls.push("cancel"); state = cancelledState } function retry() { calls.push("retry"); state = retryState } '
+                    + 'function setSelectedAccount(n) { calls.push("setSelectedAccount " + n) } function setPin(p) { calls.push("setPin " + p.length) } }', window, "webAuthStandIn")
+                fake.cancelledState = S.Cancelled; fake.retryState = S.NotStarted
+                dlg = Qt.createComponent("WebAuthDialog.qml").createObject(window.contentItem, { th: theme })
+                dlg.called.connect(m => log("call", m))
+                // As Qt 6.12 hands it over: at its start, in Discovery (7).
+                fake.state = 7
+                dlg.show(fake)
+                break
+            case 2: shown(); log("state", dlg.stateName, "focus", who(window.activeFocusItem)); shot("insert"); go(S.FinishTokenCollection); break
+            case 3: shown(); shot("touch"); fake.userNames = ["ann@contoso.com", "bo@contoso.com"]; go(S.SelectAccount); break
+            case 4:
+                // The keyboard's way through: the first account has the
+                // focus; Tab reaches the second (chosen, as Space does there),
+                // then Cancel, then Continue (pressed, as Return does).
+                shown(); shot("account"); log("focus", who(window.activeFocusItem))
+                tab(); dlg.chosen = 1; log("chosen", dlg.chosen)
+                tab(); tab(); dlg.primary(); log("calls", JSON.stringify(fake.calls))
+                break
+            case 5:
+                fake.pinRequest = { reason: R.Challenge, error: E.WrongPin, minPinLength: 4, remainingAttempts: 3 }
+                go(S.CollectPin)
+                break
+            case 6: shown(); shot("pin"); dlg.pinField.text = "12"; dlg.primary(); shown(); dlg.pinField.text = "1234"; dlg.primary(); log("calls", JSON.stringify(fake.calls)); break
+            case 7:
+                fake.pinRequest = { reason: R.Set, error: E.NoError, minPinLength: 6, remainingAttempts: -1 }
+                go(S.FinishTokenCollection); go(S.CollectPin)
+                break
+            case 8: dlg.pinField.text = "123456"; dlg.confirmField.text = "123457"; dlg.primary(); shown(); shot("newpin"); dlg.confirmField.text = "123456"; dlg.primary(); log("calls", JSON.stringify(fake.calls)); break
+            case 9: fake.requestFailureReason = F.Timeout; go(S.RequestFailed); break
+            case 10: shown(); log("focus", who(window.activeFocusItem)); shot("failed"); dlg.primary(); log("after retry", dlg.stateName, dlg.opened); break
+            case 11: fake.requestFailureReason = F.HardPinBlock; go(S.RequestFailed); break
+            case 12: shown(); shot("locked"); break
+            case 13: dlg.close(); break
+            case 14: log("after cancel", dlg.stateName, dlg.opened, JSON.stringify(fake.calls)); fake.calls = []; go(S.SelectAccount); dlg.show(fake); break
+            case 15: go(S.Completed); break
+            case 16: log("after completed", dlg.stateName, dlg.opened, JSON.stringify(fake.calls)); break
+            default: log("done"); stop(); Qt.quit()
+            }
+        }
+    },
+    // --webauthn-live-test=<url> (issue #402, TASK-0723): a page asking for a
+    // passkey (navigator.credentials.get) in a web view wired as the
+    // sign-in's: Qt's own request opens WebAuthDialog; Cancel then has to
+    // reject the page's request, so a page like Microsoft's can fall back.
+    // (Qt hands its request over only at the first state after it starts:
+    // an account to choose, a PIN, a touch or a failure, so only with a
+    // security key in.) Logs WEBAUTHN-LIVE lines and captures
+    // -webauthn-live.png.
+    Timer {
+        id: webAuthLiveTest
+        readonly property string url: (Qt.application.arguments.find(a => a.startsWith("--webauthn-live-test=")) || "").slice(21)
+        running: url.length > 0
+        interval: 1000; repeat: true
+        property int t: 0
+        property var win: null
+        property int requestedAt: -1
+        function log(a, b, c) { console.warn("WEBAUTHN-LIVE", t, a, b === undefined ? "" : b, c === undefined ? "" : c) }
+        // The sign-in's wiring (SignIn.qml): the view's request opens the dialog.
+        property Component winComp: Component {
+            Window {
+                id: liveWin
+                width: 900; height: 640; visible: true
+                title: "OST WebAuthn test"
+                property alias view: liveView
+                property alias dialog: liveDialog
+                property int requests: 0
+                WebEngineView {
+                    id: liveView
+                    anchors.fill: parent
+                    onWebAuthUxRequested: request => { liveWin.requests++; console.warn("WEBAUTHN-LIVE request", request.state, request.relyingPartyId); liveDialog.show(request) }
+                    onJavaScriptConsoleMessage: (level, message, line, source) => console.warn("WEBAUTHN-LIVE page", message)
+                }
+                WebAuthDialog { id: liveDialog; th: theme; onCalled: m => console.warn("WEBAUTHN-LIVE call", m) }
+            }
+        }
+        onTriggered: {
+            t++
+            if (t === 1) {
+                win = winComp.createObject(null)
+                win.view.url = url
+                return
+            }
+            if (requestedAt < 0 && win.requests > 0) { requestedAt = t; log("dialog", win.dialog.opened, win.dialog.stateName, win.dialog.title) }
+            else if (requestedAt > 0 && t === requestedAt + 2) win.contentItem.grabToImage(r => r.saveToFile(window.shotPath.replace(".png", "-webauthn-live.png")))
+            else if (requestedAt > 0 && t === requestedAt + 4) { log("cancel"); win.dialog.close() }
+            else if (requestedAt > 0 && t === requestedAt + 8) { log("after", win.dialog.opened, win.dialog.stateName); Qt.quit() }
+            else if (requestedAt < 0 && t === 60) { log("no request in 60 s"); Qt.quit() }
         }
     }
     ]

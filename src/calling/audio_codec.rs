@@ -374,6 +374,7 @@ pub fn conceal_opus(d: &mut opus::Decoder, next: &[u8], missing: usize) -> Vec<i
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

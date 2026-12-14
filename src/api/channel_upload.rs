@@ -411,6 +411,7 @@ pub async fn upload_for_channel(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

@@ -1254,6 +1254,11 @@ fn stream(
 }
 
 #[cfg(test)]
+#[path = "camera_pw_fixture_tests.rs"]
+mod fixture_tests;
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

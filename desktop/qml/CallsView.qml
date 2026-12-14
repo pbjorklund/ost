@@ -42,6 +42,21 @@ Item {
     signal toastError(string text)
     /// Open Settings at Teams' section id (launchSection).
     signal openSettings(string id)
+    /// A call's recording card (Details): its recap window, at a tab
+    /// ("transcript", else its recording), and its Share menu.
+    signal openCallRecap(var ref, string tab)
+    signal shareCallRecap(var ref, Item anchor)
+    /// A link the call's Copilot opened (a Source: a message link).
+    signal copilotLink(string url)
+    /// Whether a recording card offers Share (its menu is the main
+    /// window's; a popped-out Calls window has none).
+    property bool canShareRecap: true
+    // The call backend's newer members, read untyped (TASK-0630).
+    readonly property var callsBe: callBackend
+    // The theme and app backend for the Details' recording section, read
+    // through the view (qualified).
+    readonly property var th: theme
+    readonly property var be: backend
 
     // Teams' calling settings (SettingsView's synced settings), loaded when
     // the app first shows.
@@ -888,348 +903,665 @@ Item {
         // A draft is for this call's person or chat only (the list being
         // reloaded or another row removed doesn't change the call).
         property string draftFor: ""
+        // The call's Copilot area and recording (TASK-0630), as Teams'
+        // Details show them under the voicemail (Teams 26304's 187223 `fn`;
+        // seen on 26300 on testpc1, 2026-12-12): Teams' Copilot or Recap
+        // button by its rule (every call), then the recording's chat card.
+        // Read for the call from its chat (a 1:1 call's: the chat with its
+        // person); the backend gives the rule's outcome with it.
+        readonly property string recapFor: c ? String(c.call_id || "") : ""
+        // This view's answer for its call: each Calls view keeps its own
+        // (the backend's last answer may be another window's call).
+        property var recapResult: null
+        readonly property string recapRaw: root.callsBe.callRecapJson || ""
+        onRecapRawChanged: {
+            const j = recapRaw ? JSON.parse(recapRaw) : null
+            if (j && recapFor && j.key === recapFor) recapResult = j
+        }
+        onRecapForChanged: {
+            copilotOpen = false
+            const j = recapRaw ? JSON.parse(recapRaw) : null
+            recapResult = j && recapFor && j.key === recapFor ? j : null
+            if (recapFor) root.callsBe.loadCallRecap(c.is_group ? String(c.thread_id || "") : "", c.is_group ? "" : String(c.peer_mri || ""), recapFor)
+        }
+        readonly property var recap: recapResult && recapResult.recap ? recapResult.recap : null
+        readonly property var copilotRule: recapResult && recapResult.copilot ? recapResult.copilot : ({})
+        // Teams' newer recap (its chat card) or the older section.
+        readonly property bool newRecap: !!(recapResult && recapResult.newRecap)
+        // Who recorded it (the older tile's subtitle): you, the call's
+        // person, or one of its people.
+        function recorderName(rec) {
+            if (!rec || !rec.initiator_id) return ""
+            const oid = String(rec.initiator_id).split(":").pop().toLowerCase()
+            if (oid && oid === String(root.myMri || "").split(":").pop().toLowerCase()) return root.be.userName || ""
+            if (c && !c.is_group && String(c.peer_mri || "").toLowerCase().endsWith(oid)) return c.peer_name || ""
+            const p = (c && c.participants || []).find(x => String(x.mri || "").toLowerCase().endsWith(oid))
+            return p ? (p.name || "") : ""
+        }
+        // Where the recording's items start: under the voicemail, else 23
+        // under the divider (Teams' first section after it).
+        readonly property real recapTop: vmCard.visible ? vmCard.y + vmCard.height + 10 : detDivider.y + 23
+        // The recap window's address for the call (Conversation.recapRef's,
+        // for a call's own recording: no meeting thread on a 1:1 call).
+        // Its organizer (who the call's Copilot is asked about, Teams'
+        // storageId): the meeting's, as its cards name it; else a group
+        // call's, its originator in the call log; a 1:1 call names none
+        // (the backend then asks as you).
+        function recapRef() {
+            const r = recap || {}
+            const rec = (r.recordings || [])[0] || {}
+            const thread = c && c.thread_id ? String(c.thread_id) : ""
+            const organizer = r.organizer_id || (c && c.is_group ? String(c.originator_mri || "").split(":").pop() : "")
+            // (A transcript-only call's file is its transcript card's: the recap
+            // and Copilot's vroom, as Teams' copilotDataInput takes it.)
+            // (A transcript-only 1:1 call's cards give no time: the call log's,
+            // which chatCopilot needs to find its transcript's file.)
+            const start = r.start ? new Date(r.start).getTime() : c && c.start_time ? new Date(c.start_time).getTime() : 0
+            const end = r.end ? new Date(r.end).getTime() : r.start ? start : start + (c && c.duration_ms > 0 ? c.duration_ms : 0)
+            const ref = { thread_id: thread.indexOf("19:meeting_") === 0 ? thread : "", ical_uid: r.ical_uid || "", organizer_id: organizer,
+                     call_id: recapFor, drive_id: rec.drive_id || r.transcript_drive_id || "", item_id: rec.item_id || r.transcript_item_id || "", file_url: rec.odb_url || "",
+                     subject: r.subject || label.display, start_ms: start, end_ms: end,
+                     recap_type: r.transcript && (r.recordings || []).length ? "RecordingAndTranscript" : r.transcript ? "Transcript" : "Recording" }
+            // (the organizer's tenant only when named: the recap window and
+            // Copilot default to yours)
+            if (r.organizer_tenant_id) ref.tenant_id = r.organizer_tenant_id
+            return ref
+        }
+        // Teams' call Copilot data (328833 `_K`): its call, organizer,
+        // thread (the transcript's chat) and vroom (its recording's file, or
+        // a transcript-only call's transcript file, which chatCopilot
+        // resolves by the call's time as the conversation's Copilot does).
+        // Without a transcript Teams' Copilot pane doesn't open.
+        readonly property bool copilotData: !!recap && !!recap.transcript && !!(recapResult && recapResult.thread)
+        // The call's Copilot (Teams' `rn`: Details' place, Back to them),
+        // launched as Teams' Calls-app Copilot (kind "call": entry point
+        // CallsApp, so its prompts are the call's).
+        property bool copilotOpen: false
+        readonly property var copilotRequest: copilotOpen && recapResult
+            ? { kind: "call", chat: String(recapResult.thread || ""), recap: recapRef(), transcript: !!(recap && recap.transcript), live: false } : null
+        function openCopilot(item) {
+            // Recap (recap mode, no Copilot licence): Teams' pane shows the
+            // call's intelligent recap; OST's is the recap window.
+            if (item.key === "recap") {
+                if (recap) root.openCallRecap(recapRef(), "")
+                else console.info("CALLS copilot area: no recap for the call")
+                return
+            }
+            // Copilot (the pane) and Microsoft 365 Copilot (Teams' bizChat
+            // for the call) both open the call's Copilot in Details here.
+            if (item.opens === "details" && !copilotData) { console.info("CALLS copilot area: no call Copilot data"); return }
+            if (!recapResult || !recapResult.thread) return
+            copilotOpen = true
+            console.info("CALLS copilot area open", item.key, item.opens)
+        }
         onCChanged: {
             const id = c ? c.message_id : ""
             if (id !== draftFor) quick.text = ""
             draftFor = id
         }
-        Text { x: 20; y: 15; text: qsTr("Details", "calling:k62e0gpus"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; color: theme.text }
-        Rectangle {
-            id: detClose
-            x: parent.width - 48; y: 10; width: 32; height: 32; radius: theme.radius
-            color: dch.hovered ? theme.rowHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(detClose, theme.textStrong) }
-            HoverHandler { id: dch; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.selectedId = "" }
-            Accessible.role: Accessible.Button
-            Accessible.name: qsTr("Details, close", "calling:k16hlkex8")
-        }
-        // Teams' history item summary (26304, measured 2026-11-29): the
-        // picture 70 at 20, 61; the name 14/700 23 after it, a phone
-        // number's External badge 4 under and 4 in; the buttons 32 x 32
-        // from 20, 141.
-        CallFaces {
-            id: detFaces
-            x: 20; y: 61
-            size: 70
-            faces: details.c ? root.faces(details.c) : []
-            presence: details.oneToOne && !details.self_ ? root.presenceFor(details.c.peer_mri) : ""
-        }
-        Column {
-            x: 113; anchors.verticalCenter: detFaces.verticalCenter
-            width: parent.width - x - 20
-            spacing: 4
-            Text {
-                // (Teams wraps "OST Test 3, OST Test 2" after the comma, keeping
-                // each name whole)
-                width: Math.min(implicitWidth, parent.width)
-                wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
-                textFormat: Text.PlainText
-                text: details.c && details.c.is_group && !details.c.title && (details.c.participants || []).length > 1
-                    ? details.c.participants.map(p => (p.name || qsTr("Unknown user", "calling:kbs1wcsq5")).replace(/ /g, "\u00a0")).join(", ") : details.label.display
-                font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text
-            }
+        // Details scroll when their content is taller than the window
+        // (the recording card and Copilot area add up to 386).
+        Flickable {
+            id: detFlick
+            anchors.fill: parent
+            contentWidth: width; contentHeight: detBody.height
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar { policy: detFlick.contentHeight > detFlick.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
             Item {
-                visible: details.pstn
-                width: detBadge.width + 4; height: detBadge.height
-                ExternalBadge { id: detBadge; x: 4 }
-            }
-        }
-        Row {
-            id: detButtons
-            x: 20; y: 141; spacing: 0
-            Repeater {
-                model: [
-                    { key: "chat", icon: "chat-20", label: qsTr("Show conversation", "calling:k1ktufzdp"), on: details.canChat, show: true },
-                    { key: "org", icon: "org-20", label: qsTr("View organization", "calling:kbk5n6bov"), on: details.oneToOne && !details.self_ && !details.pstn && !!(details.c && details.c.peer_mri), show: details.oneToOne },
-                    { key: "video", icon: "video-20", label: qsTr("Video call", "messaging:k64tfj4by"), on: details.canCall && !details.pstn, show: true },
-                    { key: "call", icon: "call-20", label: qsTr("Audio call", "messaging:k3d71c6wb"), on: details.canCall, show: true }
-                ].filter(b => b.show)
+                id: detBody
+                width: detFlick.width
+                height: Math.max(detFlick.height, timeline.y + timeline.height + 20)
+                Text { x: 20; y: 15; text: qsTr("Details", "calling:k62e0gpus"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; color: theme.text }
                 Rectangle {
-                    id: detBtn
-                    required property var modelData
-                    width: 32; height: 32; radius: theme.radius
-                    color: dbh.hovered && modelData.on ? theme.rowHover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: detBtn.modelData.icon; size: 20; color: theme.onFill(detBtn, detBtn.modelData.on ? theme.textStrong : theme.disabled) }
-                    HoverHandler { id: dbh; cursorShape: detBtn.modelData.on ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                    TapHandler {
-                        enabled: detBtn.modelData.on
-                        onTapped: {
-                            const t = root.chatTarget(details.c)
-                            if (detBtn.modelData.key === "chat") root.openChat(t.mri, t.name, t.thread, t.people)
-                            else if (detBtn.modelData.key === "org") root.showOrg(details.c.peer_mri)
-                            else if (details.pstn) root.callBack(details.c)
-                            else root.startCall(t.mri, t.name, t.thread, detBtn.modelData.key === "video")
-                        }
-                    }
-                    ToolTip.visible: dbh.hovered; ToolTip.delay: 500; ToolTip.text: modelData.label
+                    id: detClose
+                    x: parent.width - 48; y: 10; width: 32; height: 32; radius: theme.radius
+                    color: dch.hovered ? theme.rowHover : "transparent"
+                    FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(detClose, theme.textStrong) }
+                    HoverHandler { id: dch; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: root.selectedId = "" }
                     Accessible.role: Accessible.Button
-                    Accessible.name: modelData.label
-                    Accessible.ignored: false
+                    Accessible.name: qsTr("Details, close", "calling:k16hlkex8")
                 }
-            }
-        }
-        Item {
-            id: quickRow
-            visible: details.canMessage
-            x: 20; y: 183; width: parent.width - 35; height: 32
-            Rectangle {
-                id: quickBox
-                width: parent.width - 40; height: 32; radius: theme.radius
-                color: theme.pick("#F5F5F5", "#292929", "#000000")
-                border.color: theme.hc("transparent", "#FFFFFF")
-                Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: quick.activeFocus ? 2 : 0; color: theme.brand }
-                TextInput {
-                    id: quick
-                    x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
-                    clip: true
-                    font.family: theme.font; font.pixelSize: theme.base; color: theme.text
-                    Keys.onReturnPressed: quickSend.go()
-                    Text { visible: !quick.text; text: qsTr("Send a quick message", "calling:kburm40mp"); font: quick.font; color: theme.textSecondary }
-                    Accessible.role: Accessible.EditableText
-                    Accessible.name: qsTr("Send a quick message", "calling:kburm40mp")
+                // Teams' history item summary (26304, measured 2026-11-29): the
+                // picture 70 at 20, 61; the name 14/700 23 after it, a phone
+                // number's External badge 4 under and 4 in; the buttons 32 x 32
+                // from 20, 141.
+                CallFaces {
+                    id: detFaces
+                    x: 20; y: 61
+                    size: 70
+                    faces: details.c ? root.faces(details.c) : []
+                    presence: details.oneToOne && !details.self_ ? root.presenceFor(details.c.peer_mri) : ""
                 }
-            }
-            Rectangle {
-                id: quickSend
-                anchors.right: parent.right; width: 32; height: 32; radius: theme.radius
-                color: qsh.hovered && quick.text.trim() && !sending ? theme.rowHover : "transparent"
-                // What's being sent, given back to the box if it fails (one
-                // at a time: the next waits for this one's answer).
-                property var sending: null
-                function go() {
-                    const t = quick.text.trim()
-                    if (!t || !details.c || sending) return
-                    const target = root.chatTarget(details.c)
-                    sending = { id: root.selectedId, text: quick.text }
-                    quick.text = ""
-                    root.quickMessage(target.mri, target.name, target.thread, t)
-                }
-                Connections {
-                    target: callBackend
-                    function onCallActionDone(op, ok) {
-                        if (op !== "quick" || !quickSend.sending) return
-                        const s = quickSend.sending
-                        quickSend.sending = null
-                        if (ok) return
-                        if (root.selectedId === s.id && !quick.text) quick.text = s.text
-                        root.toastError(qsTr("Message didn't send. Check your connection or try again later.", "messaging:k15klm2m"))
-                    }
-                }
-                FluentIcon { anchors.centerIn: parent; name: "send-20"; size: 20; color: theme.onFill(quickSend, quick.text.trim() && !quickSend.sending ? theme.brand : theme.textSecondary) }
-                HoverHandler { id: qsh; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: quickSend.go() }
-                Accessible.role: Accessible.Button
-                Accessible.name: qsTr("Send")
-            }
-        }
-        Rectangle {
-            id: detDivider
-            // (the line of Teams' 25-tall divider: 22 under the quick
-            // message box, 21 under the buttons without one)
-            x: 20; y: details.canMessage ? 237 : 194; width: parent.width - 35; height: 1; color: theme.dividerSoft
-        }
-        // The timeline card: the day, the call (direction, time, who made
-        // or answered it), when it ended, and its total time.
-        Rectangle {
-            id: timeline
-            // (under the call's voicemail when it has one, 10 apart)
-            x: 20; y: vmCard.visible ? vmCard.y + vmCard.height + 10 : detDivider.y + 23; width: parent.width - 35
-            height: tlCol.implicitHeight + 16
-            radius: 4
-            color: theme.surface
-            border.color: theme.dividerSoft
-            readonly property var c: details.c
-            readonly property bool missed: !!c && root.isMissed(c)
-            readonly property bool ended: !!c && !missed && (c.duration_ms || 0) >= 1000
-            readonly property string who: !c || missed ? "" : c.direction === "outgoing" ? qsTr("Made by you", "calling:k4mnmp1a7") : qsTr("Answered by you", "calling:k9ru9m10s")
-            Column {
-                id: tlCol
-                x: 12; y: 8; width: parent.width - 24
-                Item {
-                    width: parent.width; height: 38
-                    Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: timeline.c ? theme.longDate(new Date(timeline.c.start_time)) : ""; font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.Bold; color: theme.text }
-                }
-                Item {
-                    width: parent.width; height: 32
-                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: timeline.c ? root.icon(timeline.c) : ""; size: 16; color: timeline.missed ? theme.redForeground1 : theme.textStrong }
+                Column {
+                    x: 113; anchors.verticalCenter: detFaces.verticalCenter
+                    width: parent.width - x - 20
+                    spacing: 4
                     Text {
-                        x: 22; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 110; elide: Text.ElideRight
+                        // (Teams wraps "OST Test 3, OST Test 2" after the comma, keeping
+                        // each name whole)
+                        width: Math.min(implicitWidth, parent.width)
+                        wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
                         textFormat: Text.PlainText
-                        text: timeline.c ? root.description(timeline.c) : ""
-                        font.family: theme.font; font.pixelSize: theme.base; color: timeline.missed ? theme.redForeground1 : theme.text
+                        text: details.c && details.c.is_group && !details.c.title && (details.c.participants || []).length > 1
+                            ? details.c.participants.map(p => (p.name || qsTr("Unknown user", "calling:kbs1wcsq5")).replace(/ /g, "\u00a0")).join(", ") : details.label.display
+                        font.family: theme.font; font.pixelSize: 14; font.weight: Font.Bold; color: theme.text
                     }
-                    Text { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: timeline.c ? theme.time(new Date(timeline.c.start_time)) : ""; font.family: theme.font; font.pixelSize: theme.base; color: timeline.missed ? theme.redForeground1 : theme.text }
-                }
-                Item {
-                    visible: !!timeline.who
-                    width: parent.width; height: 28
-                    Text { x: 22; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: timeline.who; font.family: theme.font; font.pixelSize: theme.base; color: theme.textSecondary }
-                }
-                Item {
-                    visible: timeline.ended
-                    width: parent.width; height: 32
-                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "call-end"; size: 16; color: theme.textStrong }
-                    Text { x: 22; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Call ended", "calling:kdi32uxe1"); font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
-                    Text { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: timeline.c && timeline.c.end_time ? theme.time(new Date(timeline.c.end_time)) : ""; font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
-                }
-                Rectangle { visible: timeline.ended; width: parent.width; height: 1; color: theme.dividerSoft }
-                Item {
-                    visible: timeline.ended
-                    width: parent.width; height: 40
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Total call time", "calling:k8fmyxpa1"); font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
-                    Text { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: timeline.c ? root.duration(timeline.c) : ""; font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
-                }
-            }
-        }
-        // The call's voicemail, above its timeline (TASK-0630; Teams' history
-        // item summary, 287061 VoicemailAudioRenderer, measured in Teams on
-        // the web 26304, 2026-12-09): a 325-wide card (1 px #F0F0F0, radius
-        // 4, padding 10), "Voicemail" (12/700), 16 under it the transcript
-        // (14/20 italic; Teams' unavailable sentence without one), 16 under
-        // that the player row: play / pause (32, the glyph 20 brand), the
-        // position slider (arrow keys step), the time played (12) and the
-        // playback speed (96 wide, "1x" 12/600 and a chevron; 2x, 1.5x, 1x,
-        // 0.5x).
-        Rectangle {
-            id: vmCard
-            readonly property var vm: details.c && details.c.voicemail ? details.c.voicemail : null
-            readonly property var vmData: {
-                const j = callBackend.voicemailJson ? JSON.parse(callBackend.voicemailJson) : null
-                return j && vm && j.key === vm.internet_message_id ? j : null
-            }
-            // (asked each time: the one shown is the latest, so a load
-            // still out for another doesn't replace it; it isn't fetched
-            // again when it's the one loaded)
-            onVmChanged: { vmPlayer.stop(); if (vm && vm.internet_message_id) callBackend.loadVoicemail(vm.internet_message_id) }
-            visible: !!vm
-            x: 20; y: detDivider.y + 23; width: parent.width - 35
-            height: vmCol.implicitHeight + 22
-            radius: 4
-            color: "transparent"
-            border.color: theme.dividerSoft
-            property real rate: 1
-            MediaPlayer {
-                id: vmPlayer
-                source: vmCard.vmData && vmCard.vmData.audio ? "file://" + vmCard.vmData.audio : ""
-                audioOutput: AudioOutput {}
-                playbackRate: vmCard.rate
-            }
-            Column {
-                id: vmCol
-                x: 11; y: 11; width: parent.width - 22
-                Text {
-                    height: 17.14; verticalAlignment: Text.AlignVCenter
-                    text: qsTr("Voicemail", "calling:k936zg0bf")
-                    font.family: theme.font; font.pixelSize: 12; font.weight: Font.Bold; color: theme.text
-                    Accessible.role: Accessible.Heading; Accessible.name: text
-                }
-                Item { width: 1; height: 16 }
-                // A long transcript scrolls in its own space (Play and the
-                // timeline below it stay in view).
-                Flickable {
-                    id: vmTranscriptFlick
-                    width: parent.width
-                    height: Math.min(vmTranscript.implicitHeight, 160)
-                    contentHeight: vmTranscript.implicitHeight
-                    clip: true
-                    boundsBehavior: Flickable.StopAtBounds
-                    interactive: contentHeight > height
-                    ScrollBar.vertical: ScrollBar { policy: vmTranscriptFlick.interactive ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
-                    Text {
-                        id: vmTranscript
-                        width: vmTranscriptFlick.width - (vmTranscriptFlick.interactive ? 10 : 0)
-                        wrapMode: Text.Wrap
-                        textFormat: Text.PlainText
-                        text: vmCard.vmData && vmCard.vmData.transcript ? vmCard.vmData.transcript
-                              : qsTr("Voicemail transcript is unavailable because the audio quality was not clear enough to transcribe.")
-                        font.family: theme.font; font.pixelSize: 14; font.italic: !(vmCard.vmData && vmCard.vmData.transcript)
-                        lineHeight: 20; lineHeightMode: Text.FixedHeight
-                        color: theme.text
+                    Item {
+                        visible: details.pstn
+                        width: detBadge.width + 4; height: detBadge.height
+                        ExternalBadge { id: detBadge; x: 4 }
                     }
                 }
-                Item { width: 1; height: 16 }
                 Row {
-                    width: parent.width; height: 32
+                    id: detButtons
+                    x: 20; y: 141; spacing: 0
+                    Repeater {
+                        model: [
+                            { key: "chat", icon: "chat-20", label: qsTr("Show conversation", "calling:k1ktufzdp"), on: details.canChat, show: true },
+                            { key: "org", icon: "org-20", label: qsTr("View organization", "calling:kbk5n6bov"), on: details.oneToOne && !details.self_ && !details.pstn && !!(details.c && details.c.peer_mri), show: details.oneToOne },
+                            { key: "video", icon: "video-20", label: qsTr("Video call", "messaging:k64tfj4by"), on: details.canCall && !details.pstn, show: true },
+                            { key: "call", icon: "call-20", label: qsTr("Audio call", "messaging:k3d71c6wb"), on: details.canCall, show: true }
+                        ].filter(b => b.show)
+                        Rectangle {
+                            id: detBtn
+                            required property var modelData
+                            width: 32; height: 32; radius: theme.radius
+                            color: dbh.hovered && modelData.on ? theme.rowHover : "transparent"
+                            FluentIcon { anchors.centerIn: parent; name: detBtn.modelData.icon; size: 20; color: theme.onFill(detBtn, detBtn.modelData.on ? theme.textStrong : theme.disabled) }
+                            HoverHandler { id: dbh; cursorShape: detBtn.modelData.on ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                            TapHandler {
+                                enabled: detBtn.modelData.on
+                                onTapped: {
+                                    const t = root.chatTarget(details.c)
+                                    if (detBtn.modelData.key === "chat") root.openChat(t.mri, t.name, t.thread, t.people)
+                                    else if (detBtn.modelData.key === "org") root.showOrg(details.c.peer_mri)
+                                    else if (details.pstn) root.callBack(details.c)
+                                    else root.startCall(t.mri, t.name, t.thread, detBtn.modelData.key === "video")
+                                }
+                            }
+                            ToolTip.visible: dbh.hovered; ToolTip.delay: 500; ToolTip.text: modelData.label
+                            Accessible.role: Accessible.Button
+                            Accessible.name: modelData.label
+                            Accessible.ignored: false
+                        }
+                    }
+                }
+                Item {
+                    id: quickRow
+                    visible: details.canMessage
+                    x: 20; y: 183; width: parent.width - 35; height: 32
                     Rectangle {
-                        id: vmPlay
-                        width: 32; height: 32; radius: 4
-                        color: vpH.hovered ? theme.rowHover : "transparent"
-                        readonly property bool playing: vmPlayer.playbackState === MediaPlayer.PlayingState
-                        FluentIcon { anchors.centerIn: parent; name: vmPlay.playing ? "pause" : "play-20"; size: 20; color: theme.onFill(vmPlay, theme.brandForeground1) }
-                        HoverHandler { id: vpH; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: vmPlay.playing ? vmPlayer.pause() : vmPlayer.play() }
+                        id: quickBox
+                        width: parent.width - 40; height: 32; radius: theme.radius
+                        color: theme.pick("#F5F5F5", "#292929", "#000000")
+                        border.color: theme.hc("transparent", "#FFFFFF")
+                        Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: quick.activeFocus ? 2 : 0; color: theme.brand }
+                        TextInput {
+                            id: quick
+                            x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
+                            clip: true
+                            font.family: theme.font; font.pixelSize: theme.base; color: theme.text
+                            Keys.onReturnPressed: quickSend.go()
+                            Text { visible: !quick.text; text: qsTr("Send a quick message", "calling:kburm40mp"); font: quick.font; color: theme.textSecondary }
+                            Accessible.role: Accessible.EditableText
+                            Accessible.name: qsTr("Send a quick message", "calling:kburm40mp")
+                        }
+                    }
+                    Rectangle {
+                        id: quickSend
+                        anchors.right: parent.right; width: 32; height: 32; radius: theme.radius
+                        color: qsh.hovered && quick.text.trim() && !sending ? theme.rowHover : "transparent"
+                        // What's being sent, given back to the box if it fails (one
+                        // at a time: the next waits for this one's answer).
+                        property var sending: null
+                        function go() {
+                            const t = quick.text.trim()
+                            if (!t || !details.c || sending) return
+                            const target = root.chatTarget(details.c)
+                            sending = { id: root.selectedId, text: quick.text }
+                            quick.text = ""
+                            root.quickMessage(target.mri, target.name, target.thread, t)
+                        }
+                        Connections {
+                            target: callBackend
+                            function onCallActionDone(op, ok) {
+                                if (op !== "quick" || !quickSend.sending) return
+                                const s = quickSend.sending
+                                quickSend.sending = null
+                                if (ok) return
+                                if (root.selectedId === s.id && !quick.text) quick.text = s.text
+                                root.toastError(qsTr("Message didn't send. Check your connection or try again later.", "messaging:k15klm2m"))
+                            }
+                        }
+                        FluentIcon { anchors.centerIn: parent; name: "send-20"; size: 20; color: theme.onFill(quickSend, quick.text.trim() && !quickSend.sending ? theme.brand : theme.textSecondary) }
+                        HoverHandler { id: qsh; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: quickSend.go() }
                         Accessible.role: Accessible.Button
-                        Accessible.name: vmPlay.playing ? qsTr("Pause", "calling:kbu0gbyiv") : qsTr("Play Voicemail", "calling:k1iy8aaqr")
-                        Accessible.onPressAction: vmPlay.playing ? vmPlayer.pause() : vmPlayer.play()
-                        enabled: !!vmCard.vmData && !!vmCard.vmData.audio
+                        Accessible.name: qsTr("Send")
                     }
-                    Slider {
-                        id: vmSlider
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - vmPlay.width - vmTime.width - vmRate.width
-                        height: 20
-                        from: 0; to: Math.max(1, vmPlayer.duration)
-                        stepSize: 5000
-                        onMoved: vmPlayer.position = value
-                        // (a Binding, not value's own: a seek sets value,
-                        // which would end a plain binding and freeze the
-                        // thumb while playback goes on)
-                        Binding on value { value: vmPlayer.position; when: !vmSlider.pressed }
-                        Accessible.name: qsTr("Voicemail playback position slider")
-                        background: Rectangle {
-                            x: vmSlider.leftPadding; y: (vmSlider.height - height) / 2
-                            width: vmSlider.availableWidth; height: 4; radius: 2
-                            color: theme.pick("#C7C7C7", "#5C5C5C", "#FFFFFF")
-                            Rectangle { width: vmSlider.visualPosition * parent.width; height: parent.height; radius: 2; color: theme.brandFill }
-                        }
-                        handle: Rectangle {
-                            x: vmSlider.leftPadding + vmSlider.visualPosition * (vmSlider.availableWidth - width)
-                            y: (vmSlider.height - height) / 2
-                            width: 20; height: 20; radius: 10
-                            color: theme.brandFill
-                            border.width: 4; border.color: theme.surface
+                }
+                Rectangle {
+                    id: detDivider
+                    // (the line of Teams' 25-tall divider: 22 under the quick
+                    // message box, 21 under the buttons without one)
+                    x: 20; y: details.canMessage ? 237 : 194; width: parent.width - 35; height: 1; color: theme.dividerSoft
+                }
+                // Teams' Copilot area (187223 `fn`): "Copilot" for a Copilot user
+                // (call-summary-copilot-button: subtle, 42 high, 1 px #F0F0F0,
+                // radius 4; its outline Copilot glyph, 20 px #424242, 12 in, then
+                // the label, 14/600 #242424: testpc1 26304, 2026-12-13), with
+                // "Microsoft 365 Copilot" under it when Calling's
+                // enableBizChatM365CopilotForCallDetails is on; "Recap" in recap
+                // mode without Copilot (call-summary-copilot-recap-button).
+                Column {
+                    id: copilotArea
+                    visible: !!details.copilotRule.button
+                    x: 20; y: details.recapTop; width: parent.width - 35; spacing: 8
+                    Repeater {
+                        model: details.copilotRule.button === "recap"
+                            ? [{ key: "recap", label: qsTr("Recap"), icon: "sparkle-20", opens: "details" }]
+                            : details.copilotRule.button === "copilot"
+                            ? [{ key: "copilot", label: qsTr("Copilot"), icon: "ai-copilot", opens: details.copilotRule.opens }]
+                                .concat(details.copilotRule.m365 ? [{ key: "m365", label: qsTr("Microsoft 365 Copilot"), icon: "ai-copilot", opens: "bizChat" }] : [])
+                            : []
+                        Rectangle {
+                            id: areaBtn
+                            required property var modelData
+                            width: copilotArea.width; height: 42; radius: 4
+                            color: areaHover.hovered ? root.th.rowHover : "transparent"
+                            border.color: root.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF"); border.width: 1
+                            Row {
+                                x: 12; anchors.verticalCenter: parent.verticalCenter; spacing: 6
+                                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: areaBtn.modelData.icon; size: 20; color: root.th.onFill(areaBtn, root.th.icon) }
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    textFormat: Text.PlainText
+                                    text: areaBtn.modelData.label
+                                    font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(areaBtn, root.th.text)
+                                }
+                            }
+                            HoverHandler { id: areaHover; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: details.openCopilot(areaBtn.modelData) }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: areaBtn.modelData.label
                         }
                     }
-                    Text {
-                        id: vmTime
-                        width: 24; height: 32; verticalAlignment: Text.AlignVCenter
-                        textFormat: Text.PlainText
-                        text: {
-                            const s = Math.ceil(vmPlayer.position / 1000)
-                            return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0")
+                }
+                // The recording's chat card (Teams' control-message-renderer: 10
+                // under the Copilot button, the card 14 into it; 306 wide).
+                RecapCard {
+                    id: recapCard
+                    // (Teams' newer recap: with Copilot or Teams Premium)
+                    visible: !!details.recap && details.newRecap
+                    x: 20; y: (copilotArea.visible ? copilotArea.y + copilotArea.height + 10 : details.recapTop) + 14
+                    width: 306; narrow: true
+                    shareable: root.canShareRecap
+                    recap: details.recap || ({})
+                    fallbackTitle: details.label.display
+                    onOpenRecap: tab => root.openCallRecap(details.recapRef(), tab === "transcript" ? "transcript" : "")
+                    onShare: anchor => root.shareCallRecap(details.recapRef(), anchor)
+                }
+                // A recorded call without Teams' newer recap (187223 `vt` with
+                // isNewCallsRecapAvailable off: neither Copilot nor Teams
+                // Premium; Teams 26334 on testpc2 as ost-test2, 2026-12-13):
+                // - a box (1 px #F0F0F0, radius 4) titled "Recording and
+                //   transcript" (14/700, 11 in, 10 down);
+                // - the recording's tile (252 x 72, radius 4 4 0 0): its
+                //   preview (128 x 72 on #242424) with the duration (14 px
+                //   white on #242424, 6 from its corner), then "Recording"
+                //   (14/600) over who recorded it (12);
+                // - the expiration notice joined under it;
+                // - the transcript's tile (250 x 53, 1 px #F0F0F0, radius 4).
+                Rectangle {
+                    id: recapPane
+                    readonly property var rec: details.recap && (details.recap.recordings || []).length ? details.recap.recordings[0] : null
+                    readonly property bool expires: !!rec && rec.expires_days !== null && rec.expires_days !== undefined
+                    visible: !!details.recap && !details.newRecap
+                    x: 20; y: copilotArea.visible ? copilotArea.y + copilotArea.height + 10 : details.recapTop
+                    width: parent.width - 35; height: paneCol.y + paneCol.height + 11
+                    radius: 4; color: "transparent"
+                    border.color: root.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF"); border.width: 1
+                    Column {
+                        id: paneCol
+                        x: 11; y: 10; width: parent.width - 22; spacing: 12
+                        Text {
+                            textFormat: Text.PlainText
+                            text: qsTr("Recording and transcript")
+                            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: root.th.text
                         }
-                        font.family: theme.font; font.pixelSize: 12; color: theme.text
+                        Column {
+                            visible: !!recapPane.rec
+                            width: 252
+                            Rectangle {
+                                id: recTile
+                                width: 252; height: 72
+                                topLeftRadius: 4; topRightRadius: 4
+                                color: recTileHover.hovered ? root.th.rowHover : root.th.surface
+                                Rectangle {
+                                    width: 128; height: 72; topLeftRadius: 4
+                                    color: "#242424"; clip: true
+                                    Image {
+                                        anchors.fill: parent
+                                        visible: !!recapPane.rec && !!recapPane.rec.thumb_local
+                                        source: recapPane.rec && recapPane.rec.thumb_local ? recapPane.rec.thumb_local : ""
+                                        fillMode: Image.PreserveAspectCrop; asynchronous: true
+                                    }
+                                    Rectangle {
+                                        anchors { right: parent.right; rightMargin: 6; bottom: parent.bottom; bottomMargin: 6 }
+                                        width: recDur.implicitWidth + 12; height: 20; radius: 2; color: "#242424"
+                                        Text {
+                                            id: recDur
+                                            anchors.centerIn: parent
+                                            textFormat: Text.PlainText
+                                            text: recapPane.rec ? root.be.durationText("call", recapPane.rec.duration_seconds) : ""
+                                            font.family: root.th.font; font.pixelSize: 14; color: "#FFFFFF"
+                                        }
+                                        Accessible.role: Accessible.StaticText
+                                        Accessible.name: qsTr("Duration is %n seconds", "", recapPane.rec ? recapPane.rec.duration_seconds : 0)
+                                    }
+                                }
+                                Column {
+                                    x: 140; anchors.verticalCenter: parent.verticalCenter; width: parent.width - x - 8
+                                    Text {
+                                        textFormat: Text.PlainText
+                                        text: qsTr("Recording")
+                                        font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text
+                                    }
+                                    Text {
+                                        width: parent.width; elide: Text.ElideRight
+                                        textFormat: Text.PlainText
+                                        text: details.recorderName(recapPane.rec)
+                                        font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary
+                                    }
+                                }
+                                HoverHandler { id: recTileHover; cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: root.openCallRecap(details.recapRef(), "") }
+                                Accessible.role: Accessible.Button
+                                Accessible.name: qsTr("Recording")
+                            }
+                            // Teams' expiration notice (a red-bordered box joined to
+                            // the tile; its links #4F52B2): here opens the
+                            // recording, Learn more Microsoft's page on it.
+                            Rectangle {
+                                visible: recapPane.expires
+                                width: 252; height: expiryText.implicitHeight + 16
+                                bottomLeftRadius: 4; bottomRightRadius: 4
+                                color: root.th.surface
+                                border.color: root.th.pick("#F1BBBC", "#6E0811", "#FFFFFF"); border.width: 1
+                                Text {
+                                    id: expiryText
+                                    x: 8; y: 8; width: parent.width - 16
+                                    wrapMode: Text.Wrap
+                                    textFormat: Text.StyledText
+                                    text: qsTr("This recording has an expiration date. Click <a href=\"here\">here</a> to view or change it. <a href=\"learn\">Learn more</a>")
+                                    linkColor: root.th.pick("#4F52B2", "#7F85F5", "#FFFF00")
+                                    font.family: root.th.font; font.pixelSize: 12; color: root.th.text
+                                    onLinkActivated: link => {
+                                        if (link === "here") root.openCallRecap(details.recapRef(), "")
+                                        else root.be.openExternal("https://learn.microsoft.com/microsoftteams/tmr-meeting-recording-change")
+                                    }
+                                }
+                            }
+                        }
+                        Rectangle {
+                            id: trTile
+                            visible: !!details.recap && !!details.recap.transcript
+                            width: 250; height: 53; radius: 4
+                            color: trHover.hovered ? root.th.rowHover : root.th.surface
+                            border.color: root.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF"); border.width: 1
+                            FluentIcon { x: 16; anchors.verticalCenter: parent.verticalCenter; name: "document-text-20"; size: 20; color: root.th.onFill(trTile, root.th.icon) }
+                            Text {
+                                x: 56; anchors.verticalCenter: parent.verticalCenter
+                                textFormat: Text.PlainText
+                                text: qsTr("Transcript")
+                                font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(trTile, root.th.text)
+                            }
+                            HoverHandler { id: trHover; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: root.openCallRecap(details.recapRef(), "transcript") }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: qsTr("Transcript")
+                        }
                     }
-                    Rectangle {
-                        id: vmRate
-                        width: 96; height: 32; radius: 4
-                        color: vrH.hovered ? theme.rowHover : "transparent"
+                }
+                // The timeline card: the day, the call (direction, time, who made
+                // or answered it), when it ended, and its total time.
+                Rectangle {
+                    id: timeline
+                    // (under the call's voicemail when it has one, 10 apart)
+                    x: 20; y: recapCard.visible ? recapCard.y + recapCard.height + 10 : recapPane.visible ? recapPane.y + recapPane.height + 10
+                        : copilotArea.visible ? copilotArea.y + copilotArea.height + 10 : details.recapTop
+                    width: parent.width - 35
+                    height: tlCol.implicitHeight + 16
+                    radius: 4
+                    color: theme.surface
+                    border.color: theme.dividerSoft
+                    readonly property var c: details.c
+                    readonly property bool missed: !!c && root.isMissed(c)
+                    readonly property bool ended: !!c && !missed && (c.duration_ms || 0) >= 1000
+                    readonly property string who: !c || missed ? "" : c.direction === "outgoing" ? qsTr("Made by you", "calling:k4mnmp1a7") : qsTr("Answered by you", "calling:k9ru9m10s")
+                    Column {
+                        id: tlCol
+                        x: 12; y: 8; width: parent.width - 24
+                        Item {
+                            width: parent.width; height: 38
+                            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: timeline.c ? theme.longDate(new Date(timeline.c.start_time)) : ""; font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.Bold; color: theme.text }
+                        }
+                        Item {
+                            width: parent.width; height: 32
+                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: timeline.c ? root.icon(timeline.c) : ""; size: 16; color: timeline.missed ? theme.redForeground1 : theme.textStrong }
+                            Text {
+                                x: 22; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 110; elide: Text.ElideRight
+                                textFormat: Text.PlainText
+                                text: timeline.c ? root.description(timeline.c) : ""
+                                font.family: theme.font; font.pixelSize: theme.base; color: timeline.missed ? theme.redForeground1 : theme.text
+                            }
+                            Text { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: timeline.c ? theme.time(new Date(timeline.c.start_time)) : ""; font.family: theme.font; font.pixelSize: theme.base; color: timeline.missed ? theme.redForeground1 : theme.text }
+                        }
+                        Item {
+                            visible: !!timeline.who
+                            width: parent.width; height: 28
+                            Text { x: 22; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: timeline.who; font.family: theme.font; font.pixelSize: theme.base; color: theme.textSecondary }
+                        }
+                        Item {
+                            visible: timeline.ended
+                            width: parent.width; height: 32
+                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "call-end"; size: 16; color: theme.textStrong }
+                            Text { x: 22; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Call ended", "calling:kdi32uxe1"); font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
+                            Text { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: timeline.c && timeline.c.end_time ? theme.time(new Date(timeline.c.end_time)) : ""; font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
+                        }
+                        Rectangle { visible: timeline.ended; width: parent.width; height: 1; color: theme.dividerSoft }
+                        Item {
+                            visible: timeline.ended
+                            width: parent.width; height: 40
+                            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Total call time", "calling:k8fmyxpa1"); font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
+                            Text { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: timeline.c ? root.duration(timeline.c) : ""; font.family: theme.font; font.pixelSize: theme.base; color: theme.text }
+                        }
+                    }
+                }
+                // The call's voicemail, above its timeline (TASK-0630; Teams' history
+                // item summary, 287061 VoicemailAudioRenderer, measured in Teams on
+                // the web 26304, 2026-12-09): a 325-wide card (1 px #F0F0F0, radius
+                // 4, padding 10), "Voicemail" (12/700), 16 under it the transcript
+                // (14/20 italic; Teams' unavailable sentence without one), 16 under
+                // that the player row: play / pause (32, the glyph 20 brand), the
+                // position slider (arrow keys step), the time played (12) and the
+                // playback speed (96 wide, "1x" 12/600 and a chevron; 2x, 1.5x, 1x,
+                // 0.5x).
+                Rectangle {
+                    id: vmCard
+                    readonly property var vm: details.c && details.c.voicemail ? details.c.voicemail : null
+                    readonly property var vmData: {
+                        const j = callBackend.voicemailJson ? JSON.parse(callBackend.voicemailJson) : null
+                        return j && vm && j.key === vm.internet_message_id ? j : null
+                    }
+                    // (asked each time: the one shown is the latest, so a load
+                    // still out for another doesn't replace it; it isn't fetched
+                    // again when it's the one loaded)
+                    onVmChanged: { vmPlayer.stop(); if (vm && vm.internet_message_id) callBackend.loadVoicemail(vm.internet_message_id) }
+                    visible: !!vm
+                    x: 20; y: detDivider.y + 23; width: parent.width - 35
+                    height: vmCol.implicitHeight + 22
+                    radius: 4
+                    color: "transparent"
+                    border.color: theme.dividerSoft
+                    property real rate: 1
+                    MediaPlayer {
+                        id: vmPlayer
+                        source: vmCard.vmData && vmCard.vmData.audio ? "file://" + vmCard.vmData.audio : ""
+                        audioOutput: AudioOutput {}
+                        playbackRate: vmCard.rate
+                    }
+                    Column {
+                        id: vmCol
+                        x: 11; y: 11; width: parent.width - 22
+                        Text {
+                            height: 17.14; verticalAlignment: Text.AlignVCenter
+                            text: qsTr("Voicemail", "calling:k936zg0bf")
+                            font.family: theme.font; font.pixelSize: 12; font.weight: Font.Bold; color: theme.text
+                            Accessible.role: Accessible.Heading; Accessible.name: text
+                        }
+                        Item { width: 1; height: 16 }
+                        // A long transcript scrolls in its own space (Play and the
+                        // timeline below it stay in view).
+                        Flickable {
+                            id: vmTranscriptFlick
+                            width: parent.width
+                            height: Math.min(vmTranscript.implicitHeight, 160)
+                            contentHeight: vmTranscript.implicitHeight
+                            clip: true
+                            boundsBehavior: Flickable.StopAtBounds
+                            interactive: contentHeight > height
+                            ScrollBar.vertical: ScrollBar { policy: vmTranscriptFlick.interactive ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+                            Text {
+                                id: vmTranscript
+                                width: vmTranscriptFlick.width - (vmTranscriptFlick.interactive ? 10 : 0)
+                                wrapMode: Text.Wrap
+                                textFormat: Text.PlainText
+                                text: vmCard.vmData && vmCard.vmData.transcript ? vmCard.vmData.transcript
+                                      : qsTr("Voicemail transcript is unavailable because the audio quality was not clear enough to transcribe.")
+                                font.family: theme.font; font.pixelSize: 14; font.italic: !(vmCard.vmData && vmCard.vmData.transcript)
+                                lineHeight: 20; lineHeightMode: Text.FixedHeight
+                                color: theme.text
+                            }
+                        }
+                        Item { width: 1; height: 16 }
                         Row {
-                            anchors.centerIn: parent; spacing: 4
-                            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: vmCard.rate + "x"; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.textStrong }
-                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.textStrong }
-                        }
-                        HoverHandler { id: vrH; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: rateMenu.open() }
-                        Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("Playback speed %1x").arg(vmCard.rate)
-                        Menu {
-                            id: rateMenu
-                            y: parent.height
-                            Repeater {
-                                model: [2, 1.5, 1, 0.5]
-                                MenuItem {
-                                    required property var modelData
-                                    text: modelData + "x"
-                                    checkable: true
-                                    checked: vmCard.rate === modelData
-                                    onTriggered: vmCard.rate = modelData
+                            width: parent.width; height: 32
+                            Rectangle {
+                                id: vmPlay
+                                width: 32; height: 32; radius: 4
+                                color: vpH.hovered ? theme.rowHover : "transparent"
+                                readonly property bool playing: vmPlayer.playbackState === MediaPlayer.PlayingState
+                                FluentIcon { anchors.centerIn: parent; name: vmPlay.playing ? "pause" : "play-20"; size: 20; color: theme.onFill(vmPlay, theme.brandForeground1) }
+                                HoverHandler { id: vpH; cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: vmPlay.playing ? vmPlayer.pause() : vmPlayer.play() }
+                                Accessible.role: Accessible.Button
+                                Accessible.name: vmPlay.playing ? qsTr("Pause", "calling:kbu0gbyiv") : qsTr("Play Voicemail", "calling:k1iy8aaqr")
+                                Accessible.onPressAction: vmPlay.playing ? vmPlayer.pause() : vmPlayer.play()
+                                enabled: !!vmCard.vmData && !!vmCard.vmData.audio
+                            }
+                            Slider {
+                                id: vmSlider
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: parent.width - vmPlay.width - vmTime.width - vmRate.width
+                                height: 20
+                                from: 0; to: Math.max(1, vmPlayer.duration)
+                                stepSize: 5000
+                                onMoved: vmPlayer.position = value
+                                // (a Binding, not value's own: a seek sets value,
+                                // which would end a plain binding and freeze the
+                                // thumb while playback goes on)
+                                Binding on value { value: vmPlayer.position; when: !vmSlider.pressed }
+                                Accessible.name: qsTr("Voicemail playback position slider")
+                                background: Rectangle {
+                                    x: vmSlider.leftPadding; y: (vmSlider.height - height) / 2
+                                    width: vmSlider.availableWidth; height: 4; radius: 2
+                                    color: theme.pick("#C7C7C7", "#5C5C5C", "#FFFFFF")
+                                    Rectangle { width: vmSlider.visualPosition * parent.width; height: parent.height; radius: 2; color: theme.brandFill }
+                                }
+                                handle: Rectangle {
+                                    x: vmSlider.leftPadding + vmSlider.visualPosition * (vmSlider.availableWidth - width)
+                                    y: (vmSlider.height - height) / 2
+                                    width: 20; height: 20; radius: 10
+                                    color: theme.brandFill
+                                    border.width: 4; border.color: theme.surface
+                                }
+                            }
+                            Text {
+                                id: vmTime
+                                width: 24; height: 32; verticalAlignment: Text.AlignVCenter
+                                textFormat: Text.PlainText
+                                text: {
+                                    const s = Math.ceil(vmPlayer.position / 1000)
+                                    return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0")
+                                }
+                                font.family: theme.font; font.pixelSize: 12; color: theme.text
+                            }
+                            Rectangle {
+                                id: vmRate
+                                width: 96; height: 32; radius: 4
+                                color: vrH.hovered ? theme.rowHover : "transparent"
+                                Row {
+                                    anchors.centerIn: parent; spacing: 4
+                                    Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: vmCard.rate + "x"; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.textStrong }
+                                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.textStrong }
+                                }
+                                HoverHandler { id: vrH; cursorShape: Qt.PointingHandCursor }
+                                TapHandler { onTapped: rateMenu.open() }
+                                Accessible.role: Accessible.Button
+                                Accessible.name: qsTr("Playback speed %1x").arg(vmCard.rate)
+                                Menu {
+                                    id: rateMenu
+                                    y: parent.height
+                                    Repeater {
+                                        model: [2, 1.5, 1, 0.5]
+                                        MenuItem {
+                                            required property var modelData
+                                            text: modelData + "x"
+                                            checkable: true
+                                            checked: vmCard.rate === modelData
+                                            onTriggered: vmCard.rate = modelData
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
                 }
+            }
+        }
+        // The call's Copilot (Teams' `rn`: an info-pane header with Back,
+        // then its meeting collab panel for the call; OST's Copilot pane,
+        // Microsoft 365 Copilot told the call, its chat and its recording).
+        Rectangle {
+            id: copilotPanel
+            visible: details.copilotOpen
+            anchors.fill: parent
+            color: root.th.surface
+            Rectangle {
+                id: cpBack
+                x: 12; y: 10; width: 32; height: 32; radius: root.th.radius
+                color: cpBackHover.hovered ? root.th.rowHover : "transparent"
+                FluentIcon { anchors.centerIn: parent; name: "arrow-left-20"; size: 20; color: root.th.onFill(cpBack, root.th.textStrong) }
+                HoverHandler { id: cpBackHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: details.copilotOpen = false }
+                ToolTip.visible: cpBackHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Back")
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Back")
+            }
+            Row {
+                x: cpBack.x + cpBack.width + 8; anchors.verticalCenter: cpBack.verticalCenter; spacing: 6
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "copilot-color-48"; size: 20; color: root.th.text }
+                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Copilot"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold; color: root.th.text }
+            }
+            CopilotPane {
+                anchors { top: cpBack.bottom; topMargin: 10; left: parent.left; right: parent.right; bottom: parent.bottom }
+                headerShown: false
+                open: details.copilotOpen
+                request: details.copilotRequest
+                onOpenLink: url => root.copilotLink(url)
             }
         }
     }

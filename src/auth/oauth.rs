@@ -1331,6 +1331,7 @@ fn remove_desktop_account_files(
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod logout_tests {
     use super::*;
 
@@ -1482,6 +1483,7 @@ pub async fn status() -> Result<()> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod serialization_tests {
     use super::*;
     use std::sync::Arc;
@@ -1703,6 +1705,7 @@ mod serialization_tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod login_tests {
     use super::*;
 

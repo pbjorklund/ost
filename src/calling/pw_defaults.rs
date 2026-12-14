@@ -318,6 +318,7 @@ fn node_name_of(value: &str) -> Option<String> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     /// A loop nothing quits ends on its timer, reported as incomplete
     /// (checked where a PipeWire daemon runs; elsewhere connecting fails

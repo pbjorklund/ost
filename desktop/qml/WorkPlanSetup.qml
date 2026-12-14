@@ -146,7 +146,7 @@ Popup {
         property bool primary: true
         signal clicked()
         width: pbText.implicitWidth + 42; height: 32; radius: 2
-        color: primary ? (pbTap.pressed ? pb.th.pick("#444791", "#444791", "#1AEBFF") : pbH.hovered ? pb.th.brandHover : pb.th.brandFill)
+        color: primary ? (pbTap.pressed ? pb.th.brandPressed : pbH.hovered ? pb.th.brandHover : pb.th.brandFill)
                        : (pbH.hovered ? pb.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : pb.th.menu)
         border.width: 1; border.color: primary ? color : pb.th.pick("#D1D1D1", "#666666", "#FFFFFF")
         Text {

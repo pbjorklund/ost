@@ -9,6 +9,11 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ### Added
 
+- `ost-desktop --check-web` shows a local page in Qt WebEngine, runs script
+  in it and exits 0 when that works: a quick check that a package's web
+  engine (its helper process, resources and locales) is complete. Every
+  package build runs it (TASK-0794).
+
 - Calls: with a second call taken and the first on hold, Merge Calls brings
   the held person into the call ("Choose a call to merge", as Teams
   desktop), which becomes a group call (TASK-0631).
@@ -37,6 +42,10 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   within seconds of connecting asks why, as Teams does (for those who turned
   the call quality survey on). A queue's call someone else answered says
   who (TASK-0628).
+- Quality: CI runs the QML unit tests (`desktop/tests/tst_*.qml`, Qt's
+  qmltestrunner, offscreen) on every pull request, and fails when one fails
+  or when there are none; the first tests the lists' keyboard
+  (docs/testing/qml-tests.md, TASK-0771).
 
 ### Changed
 

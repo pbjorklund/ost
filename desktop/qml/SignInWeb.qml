@@ -12,6 +12,8 @@ WebEngineView {
     required property var signIn
     required property var backend
     required property var window_
+    /// The app's theme (for the WebAuthn dialog).
+    required property Theme theme
     // The page's user scripts (Qt WebEngine doesn't describe their
     // collection's type to qmllint).
     // qmllint disable unresolved-type
@@ -77,6 +79,10 @@ WebEngineView {
             req.reject()
     }
     onPermissionRequested: p => p.deny()
+    // A passkey on a security key (WebAuthn): Qt asks for a dialog and
+    // has none of its own, so OST shows one; its Cancel lets
+    // Microsoft's page offer its other ways to sign in (issue #402).
+    onWebAuthUxRequested: request => webAuth.show(request)
     // --seti-signin --shots=<dir> (TASK-0078): a new profile's sign-in
     // page, logged and pictured once Microsoft's page has loaded.
     onLoadingChanged: info => {
@@ -91,5 +97,12 @@ WebEngineView {
             const dir = (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "--shots=.").slice(8) + "/"
             view.window_.contentItem.grabToImage(r => { r.saveToFile(dir + "si-signin.png"); console.warn("SETI signin shot"); Qt.quit() })
         }
+    }
+
+    // Created with the page, so Qt WebEngine still loads only once a web
+    // page is first shown (TASK-0492).
+    WebAuthDialog {
+        id: webAuth
+        th: view.theme
     }
 }

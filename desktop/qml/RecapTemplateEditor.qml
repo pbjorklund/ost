@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -31,6 +32,8 @@ import QtQuick.Controls.Basic
 // edited one in place; a failure leaves the dialog open (logged).
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// The recap (api::recaps::RecapRef) the preview summarises.
     property var recap: ({})
     /// Your templates ({id, name}), for the name check.
@@ -124,24 +127,24 @@ Popup {
     x: (winW - width) / 2
     y: short_ ? 24 : (winH - height) / 2
     padding: 0
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+    background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
     onClosed: if (nameDialog.opened) nameDialog.close()
 
-    readonly property color dangerInk: theme.pick("#B10E1C", "#DC626D", "#FFFFFF")   // colorStatusDangerForeground1
+    readonly property color dangerInk: root.th.pick("#B10E1C", "#DC626D", "#FFFFFF")   // colorStatusDangerForeground1
 
     Text {
         x: 32; y: 24; width: root.width - 64 - 40; height: 28
         verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
         text: qsTr("Describe your summary format")
-        font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text
+        font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text
         Accessible.role: Accessible.Heading; Accessible.name: text
     }
     Rectangle {
         id: closeBtn
         x: root.width - 20 - 32; y: 22; width: 32; height: 32; radius: 4
-        color: closeHover.hovered ? theme.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(closeBtn, theme.textStrong) }
+        color: closeHover.hovered ? root.th.menuHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(closeBtn, root.th.textStrong) }
         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.close() }
         Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
@@ -171,11 +174,11 @@ Popup {
                 width: parent.width
                 height: Math.max(0, Math.min(parent.height * 0.75, parent.height - 22 - leftCol.suggH))
                 radius: 4
-                color: theme.surface
+                color: root.th.surface
                 border.width: 1
-                border.color: root.error ? root.dangerInk : theme.stroke
+                border.color: root.error ? root.dangerInk : root.th.stroke
                 readonly property bool focused: area.activeFocus || previewBtn.activeFocus
-                Rectangle { visible: box.focused && !root.error; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: theme.brandForeground1 }
+                Rectangle { visible: box.focused && !root.error; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: root.th.brandForeground1 }
                 ScrollView {
                     id: scroller
                     visible: !root.loadingContent
@@ -186,9 +189,9 @@ Popup {
                         topPadding: 6; bottomPadding: 6; leftPadding: 12; rightPadding: 12
                         wrapMode: TextEdit.Wrap
                         background: null
-                        font.family: theme.font; font.pixelSize: 14
-                        color: theme.textStrong
-                        selectionColor: theme.selectionFill; selectedTextColor: theme.text
+                        font.family: root.th.font; font.pixelSize: 14
+                        color: root.th.textStrong
+                        selectionColor: root.th.selectionFill; selectedTextColor: root.th.text
                         onTextChanged: if (activeFocus) root.error = ""
                         Accessible.name: hint.text
                         // The placeholder wraps, as a textarea's does.
@@ -198,7 +201,7 @@ Popup {
                             x: area.leftPadding; y: area.topPadding; width: area.width - area.leftPadding - area.rightPadding
                             wrapMode: Text.Wrap
                             text: qsTr("Describe the format you'd like to create or paste a sample notes for reference if needed")
-                            font: area.font; color: theme.textTertiary
+                            font: area.font; color: root.th.textTertiary
                         }
                     }
                 }
@@ -211,7 +214,7 @@ Popup {
                         Rectangle {
                             required property var modelData
                             width: Math.min(parent.width * modelData[0], modelData[1]); height: 16; radius: 4
-                            color: theme.pick("#E6E6E6", "#3D3D3D", "#000000")
+                            color: root.th.pick("#E6E6E6", "#3D3D3D", "#000000")
                             SequentialAnimation on opacity { running: root.loadingContent; loops: Animation.Infinite; NumberAnimation { to: 0.4; duration: 700 } NumberAnimation { to: 1; duration: 700 } }
                         }
                     }
@@ -229,7 +232,7 @@ Popup {
                 wrapMode: Text.Wrap
                 textFormat: Text.PlainText
                 text: root.error
-                font.family: theme.font; font.pixelSize: 12; color: root.dangerInk
+                font.family: root.th.font; font.pixelSize: 12; color: root.dangerInk
                 Accessible.role: Accessible.AlertMessage; Accessible.name: text
             }
             // Suggestions.
@@ -258,7 +261,7 @@ Popup {
                     width: sugg.textW; wrapMode: Text.Wrap
                     textFormat: Text.StyledText
                     text: sugg.all[i].label.replace("<0>", "<font>").replace("</0>", "</font>")
-                    font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                    font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
                     Accessible.ignored: true
                 }
                 Measure { id: m0; i: 0 }
@@ -266,12 +269,12 @@ Popup {
                 Measure { id: m2; i: 2 }
                 Row {
                     y: 8; height: 24; spacing: 0
-                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "sparkle-16"; size: 16; color: theme.text }
+                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "sparkle-16"; size: 16; color: root.th.text }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         text: qsTr("Suggestions")
                         lineHeight: 16; lineHeightMode: Text.FixedHeight
-                        font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text
+                        font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.text
                     }
                 }
                 Row {
@@ -288,15 +291,15 @@ Popup {
                             id: pillBtn
                             required property var modelData
                             width: sugg.cardW; height: sugg.cardH; radius: 16
-                            color: pillHover.hovered ? theme.menuHover : theme.surface
-                            border.width: 1; border.color: pillHover.hovered ? theme.strokeHover : theme.stroke
+                            color: pillHover.hovered ? root.th.menuHover : root.th.surface
+                            border.width: 1; border.color: pillHover.hovered ? root.th.strokeHover : root.th.stroke
                             Text {
                                 x: 16; y: 11 + 5; width: sugg.textW
                                 wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
                                 textFormat: Text.StyledText
-                                text: pillBtn.modelData.label.replace("<0>", "<font color=\"" + theme.brandForeground1 + "\">").replace("</0>", "</font>")
-                                font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                                color: theme.onFill(pillBtn, theme.text)
+                                text: pillBtn.modelData.label.replace("<0>", "<font color=\"" + root.th.brandForeground1 + "\">").replace("</0>", "</font>")
+                                font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                                color: root.th.onFill(pillBtn, root.th.text)
                             }
                             HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: root.setText(pillBtn.modelData.insert) }
@@ -314,7 +317,7 @@ Popup {
             width: root.narrow ? body.width : body.width / 2 - 12
             height: root.narrow ? Math.max(398, previewCol.implicitHeight + 29) : body.height - 8
             radius: 4; clip: true
-            color: theme.pick("#FAFAFA", "#1A1A1A")   // colorNeutralBackground5Selected
+            color: root.th.pick("#FAFAFA", "#1A1A1A")   // colorNeutralBackground5Selected
             // Before a Preview, and an empty or failed one: Teams' status page.
             Column {
                 visible: root.submitted === "" || root.previewState === "error" || (root.previewState === "done" && root.previewText === "")
@@ -324,14 +327,14 @@ Popup {
                 Image {
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: 192; height: 192; sourceSize: Qt.size(384, 384)
-                    source: "../assets/illustrations/" + (parent.failed ? "warning" : "meeting-notes") + (theme.dark || theme.highContrast ? "-d-" : "-l-") + "standard.svg"
+                    source: "../assets/illustrations/" + (parent.failed ? "warning" : "meeting-notes") + (root.th.dark || root.th.highContrast ? "-d-" : "-l-") + "standard.svg"
                 }
                 Item { width: 1; height: 24 }
                 Text {
                     width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
                     text: parent.failed ? qsTr("We couldn't load custom AI summary") : qsTr("When you select Preview, it'll show up here")
                     lineHeight: 22.86; lineHeightMode: Text.FixedHeight
-                    font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; color: theme.onFill(rightCol, theme.text)
+                    font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold; color: root.th.onFill(rightCol, root.th.text)
                 }
                 Item { visible: parent.failed; width: 1; height: 8 }
                 Text {
@@ -339,7 +342,7 @@ Popup {
                     width: parent.width; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
                     text: qsTr("Something went wrong. Try again.")
                     lineHeight: 28; lineHeightMode: Text.FixedHeight
-                    font.family: theme.font; font.pixelSize: 14; color: theme.onFill(rightCol, theme.text)
+                    font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(rightCol, root.th.text)
                 }
             }
             // Teams' loading card.
@@ -347,18 +350,18 @@ Popup {
                 id: loadingCard
                 visible: root.previewState === "generating"
                 x: 20; y: 24; width: parent.width - 24; height: 40; radius: 8
-                color: theme.surface; clip: true
+                color: root.th.surface; clip: true
                 FluentSurface { z: -1; anchors.fill: parent; depth: 2; radius: 8 }
                 Text {
                     x: 8; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 16; elide: Text.ElideRight
                     text: qsTr("Generating your template preview...")
-                    font.family: theme.font; font.pixelSize: 14; color: theme.onFill(loadingCard, theme.text)
+                    font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(loadingCard, root.th.text)
                 }
                 // Fluent's indeterminate progress bar along the card's foot.
                 Rectangle {
                     id: bar
                     y: parent.height - 2; height: 2; width: parent.width * 0.33; radius: 1
-                    color: theme.brand
+                    color: root.th.brand
                     NumberAnimation on x { running: loadingCard.visible; loops: Animation.Infinite; from: -bar.width; to: loadingCard.width; duration: 3000 }
                 }
                 Accessible.role: Accessible.ProgressBar; Accessible.name: qsTr("Generating your template preview...")
@@ -376,14 +379,14 @@ Popup {
                         topPadding: 5; bottomPadding: 5; width: parent.width; wrapMode: Text.Wrap
                         text: qsTr("AI-generated content may be incorrect")
                         lineHeight: 20; lineHeightMode: Text.FixedHeight
-                        font.family: theme.font; font.pixelSize: 14; color: theme.onFill(rightCol, theme.textSecondary)
+                        font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(rightCol, root.th.textSecondary)
                     }
                     TextEdit {
                         width: parent.width; wrapMode: Text.Wrap; textFormat: TextEdit.MarkdownText
                         readOnly: true; selectByMouse: true
-                        text: theme.safeMarkdown(root.previewText)
-                        font.family: theme.font; font.pixelSize: 14; color: theme.onFill(rightCol, theme.text)
-                        selectionColor: theme.selectionFill
+                        text: root.th.safeMarkdown(root.previewText)
+                        font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(rightCol, root.th.text)
+                        selectionColor: root.th.selectionFill
                         onLinkActivated: link => { if (link.indexOf("https://") === 0) backend.openExternal(link) }
                         Accessible.role: Accessible.StaticText; Accessible.name: text
                     }
@@ -430,16 +433,16 @@ Popup {
         implicitWidth: Math.max(96, dbText.implicitWidth + 24)
         width: implicitWidth; height: 32; radius: 4
         activeFocusOnTab: true
-        color: !enabled ? theme.bgDisabled : primary ? (dbHover.hovered ? theme.brandHover : theme.brandFill) : (dbHover.hovered ? theme.menuHover : theme.surface)
-        border.color: !enabled ? theme.pick("#E0E0E0", "#424242", "#3FF23F") : primary ? "transparent" : theme.stroke; border.width: primary && enabled ? 0 : 1
+        color: !enabled ? root.th.bgDisabled : primary ? (dbHover.hovered ? root.th.brandHover : root.th.brandFill) : (dbHover.hovered ? root.th.menuHover : root.th.surface)
+        border.color: !enabled ? root.th.pick("#E0E0E0", "#424242", "#3FF23F") : primary ? "transparent" : root.th.stroke; border.width: primary && enabled ? 0 : 1
         Text {
             id: dbText
             anchors.centerIn: parent
             width: Math.min(implicitWidth, db.width - 24); elide: Text.ElideRight
             textFormat: Text.PlainText
             text: db.label
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-            color: !db.enabled ? theme.disabled : theme.onFill(db, db.primary ? theme.textOnBrand : theme.text)
+            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+            color: !db.enabled ? root.th.disabled : root.th.onFill(db, db.primary ? root.th.textOnBrand : root.th.text)
         }
         HoverHandler { id: dbHover; enabled: db.enabled; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: db.enabled; onTapped: db.clicked() }
@@ -454,8 +457,8 @@ Popup {
         property string tip
         signal clicked()
         width: 24; height: 24; radius: 2
-        color: abHover.hovered && enabled ? theme.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: ab.icon; size: 16; color: !ab.enabled ? theme.disabled : theme.onFill(ab, abHover.hovered ? theme.text : theme.textStrong) }
+        color: abHover.hovered && enabled ? root.th.menuHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: ab.icon; size: 16; color: !ab.enabled ? root.th.disabled : root.th.onFill(ab, abHover.hovered ? root.th.text : root.th.textStrong) }
         HoverHandler { id: abHover; cursorShape: ab.enabled ? Qt.PointingHandCursor : Qt.ForbiddenCursor }
         TapHandler { enabled: ab.enabled; onTapped: ab.clicked() }
         Accessible.role: Accessible.Button; Accessible.name: tip

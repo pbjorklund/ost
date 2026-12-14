@@ -325,6 +325,7 @@ pub(crate) fn tenant_id_from_jwt(token: &str) -> Option<String> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use base64::Engine;

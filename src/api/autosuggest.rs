@@ -1690,6 +1690,7 @@ pub fn communities_group(hits: &[super::search::CommunityHit]) -> Option<Value> 
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 
@@ -2081,6 +2082,78 @@ mod tests {
         assert_eq!(ids, ["MESSAGES", "FILES", "GROUPCHATS"]);
     }
 
+    /// People, teams and channels as the go-to, from: and channel
+    /// scopes list them.
+    fn places_reply() -> Value {
+        json!({ "Groups": [
+            { "Type": "People", "Suggestions": [
+                { "PeopleType": "Person", "ExternalDirectoryObjectId": "BBBB", "DisplayName": "Bob Smith", "ReferenceId": "p1" }
+            ]},
+            { "Type": "Chat", "Suggestions": [
+                { "Name": "Release planning", "ThreadId": "19:a@thread.v2", "ThreadType": "Chat", "ReferenceId": "c1" }
+            ]},
+            { "Type": "Team", "Suggestions": [
+                { "Name": "Test Team", "ThreadId": "19:t@thread.tacv2", "GroupId": "g1", "EntityType": "TeamSuggestion", "ReferenceId": "t1" }
+            ]},
+            { "Type": "Channel", "Suggestions": [
+                { "Name": "General", "ThreadId": "19:g@thread.tacv2", "GroupId": "g1", "TeamName": "Test Team", "ChannelType": "Standard", "ReferenceId": "h1" },
+                { "Name": "Test Team", "ThreadId": "19:t@thread.tacv2", "GroupId": "g1", "EntityType": "TeamSuggestion", "ReferenceId": "h2" }
+            ]}
+        ]})
+    }
+
+    #[test]
+    fn go_to_from_and_channel_scopes_in_teams_groups() {
+        let kinds = |g: &Value| -> Vec<String> {
+            g["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|i| i["kind"].as_str().unwrap_or_default().to_string())
+                .collect()
+        };
+        // Go to: people, then chats, teams and channels, in one group.
+        let goto = arrange_kql(
+            &places_reply(),
+            &json!({ "goto": true, "words": "t" }),
+            &me(),
+            &Names::new(),
+        );
+        assert_eq!(goto["groups"][0]["id"], "GOTO");
+        assert_eq!(
+            kinds(&goto["groups"][0]),
+            ["person", "chat", "team", "channel", "channel"]
+        );
+        // The from: picker: people, each as a from: pill.
+        let from = arrange_kql(
+            &places_reply(),
+            &json!({ "picker": "from" }),
+            &me(),
+            &Names::new(),
+        );
+        assert_eq!(from["groups"][0]["id"], "PEOPLE");
+        assert_eq!(from["groups"][0]["items"][0]["kql"], "from");
+        assert_eq!(from["groups"][0]["items"][0]["mri"], "8:orgid:bbbb");
+        // The channels scope: a team suggestion among them reads as a team.
+        let only_channels = json!({ "Groups": [places_reply()["Groups"][3].clone()] });
+        let channels = arrange_kql(
+            &only_channels,
+            &json!({ "scope": "channels", "words": "te" }),
+            &me(),
+            &Names::new(),
+        );
+        assert_eq!(kinds(&channels["groups"][0]), ["channel", "team"]);
+        // From a person with words typed: the person searched for comes first.
+        let typed = arrange_kql(
+            &places_reply(),
+            &json!({ "words": "bob", "picks": [{ "kw": "from", "kind": "person", "name": "Bob Smith", "oid": "bbbb" }] }),
+            &me(),
+            &Names::new(),
+        );
+        assert_eq!(typed["groups"][0]["id"], "TOPHITS");
+        assert_eq!(typed["groups"][0]["items"][0]["kind"], "person");
+    }
+
     #[test]
     fn personal_accounts_named() {
         // The service names a Teams free person by their id (TASK-0376).
@@ -2240,3 +2313,7 @@ mod more_tests;
 #[cfg(test)]
 #[path = "autosuggest_convert_tests.rs"]
 mod convert_tests;
+
+#[cfg(test)]
+#[path = "autosuggest_file_tests.rs"]
+mod file_tests;

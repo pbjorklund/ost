@@ -224,6 +224,7 @@ pub fn events() -> Vec<serde_json::Value> {
 mod wire;
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

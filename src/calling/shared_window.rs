@@ -131,6 +131,7 @@ pub fn choose_window(windows: &[KWinWindow], shared: &SharedWindow) -> Option<St
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

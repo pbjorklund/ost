@@ -565,6 +565,7 @@ pub fn merge(into: &mut Vec<Entry>, rows: Vec<Entry>) {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

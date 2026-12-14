@@ -70,6 +70,7 @@ pub fn in_range(want: u32, min: u32, max: u32, step: u32) -> u32 {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use crate::calling::pixfmt;

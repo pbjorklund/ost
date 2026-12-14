@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-10T15:10:00Z'
+updated_date: '2026-12-12T03:11:00Z'
 labels:
   - parity
   - desktop
@@ -32,7 +32,7 @@ Priority from the gap list: P1. Created by the 2026-12-08 parity audit of docs/p
 - [x] #2 Your status in the title bar and flyout follows the presence service's pushed updates (no 60 s lag) and never falls back to Available when the self chat is missing
 - [ ] #3 Your own flyout and title bar show In a call, In a meeting, Presenting, Out of office and Focusing with Teams' labels and colours, checked side by side with Teams on winpc
 - [x] #4 Outside calls the status menu only lets you pick a status less available than the computed one, as Teams does
-- [ ] #5 When a person you tagged with Notify when available becomes available, OST shows Teams' banner and feed item
+- [x] #5 When a person you tagged with Notify when available becomes available or goes offline, OST shows Teams' banner (Teams 26304: a banner only, no feed item), checked live against Teams desktop
 - [x] #6 Clicking the avatar in a work account's profile flyout opens Teams' change-picture flow and the new picture shows in Teams
 - [x] #7 Unit tests cover the priority-contact toast rule and the status ordering rule
 - [x] #8 These gaps, reopened from Done in the 2026-12-08 recheck, are closed and checked against Teams desktop: your own Out of office presence isn't shown in your flyout and title bar (TitleBar.qml:1208)
@@ -77,4 +77,6 @@ Follow-up, part 2 (2026-12-10):
 - AC #5: the Teams side is still unverified (no toast or feed item in three tries).
 
 AC #3 stays open only for Focusing, which needs Viva Insights' focus extension and can't be produced here; the other four states match.
+
+- AC #5 live (2026-12-12, account locks held; Teams 26304 on testpc2 and OST on testpc1, both as OST Test 2, which follows OST Test 3): OST Test 3 signing in to OST as its only client: Teams' toast "OST Test 3 / Now available" at 03:02:46, OST's banner with the same text at 03:02:43; signing out: "Now offline" at 03:04:23 and 03:04:21. No feed item in either (Teams' worker shouldNotifyFollowPresenceChange: Available or Offline, a change, not out of office). The AC now says what Teams does. (Teams' toasts from 02:58 on were captured while testpc2's Teams was left in High contrast by another check: their look, not their text or timing, is affected.)
 <!-- SECTION:NOTES:END -->

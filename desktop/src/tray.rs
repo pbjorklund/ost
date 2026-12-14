@@ -199,6 +199,7 @@ pub async fn spawn(tray: OstTray) -> Option<ksni::Handle<OstTray>> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

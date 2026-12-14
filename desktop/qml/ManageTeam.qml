@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -23,6 +24,8 @@ import QtQuick.Controls.Basic
 // - Tags: TagsView.
 Rectangle {
     id: page
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property string teamId: ""
     property string tab: "channels"
     readonly property var team: {
@@ -35,7 +38,7 @@ Rectangle {
     signal openChannelWindow(string channelId)
     signal channelWorkflows(string channelId)
     signal acrossTeams()
-    color: theme.pick("#FFFFFF", "#292929", "#000000")
+    color: page.th.pick("#FFFFFF", "#292929", "#000000")
     onTeamIdChanged: { tab = "channels"; filter = "all"; sort = "az"; search.text = "" }
 
     readonly property var tabs: [["channels", qsTr("Channels")], ["members", qsTr("Members")], ["pending", qsTr("Pending requests")], ["settings", qsTr("Settings")], ["analytics", qsTr("Analytics")], ["apps", qsTr("Apps")], ["tags", qsTr("Tags")]]
@@ -44,7 +47,7 @@ Rectangle {
     Rectangle {
         id: header
         width: parent.width; height: 61
-        color: theme.pick("#FFFFFF", "#292929", "#000000")
+        color: page.th.pick("#FFFFFF", "#292929", "#000000")
         Avatar {
             x: 20; y: 14.2
             size: 32; square: true; squareRadius: 4
@@ -58,9 +61,9 @@ Rectangle {
             width: Math.min(implicitWidth, parent.width * 0.3); elide: Text.ElideRight
             textFormat: Text.PlainText
             text: page.team.name || ""
-            font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold
+            font.family: page.th.font; font.pixelSize: 18; font.weight: Font.Bold
             lineHeight: 24; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: page.th.text
         }
         Row {
             x: title.x + title.width + 2; y: 2; height: 56.3
@@ -76,15 +79,15 @@ Rectangle {
                         x: 8; y: 16.2
                         textFormat: Text.PlainText
                         text: tabItem.modelData[1]
-                        font.family: theme.font; font.pixelSize: 14; font.weight: tabItem.sel ? Font.DemiBold : Font.Normal
+                        font.family: page.th.font; font.pixelSize: 14; font.weight: tabItem.sel ? Font.DemiBold : Font.Normal
                         lineHeight: 20; lineHeightMode: Text.FixedHeight
-                        color: tabItem.sel ? theme.text : theme.textStrong
+                        color: tabItem.sel ? page.th.text : page.th.textStrong
                     }
                     Rectangle {
                         visible: tabItem.sel
                         x: 8; width: tabText.implicitWidth; height: 3; radius: 1.5
                         anchors.bottom: parent.bottom
-                        color: theme.brand
+                        color: page.th.brand
                     }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: page.tab = tabItem.modelData[0] }
@@ -97,14 +100,14 @@ Rectangle {
         Rectangle {
             id: moreButton
             x: parent.width - 39; y: 18.2; width: 32; height: 24; radius: 4
-            color: moreHover.hovered ? theme.hover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: theme.onFill(moreButton, teamMenu.menu.opened ? theme.brand : theme.textStrong) }
+            color: moreHover.hovered ? page.th.hover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: page.th.onFill(moreButton, teamMenu.menu.opened ? page.th.brand : page.th.textStrong) }
             HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: teamMenu.show(moreButton, moreButton.width - teamMenu.menu.implicitWidth, moreButton.height) }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("More options")
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: page.th.divider }
     }
     TeamMenu {
         id: teamMenu
@@ -179,13 +182,13 @@ Rectangle {
         signal clicked()
         width: pillRow.implicitWidth + 24; height: chosen ? 31.3 : 30; radius: height / 2
         y: chosen ? 0 : 0.7
-        color: chosen ? theme.pick("#E8EBFA", "#2F2F4A", "#000000") : pillHover.hovered ? theme.pick("#EBEBEB", "#3D3D3D", "#1AEBFF") : theme.pick("#F5F5F5", "#333333", "#000000")
-        border.color: chosen ? theme.pick("#C5CBFA", "#444791", "#FFFFFF") : "transparent"; border.width: 0.67
+        color: chosen ? page.th.pick("#E8EBFA", "#2F2F4A", "#000000") : pillHover.hovered ? page.th.pick("#EBEBEB", "#3D3D3D", "#1AEBFF") : page.th.pick("#F5F5F5", "#333333", "#000000")
+        border.color: chosen ? page.th.pick("#C5CBFA", "#444791", "#FFFFFF") : "transparent"; border.width: 0.67
         Row {
             id: pillRow
             anchors.centerIn: parent; spacing: 4
-            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pill.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(pill, pill.chosen ? theme.brandForeground1 : theme.text) }
-            FluentIcon { visible: pill.chevron; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.onFill(pill, theme.text) }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pill.label; font.family: page.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: page.th.onFill(pill, pill.chosen ? page.th.brandForeground1 : page.th.text) }
+            FluentIcon { visible: pill.chevron; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: page.th.onFill(pill, page.th.text) }
         }
         HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: pill.clicked() }
@@ -219,12 +222,12 @@ Rectangle {
         Rectangle {
             id: sortButton
             x: 372.5; y: 24; width: sortRow.implicitWidth + 24; height: 31.3; radius: 4
-            color: sortHover.hovered ? theme.rowHover : "transparent"
+            color: sortHover.hovered ? page.th.rowHover : "transparent"
             Row {
                 id: sortRow
                 anchors.centerIn: parent; spacing: 4
-                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Sort: %1", "teamsAndChannels:k9bigtxd6").arg(page.sortNames[page.sort]); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(sortButton, theme.textStrong) }
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.onFill(sortButton, theme.textStrong) }
+                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Sort: %1", "teamsAndChannels:k9bigtxd6").arg(page.sortNames[page.sort]); font.family: page.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: page.th.onFill(sortButton, page.th.textStrong) }
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: page.th.onFill(sortButton, page.th.textStrong) }
             }
             HoverHandler { id: sortHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: sortMenu.open() }
@@ -242,12 +245,12 @@ Rectangle {
         Rectangle {
             id: hcFill1
             x: parent.width - 40 - width; y: 24; width: addRow.implicitWidth + 24; height: 31.3; radius: 4
-            color: addHover.hovered ? theme.rowHover : "transparent"
+            color: addHover.hovered ? page.th.rowHover : "transparent"
             Row {
                 id: addRow
                 anchors.centerIn: parent; spacing: 6
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: addHover.hovered ? "add-20-filled" : "add-20"; size: 20; color: theme.onFill(hcFill1, addHover.hovered ? theme.brand : theme.textStrong) }
-                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Add channel"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill1, theme.textStrong) }
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: addHover.hovered ? "add-20-filled" : "add-20"; size: 20; color: page.th.onFill(hcFill1, addHover.hovered ? page.th.brand : page.th.textStrong) }
+                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Add channel"); font.family: page.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: page.th.onFill(hcFill1, page.th.textStrong) }
             }
             HoverHandler { id: addHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: createChannel.start(page.teamId, page.team.name || "") }
@@ -257,13 +260,13 @@ Rectangle {
         // Search channels.
         Rectangle {
             x: 28; y: 55.3; width: 280; height: 32; radius: 4
-            color: theme.pick("#F5F5F5", "#333333", "#000000")
-            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: search.activeFocus ? 2 : 0; color: theme.brand }
+            color: page.th.pick("#F5F5F5", "#333333", "#000000")
+            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: search.activeFocus ? 2 : 0; color: page.th.brand }
             TextInput {
                 id: search
                 x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
-                font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true
-                Text { visible: !search.text; text: qsTr("Search channels"); font: search.font; color: theme.pick("#707070", "#ADADAD", "#FFFFFF") }
+                font.family: page.th.font; font.pixelSize: 14; color: page.th.text; clip: true
+                Text { visible: !search.text; text: qsTr("Search channels"); font: search.font; color: page.th.pick("#707070", "#ADADAD", "#FFFFFF") }
                 Accessible.role: Accessible.EditableText
                 Accessible.name: qsTr("Search channels")
             }
@@ -280,35 +283,35 @@ Rectangle {
                 id: row
                 required property var modelData
                 width: channelList.width; height: 60.7
-                color: rowHover.hovered ? theme.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
+                color: rowHover.hovered ? page.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
                 readonly property bool menuOpen: rowMenu.menu.opened && rowMenu.channel.id === row.modelData.id
-                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.pick("#F0F0F0", "#333333", "#000000") }
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: page.th.pick("#F0F0F0", "#333333", "#000000") }
                 HoverHandler { id: rowHover }
                 Row {
                     x: 20; y: 12; spacing: 14
                     Text {
                         textFormat: Text.PlainText
                         text: row.modelData.general ? qsTr("General") : row.modelData.name
-                        font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                        font.family: page.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
                         lineHeight: 20; lineHeightMode: Text.FixedHeight
-                        color: theme.onFill(row, theme.text)
+                        color: page.th.onFill(row, page.th.text)
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: page.openChannel(row.modelData.id, row.modelData.name) }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Go to channel")
                     }
-                    FluentIcon { visible: !!row.modelData.general; anchors.verticalCenter: parent.verticalCenter; name: "home-20"; size: 16; color: theme.onFill(row, theme.text) }
+                    FluentIcon { visible: !!row.modelData.general; anchors.verticalCenter: parent.verticalCenter; name: "home-20"; size: 16; color: page.th.onFill(row, page.th.text) }
                     // Recommended (14 after the name): #F5F5F5, a #E0E0E0
                     // line, radius 4, 10/16 semibold #616161.
                     Rectangle {
                         visible: !!row.modelData.recommended
                         anchors.verticalCenter: parent.verticalCenter
                         width: recText.implicitWidth + 14; height: 20; radius: 4
-                        color: theme.pick("#F5F5F5", "#333333", "#000000")
-                        border.color: theme.divider; border.width: 0.67
-                        Text { id: recText; x: 7; y: 1; text: qsTr("Recommended"); font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+                        color: page.th.pick("#F5F5F5", "#333333", "#000000")
+                        border.color: page.th.divider; border.width: 0.67
+                        Text { id: recText; x: 7; y: 1; text: qsTr("Recommended"); font.family: page.th.font; font.pixelSize: 10; font.weight: Font.DemiBold; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: page.th.textSecondary }
                     }
-                    FluentIcon { visible: row.modelData.channel_type === 1; anchors.verticalCenter: parent.verticalCenter; name: "lock-closed-20"; size: 16; color: theme.onFill(row, theme.textSecondary) }
+                    FluentIcon { visible: row.modelData.channel_type === 1; anchors.verticalCenter: parent.verticalCenter; name: "lock-closed-20"; size: 16; color: page.th.onFill(row, page.th.textSecondary) }
                 }
                 Row {
                     x: 20; y: 33; spacing: 8
@@ -317,18 +320,18 @@ Rectangle {
                         visible: !!row.modelData.last_active
                         textFormat: Text.PlainText
                         text: qsTr("Last active: %1").arg(page.distance(row.modelData.last_active))
-                        font.family: theme.font; font.pixelSize: 10; lineHeight: 14; lineHeightMode: Text.FixedHeight
-                        color: theme.onFill(row, theme.textSecondary)
+                        font.family: page.th.font; font.pixelSize: 10; lineHeight: 14; lineHeightMode: Text.FixedHeight
+                        color: page.th.onFill(row, page.th.textSecondary)
                     }
-                    Rectangle { visible: lastActive.visible && desc.text.length > 0; anchors.verticalCenter: parent.verticalCenter; width: 1; height: 14; color: theme.divider }
+                    Rectangle { visible: lastActive.visible && desc.text.length > 0; anchors.verticalCenter: parent.verticalCenter; width: 1; height: 14; color: page.th.divider }
                     Text {
                         id: desc
                         width: Math.min(implicitWidth, row.width - 380)
                         elide: Text.ElideRight
                         textFormat: Text.PlainText
                         text: row.modelData.general ? (page.team.description || "") : (row.modelData.description || "")
-                        font.family: theme.font; font.pixelSize: 10; lineHeight: 14; lineHeightMode: Text.FixedHeight
-                        color: theme.onFill(row, theme.textSecondary)
+                        font.family: page.th.font; font.pixelSize: 10; lineHeight: 14; lineHeightMode: Text.FixedHeight
+                        color: page.th.onFill(row, page.th.textSecondary)
                     }
                 }
                 // Hide / Show (Teams' small button, 64 x 24).
@@ -337,9 +340,9 @@ Rectangle {
                     visible: page.filter !== "deleted"
                     x: parent.width - 32 - 12 - width; y: 18
                     width: Math.max(64, hideText.implicitWidth + 16); height: 24; radius: 4
-                    color: hideHover.hovered ? theme.rowHover : theme.surface
-                    border.color: theme.stroke; border.width: 0.67
-                    Text { id: hideText; anchors.centerIn: parent; text: row.modelData.shown === false ? qsTr("Show") : qsTr("Hide"); font.family: theme.font; font.pixelSize: 12; color: theme.onFill(hcFill2, theme.text) }
+                    color: hideHover.hovered ? page.th.rowHover : page.th.surface
+                    border.color: page.th.stroke; border.width: 0.67
+                    Text { id: hideText; anchors.centerIn: parent; text: row.modelData.shown === false ? qsTr("Show") : qsTr("Hide"); font.family: page.th.font; font.pixelSize: 12; color: page.th.onFill(hcFill2, page.th.text) }
                     HoverHandler { id: hideHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: chatBackend.channelAction(row.modelData.shown === false ? "show" : "hide", page.teamId, row.modelData.id, "") }
                     Accessible.role: Accessible.Button
@@ -349,8 +352,8 @@ Rectangle {
                     id: rowMore
                     visible: page.filter !== "deleted"
                     x: parent.width - 12 - 32; y: 18; width: 32; height: 24; radius: 4
-                    color: rowMoreHover.hovered ? theme.hover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: theme.onFill(rowMore, row.menuOpen ? theme.brand : theme.textStrong) }
+                    color: rowMoreHover.hovered ? page.th.hover : "transparent"
+                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: page.th.onFill(rowMore, row.menuOpen ? page.th.brand : page.th.textStrong) }
                     HoverHandler { id: rowMoreHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler {
                         onTapped: {

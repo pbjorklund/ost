@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -25,6 +26,8 @@ import QtQuick.Controls.Basic
 // to clipboard") in place of Chat, Call and More options.
 Item {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// The backend's contacts_json for a personal account: {personal,
     /// contacts, blocked, notice}.
     property var data_: ({})
@@ -62,15 +65,15 @@ Item {
     // Their presence as it changes (Teams free's list follows it live).
     Timer { interval: 60000; repeat: true; running: root.visible; onTriggered: root.load() }
 
-    Rectangle { anchors.fill: parent; color: theme.surface }
+    Rectangle { anchors.fill: parent; color: root.th.surface }
 
     // ---- The pane (380 wide) ----------------------------------------
     Rectangle {
         id: pane
         width: 380; height: parent.height
-        color: theme.pane
-        Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: theme.dividerSoft }
-        Text { x: 20; y: 18; text: qsTr("People"); font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; color: theme.text
+        color: root.th.pane
+        Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: root.th.dividerSoft }
+        Text { x: 20; y: 18; text: qsTr("People"); font.family: root.th.font; font.pixelSize: 18; font.weight: Font.Bold; color: root.th.text
                Accessible.role: Accessible.Heading; Accessible.name: text }
         RowTool {
             x: 328; y: 14; icon: "settings-20"; tip: qsTr("People settings"); active: root.view === "settings" || root.view === "blocked"
@@ -81,15 +84,15 @@ Item {
             NavRow { label: qsTr("All contacts"); icon: root.view === "all" ? "people-20-filled" : "people-20"; selected: root.view === "all"; onClicked: root.view = "all" }
             NavRow { label: qsTr("Active now"); icon: root.view === "active" ? "checkmark-circle-20-filled" : "checkmark-circle-20"; selected: root.view === "active"; onClicked: root.view = "active" }
         }
-        Rectangle { x: 20; y: 153; width: parent.width - 40; height: 1; color: theme.dividerSoft }
+        Rectangle { x: 20; y: 153; width: parent.width - 40; height: 1; color: root.th.dividerSoft }
         // Your profile.
         Rectangle {
             id: me
-            x: 20; y: 167; width: parent.width - 40; height: 58; radius: theme.radius
-            color: meh.hovered ? theme.rowHover : "transparent"
+            x: 20; y: 167; width: parent.width - 40; height: 58; radius: root.th.radius
+            color: meh.hovered ? root.th.rowHover : "transparent"
             Avatar { x: 12; y: 15; size: 28; name: backend.userName; photoId: backend.userMri; presence: window.myPresence || "" }
-            Text { x: 48; y: 12; width: parent.width - 100; elide: Text.ElideRight; textFormat: Text.PlainText; text: backend.userName; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(me, theme.text) }
-            Text { x: 48; y: 31; text: qsTr("Your profile"); font.family: theme.font; font.pixelSize: 12; color: theme.onFill(me, theme.textSecondary) }
+            Text { x: 48; y: 12; width: parent.width - 100; elide: Text.ElideRight; textFormat: Text.PlainText; text: backend.userName; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(me, root.th.text) }
+            Text { x: 48; y: 31; text: qsTr("Your profile"); font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(me, root.th.textSecondary) }
             HoverHandler { id: meh; cursorShape: Qt.PointingHandCursor }
             // (Not when More options is what's pressed.)
             TapHandler { onTapped: (pt) => { const q = meMore.mapFromItem(me, pt.position); if (!meMore.contains(q)) root.openProfile(backend.userMri) } }
@@ -112,12 +115,12 @@ Item {
         // Invite to Teams.
         Rectangle {
             id: invite
-            x: 20; y: parent.height - 16 - height; width: parent.width - 40; height: 32; radius: theme.radius
-            color: ih.hovered ? theme.rowHover : theme.input; border.color: theme.stroke; border.width: 1
+            x: 20; y: parent.height - 16 - height; width: parent.width - 40; height: 32; radius: root.th.radius
+            color: ih.hovered ? root.th.rowHover : root.th.input; border.color: root.th.stroke; border.width: 1
             Row {
                 anchors.centerIn: parent; spacing: 6
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "person-add-20"; size: 20; color: theme.onFill(invite, theme.textStrong) }
-                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Invite to Teams"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(invite, theme.text) }
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "person-add-20"; size: 20; color: root.th.onFill(invite, root.th.textStrong) }
+                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Invite to Teams"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(invite, root.th.text) }
             }
             HoverHandler { id: ih; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: chatBackend.peopleInviteLink() }
@@ -132,33 +135,33 @@ Item {
         visible: root.view === "all" || root.view === "active"
         anchors { left: pane.right; right: parent.right; top: parent.top; bottom: parent.bottom }
         Text { x: 20; y: 18; text: root.view === "active" ? qsTr("Active now") : qsTr("All contacts")
-               font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; color: theme.text
+               font.family: root.th.font; font.pixelSize: 18; font.weight: Font.Bold; color: root.th.text
                Accessible.role: Accessible.Heading; Accessible.name: text }
         Rectangle {
             id: findBox
             x: parent.width - 20 - width; y: 14; width: 240; height: 32; radius: 4
-            color: theme.input; border.width: 1; border.color: findInput.activeFocus ? theme.brand : theme.stroke
-            FluentIcon { x: 9; anchors.verticalCenter: parent.verticalCenter; name: "search-20"; size: 16; color: theme.textSecondary }
+            color: root.th.input; border.width: 1; border.color: findInput.activeFocus ? root.th.brand : root.th.stroke
+            FluentIcon { x: 9; anchors.verticalCenter: parent.verticalCenter; name: "search-20"; size: 16; color: root.th.textSecondary }
             TextInput {
                 id: findInput
                 x: 34; width: parent.width - 44; anchors.verticalCenter: parent.verticalCenter
-                font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true; selectByMouse: true
+                font.family: root.th.font; font.pixelSize: 14; color: root.th.text; clip: true; selectByMouse: true
                 onTextChanged: findDebounce.restart()
                 Keys.onEscapePressed: text = ""
-                Text { visible: !findInput.text; text: qsTr("Find a contact"); color: theme.textSecondary; font: findInput.font }
+                Text { visible: !findInput.text; text: qsTr("Find a contact"); color: root.th.textSecondary; font: findInput.font }
                 Accessible.role: Accessible.EditableText
                 Accessible.name: qsTr("Find a contact")
             }
             Timer { id: findDebounce; interval: 300; onTriggered: root.keyword = findInput.text }
         }
-        Rectangle { y: 59; width: parent.width; height: 1; color: theme.dividerSoft }
+        Rectangle { y: 59; width: parent.width; height: 1; color: root.th.dividerSoft }
 
         Item {
             id: table
             visible: root.shown.length > 0
             anchors { fill: parent; topMargin: 80; leftMargin: 20; rightMargin: 20 }
-            readonly property color rule: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
-            readonly property color link: theme.pick("#4F52B2", "#7F85F5", "#FFFF00")
+            readonly property color rule: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
+            readonly property color link: root.th.pick("#4F52B2", "#7F85F5", "#FFFF00")
             readonly property real nameW: Math.max(320, width * 0.5)
             readonly property real emailW: (width - nameW) / 2
             Item {
@@ -168,20 +171,20 @@ Item {
                 Rectangle {
                     id: nameHead
                     x: 8; y: 0; width: nameRow.implicitWidth + 12; height: 32; radius: 4
-                    color: nhh.hovered ? theme.rowHover : "transparent"
+                    color: nhh.hovered ? root.th.rowHover : "transparent"
                     Row {
                         id: nameRow
                         x: 6; anchors.verticalCenter: parent.verticalCenter; spacing: 4
-                        Text { text: qsTr("Name"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(nameHead, theme.text) }
-                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: root.descending ? "arrow-down-12" : "arrow-up-12"; size: 12; color: theme.onFill(nameHead, theme.text) }
+                        Text { text: qsTr("Name"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(nameHead, root.th.text) }
+                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: root.descending ? "arrow-down-12" : "arrow-up-12"; size: 12; color: root.th.onFill(nameHead, root.th.text) }
                     }
                     HoverHandler { id: nhh; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.descending = !root.descending }
                     Accessible.role: Accessible.ColumnHeader
                     Accessible.name: qsTr("Name")
                 }
-                Text { x: table.nameW + 14; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Email"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                Text { x: table.nameW + table.emailW + 14; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Phone"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                Text { x: table.nameW + 14; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Email"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+                Text { x: table.nameW + table.emailW + 14; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Phone"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
             }
             ListView {
                 id: list
@@ -195,7 +198,7 @@ Item {
                     required property var modelData
                     readonly property bool hot: rh.hovered || rowMenu.opened
                     width: ListView.view.width; height: 44
-                    color: crow.hot ? theme.rowHover : "transparent"
+                    color: crow.hot ? root.th.rowHover : "transparent"
                     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: table.rule }
                     Avatar {
                         id: pic
@@ -208,8 +211,8 @@ Item {
                     Column {
                         x: 44; anchors.verticalCenter: parent.verticalCenter
                         width: table.nameW - 44 - 120
-                        Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: crow.modelData.name || crow.modelData.email || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(crow, theme.text) }
-                        Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.statusOf(crow.modelData); font.family: theme.font; font.pixelSize: 12; color: theme.onFill(crow, theme.textSecondary) }
+                        Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: crow.modelData.name || crow.modelData.email || ""; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(crow, root.th.text) }
+                        Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.statusOf(crow.modelData); font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(crow, root.th.textSecondary) }
                     }
                     // Someone who isn't on Teams: Invite (Teams free's small
                     // secondary button with its person-add glyph; copies
@@ -220,12 +223,12 @@ Item {
                         property bool done: false
                         x: table.nameW - 120; anchors.verticalCenter: parent.verticalCenter
                         width: inviteRowLabel.implicitWidth + 36; height: 24; radius: 4
-                        color: irh.hovered ? theme.rowHover : theme.surface
-                        border.width: 1; border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF")
+                        color: irh.hovered ? root.th.rowHover : root.th.surface
+                        border.width: 1; border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
                         Row {
                             anchors.centerIn: parent; spacing: 4
-                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: inviteRow.done ? "checkmark-16" : "person-add-16"; size: 16; color: theme.onFill(inviteRow, theme.textStrong) }
-                            Text { id: inviteRowLabel; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Invite"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.onFill(inviteRow, theme.text) }
+                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: inviteRow.done ? "checkmark-16" : "person-add-16"; size: 16; color: root.th.onFill(inviteRow, root.th.textStrong) }
+                            Text { id: inviteRowLabel; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Invite"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.onFill(inviteRow, root.th.text) }
                         }
                         HoverHandler { id: irh; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: { chatBackend.peopleInviteLink(); inviteRow.done = true; inviteDone.restart() } }
@@ -264,7 +267,7 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             width: Math.min(implicitWidth, table.emailW - 50); elide: Text.ElideRight
                             textFormat: Text.PlainText
-                            text: crow.modelData.email || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(crow, table.link)
+                            text: crow.modelData.email || ""; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(crow, table.link)
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: backend.openExternal("mailto:" + crow.modelData.email) }
                         }
@@ -281,7 +284,7 @@ Item {
                         x: table.nameW + table.emailW + 14; anchors.verticalCenter: parent.verticalCenter
                         width: table.emailW - 20; elide: Text.ElideRight
                         textFormat: Text.PlainText
-                        text: crow.modelData.phone || ""; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(crow, theme.text)
+                        text: crow.modelData.phone || ""; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(crow, root.th.text)
                     }
                     HoverHandler { id: rh }
                     Accessible.role: Accessible.ListItem
@@ -307,21 +310,21 @@ Item {
                 width: 192; height: 192
                 sourceSize: Qt.size(384, 384)
                 smooth: true; mipmap: true
-                source: "../assets/illustrations/person-" + (root.view === "active" ? "hint" : "toggle-on") + (theme.dark ? "-d" : "-l") + "-standard.png"
+                source: "../assets/illustrations/person-" + (root.view === "active" ? "hint" : "toggle-on") + (root.th.dark ? "-d" : "-l") + "-standard.png"
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
                 textFormat: Text.PlainText
                 text: parent.searching ? qsTr("No results found for '%1'").arg(root.keyword.trim())
                     : root.view === "active" ? qsTr("No active contacts at this time") : qsTr("Bring your contacts with you")
-                font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; color: theme.text
+                font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold; color: root.th.text
                 lineHeight: 22; lineHeightMode: Text.FixedHeight
             }
             Text {
                 anchors.horizontalCenter: parent.horizontalCenter
                 text: parent.searching ? qsTr("They may not be in your contacts yet. Try expanding your search to all of Teams.")
                     : root.view === "active" ? qsTr("Check back later!") : qsTr("Sync your device contacts, or invite folks to Teams.")
-                font.family: theme.font; font.pixelSize: 14; color: theme.text
+                font.family: root.th.font; font.pixelSize: 14; color: root.th.text
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
             }
             Item { width: 1; height: 10; visible: syncButton.visible }
@@ -330,8 +333,8 @@ Item {
                 visible: !parent.searching && root.view === "all"
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: syncLabel.implicitWidth + 48; height: 32; radius: 4
-                color: sbh.hovered ? theme.brandHover : theme.brandFill
-                Text { id: syncLabel; anchors.centerIn: parent; text: qsTr("Sync device contacts"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(syncButton, "white") }
+                color: sbh.hovered ? root.th.brandHover : root.th.brandFill
+                Text { id: syncLabel; anchors.centerIn: parent; text: qsTr("Sync device contacts"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(syncButton, "white") }
                 HoverHandler { id: sbh; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: syncDialog.open() }
                 Accessible.role: Accessible.Button
@@ -343,7 +346,7 @@ Item {
             anchors.centerIn: parent
             text: qsTr("We've run into an issue") + "\n" + qsTr("Try refreshing or check back later.")
             horizontalAlignment: Text.AlignHCenter
-            font.family: theme.font; font.pixelSize: 14; color: theme.text
+            font.family: root.th.font; font.pixelSize: 14; color: root.th.text
         }
         BusyIndicator { anchors.centerIn: parent; running: root.busy && root.all.length === 0 && !root.data_.personal; visible: running }
     }
@@ -358,18 +361,18 @@ Item {
             x: 20; y: 16; spacing: 8
             Text {
                 id: crumb
-                text: qsTr("People"); font.family: theme.font; font.pixelSize: 18
-                font.weight: root.view === "settings" ? Font.Bold : Font.Normal; color: theme.text
+                text: qsTr("People"); font.family: root.th.font; font.pixelSize: 18
+                font.weight: root.view === "settings" ? Font.Bold : Font.Normal; color: root.th.text
                 HoverHandler { enabled: root.view === "blocked"; cursorShape: Qt.PointingHandCursor }
                 TapHandler { enabled: root.view === "blocked"; onTapped: root.view = "settings" }
                 Accessible.role: root.view === "blocked" ? Accessible.Link : Accessible.Heading
                 Accessible.name: text
             }
-            FluentIcon { visible: root.view === "blocked"; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-16"; size: 16; color: theme.textStrong }
-            Text { visible: root.view === "blocked"; text: qsTr("Blocked users"); font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; color: theme.text
+            FluentIcon { visible: root.view === "blocked"; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-16"; size: 16; color: root.th.textStrong }
+            Text { visible: root.view === "blocked"; text: qsTr("Blocked users"); font.family: root.th.font; font.pixelSize: 18; font.weight: Font.Bold; color: root.th.text
                    Accessible.role: Accessible.Heading; Accessible.name: text }
         }
-        Rectangle { y: 59; width: parent.width; height: 1; color: theme.dividerSoft }
+        Rectangle { y: 59; width: parent.width; height: 1; color: root.th.dividerSoft }
         Column {
             visible: root.view === "settings"
             x: 20; y: 78; width: Math.min(760, parent.width - 40); spacing: 12
@@ -396,13 +399,13 @@ Item {
                 Text {
                     width: parent.width; wrapMode: Text.Wrap
                     text: qsTr("Blocking a user prevents you from seeing their messages. They will still be able to see any content you send in a group with them, including messages, files.")
-                    font.family: theme.font; font.pixelSize: 14; color: theme.text
+                    font.family: root.th.font; font.pixelSize: 14; color: root.th.text
                 }
                 Item { width: 1; height: 24 }
                 Text {
                     visible: root.blockedPeople.length === 0
                     text: qsTr("When you block people, you'll see them listed below.")
-                    font.family: theme.font; font.pixelSize: 14; color: theme.text
+                    font.family: root.th.font; font.pixelSize: 14; color: root.th.text
                 }
                 Repeater {
                     model: root.blockedPeople
@@ -410,11 +413,11 @@ Item {
                         id: brow
                         required property var modelData
                         width: parent.width; height: 46
-                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
+                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
                         Avatar { x: 6; y: 7; size: 32; name: brow.modelData.name || "?"; photoId: brow.modelData.mri; presence: "Blocked" }
                         Text { x: 52; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 52 - 210; elide: Text.ElideRight
                                textFormat: Text.PlainText
-                               text: brow.modelData.name || brow.modelData.mri; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                               text: brow.modelData.name || brow.modelData.mri; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                         Row {
                             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: 6
                             DialogButton { label: qsTr("Unblock"); onClicked: root.op("tflBlock", { mri: brow.modelData.mri, on: false }) }
@@ -488,12 +491,12 @@ Item {
         property string icon
         property bool selected
         signal clicked()
-        width: parent ? parent.width : 300; height: 32; radius: theme.radius
-        color: selected ? theme.hc(theme.surface, theme.hcHighlight) : nh.hovered ? theme.rowHover : "transparent"
-        border.width: selected ? 1 : 0; border.color: theme.stroke
-        FluentIcon { x: 20; anchors.verticalCenter: parent.verticalCenter; name: nr.icon; size: 20; color: theme.onFill(nr, nr.selected ? theme.brand : theme.textStrong) }
-        Text { x: 46; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: nr.label; font.family: theme.font; font.pixelSize: 14
-               font.weight: nr.selected ? Font.DemiBold : Font.Normal; color: theme.onFill(nr, theme.text) }
+        width: parent ? parent.width : 300; height: 32; radius: root.th.radius
+        color: selected ? root.th.hc(root.th.surface, root.th.hcHighlight) : nh.hovered ? root.th.rowHover : "transparent"
+        border.width: selected ? 1 : 0; border.color: root.th.stroke
+        FluentIcon { x: 20; anchors.verticalCenter: parent.verticalCenter; name: nr.icon; size: 20; color: root.th.onFill(nr, nr.selected ? root.th.brand : root.th.textStrong) }
+        Text { x: 46; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: nr.label; font.family: root.th.font; font.pixelSize: 14
+               font.weight: nr.selected ? Font.DemiBold : Font.Normal; color: root.th.onFill(nr, root.th.text) }
         HoverHandler { id: nh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: nr.clicked() }
         Accessible.role: Accessible.Button
@@ -508,8 +511,8 @@ Item {
         property bool small: false
         signal clicked()
         width: small ? 24 : 32; height: small ? 24 : 32; radius: 4
-        color: rth.hovered || rt.active ? theme.hc(theme.pick("#F5F5F5", "#3D3D3D", "#000000"), theme.hcHighlight) : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: rt.icon; size: rt.small ? 16 : 20; color: rt.active ? theme.brand : theme.onFill(rt, theme.textStrong) }
+        color: rth.hovered || rt.active ? root.th.hc(root.th.pick("#F5F5F5", "#3D3D3D", "#000000"), root.th.hcHighlight) : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: rt.icon; size: rt.small ? 16 : 20; color: rt.active ? root.th.brand : root.th.onFill(rt, root.th.textStrong) }
         HoverHandler { id: rth; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: rt.clicked() }
         ToolTip.visible: rth.hovered; ToolTip.delay: 500; ToolTip.text: rt.tip
@@ -521,9 +524,9 @@ Item {
         property string label
         signal clicked()
         width: 96; height: 32; radius: 4
-        color: dbh.hovered ? theme.rowHover : theme.surface
-        border.width: 1; border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF")
-        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: db.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(db, theme.text) }
+        color: dbh.hovered ? root.th.rowHover : root.th.surface
+        border.width: 1; border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
+        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: db.label; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(db, root.th.text) }
         HoverHandler { id: dbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: db.clicked() }
         Accessible.role: Accessible.Button
@@ -536,12 +539,12 @@ Item {
         property string subtitle
         signal manage()
         width: parent ? parent.width : 700; height: 78; radius: 4
-        color: theme.surface; border.width: 1; border.color: theme.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
-        FluentIcon { x: 20; anchors.verticalCenter: parent.verticalCenter; name: sc.icon; size: 20; color: theme.textStrong }
+        color: root.th.surface; border.width: 1; border.color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
+        FluentIcon { x: 20; anchors.verticalCenter: parent.verticalCenter; name: sc.icon; size: 20; color: root.th.textStrong }
         Column {
             x: 56; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 56 - 140
-            Text { textFormat: Text.PlainText; text: sc.title; font.family: theme.font; font.pixelSize: 14; color: theme.text }
-            Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: sc.subtitle; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+            Text { textFormat: Text.PlainText; text: sc.title; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+            Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: sc.subtitle; font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
         }
         DialogButton { anchors.right: parent.right; anchors.rightMargin: 56; anchors.verticalCenter: parent.verticalCenter; label: qsTr("Manage"); onClicked: sc.manage() }
         Accessible.role: Accessible.Grouping

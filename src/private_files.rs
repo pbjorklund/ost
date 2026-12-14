@@ -135,6 +135,7 @@ pub fn dev_dump_append(name: &str, bytes: &[u8]) {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

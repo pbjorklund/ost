@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Window
@@ -30,6 +31,8 @@ import QtQuick.Window
 // icon names). The commands' names come from Loop.
 Popup {
     id: pop
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// Loop's display: {seq, top, main, mini, focus, position, align}.
     property var surface: null
     property bool mini: true
@@ -46,7 +49,7 @@ Popup {
     focus: !!surface && !!surface.focus
     closePolicy: Popup.NoAutoClose
     width: Math.min(320, Math.max(200, implicitContentWidth + leftPadding + rightPadding))
-    background: FluentSurface { depth: 8; radius: 16; color: theme.menu }
+    background: FluentSurface { depth: 8; radius: 16; color: pop.th.menu }
 
     // Teams' icons (by Loop's names: FFXCBold…), read once when a surface
     // is first shown.
@@ -192,7 +195,7 @@ Popup {
     function openSub(cmd, item, level, below, byKeys) {
         closeSubs(level)
         if (!item || !pop.parent) return
-        const m = subMenu.createObject(pop.parent, { cmd: cmd, level: level, byKeys: !!byKeys })
+        const m = subMenu.createObject(pop.parent, { cmd: cmd, level: level, byKeys: !!byKeys }) as Popup
         const p = item.mapToItem(pop.parent, 0, 0)
         m.x = below ? p.x : p.x + item.width + 12
         m.y = below ? p.y + item.height + 4 : p.y - 8
@@ -213,7 +216,7 @@ Popup {
             closePolicy: Popup.NoAutoClose
             focus: byKeys
             width: Math.min(320, Math.max(200, implicitContentWidth + leftPadding + rightPadding))
-            background: FluentSurface { depth: 8; radius: 16; color: theme.menu }
+            background: FluentSurface { depth: 8; radius: 16; color: pop.th.menu }
             readonly property var focusable: smRows.rows.map((r, i) => r.kind === "item" ? i : -1).filter(i => i >= 0)
             contentItem: Rows {
                 id: smRows
@@ -310,7 +313,7 @@ Popup {
                     Rectangle {
                         visible: row.modelData.kind === "divider"
                         x: -5; width: parent.width + 10; y: 4; height: 1
-                        color: theme.divider
+                        color: pop.th.divider
                     }
                     Text {
                         id: head
@@ -318,8 +321,8 @@ Popup {
                         x: 8; anchors.verticalCenter: parent.verticalCenter
                         textFormat: Text.PlainText
                         text: row.modelData.text || ""
-                        font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold
-                        color: theme.textSecondary
+                        font.family: pop.th.font; font.pixelSize: 12; font.weight: Font.DemiBold
+                        color: pop.th.textSecondary
                         Accessible.role: Accessible.Heading
                         Accessible.name: text
                     }
@@ -328,10 +331,10 @@ Popup {
                         visible: row.modelData.kind === "item"
                         anchors.fill: parent
                         radius: 4
-                        color: theme.highContrast && row.hot && !row.off ? theme.hcHighlight : "transparent"
+                        color: pop.th.highContrast && row.hot && !row.off ? pop.th.hcHighlight : "transparent"
                         border.width: rowsCol.current === row.index && pop.keyboard ? 2 : 0
-                        border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF")
-                        readonly property color fg: row.off ? theme.disabled : theme.highContrast && row.hot ? "#000000" : row.hot ? theme.text : theme.textStrong
+                        border.color: pop.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+                        readonly property color fg: row.off ? pop.th.disabled : pop.th.highContrast && row.hot ? "#000000" : row.hot ? pop.th.text : pop.th.textStrong
                         FluentIcon {
                             visible: rowsCol.checks && !!row.cmd && row.cmd.toggle && row.cmd.checked
                             x: 6; anchors.verticalCenter: parent.verticalCenter
@@ -344,14 +347,14 @@ Popup {
                             name: row.cmd ? row.cmd.icon : ""
                             tint: row.cmd ? row.cmd.iconColor : ""
                             fill: row.cmd ? row.cmd.iconBackground : ""
-                            color: row.off ? theme.disabled : theme.highContrast && row.hot ? "#000000" : row.hot ? theme.brand : theme.icon
+                            color: row.off ? pop.th.disabled : pop.th.highContrast && row.hot ? "#000000" : row.hot ? pop.th.brand : pop.th.icon
                         }
                         Text {
                             id: label
                             x: 6 + (rowsCol.checks ? 20 : 0) + (rowsCol.iconsShown ? 24 : 0); anchors.verticalCenter: parent.verticalCenter
                             textFormat: Text.PlainText
                             text: row.cmd ? row.cmd.name : ""
-                            font.family: theme.font; font.pixelSize: 14
+                            font.family: pop.th.font; font.pixelSize: 14
                             color: rowFace.fg
                         }
                         Text {
@@ -360,8 +363,8 @@ Popup {
                             anchors.verticalCenter: parent.verticalCenter
                             textFormat: Text.PlainText
                             text: row.cmd ? (row.cmd.shortcut || row.cmd.secondary) : ""
-                            font.family: theme.font; font.pixelSize: 12
-                            color: row.off ? theme.disabled : theme.highContrast && row.hot ? "#000000" : row.hot ? theme.textStrong : theme.textSecondary
+                            font.family: pop.th.font; font.pixelSize: 12
+                            color: row.off ? pop.th.disabled : pop.th.highContrast && row.hot ? "#000000" : row.hot ? pop.th.textStrong : pop.th.textSecondary
                         }
                         FluentIcon {
                             visible: !!row.cmd && !!row.cmd.sub
@@ -432,28 +435,28 @@ Popup {
                             Rectangle {
                                 visible: tb.modelData.kind === "divider"
                                 x: 4; y: 6; width: 1; height: 20
-                                color: theme.divider
+                                color: pop.th.divider
                             }
                             Rectangle {
                                 visible: tb.modelData.kind !== "divider"
                                 anchors.fill: parent
                                 radius: 4
                                 color: tb.off ? "transparent"
-                                    : press.pressed ? theme.pick("#E0E0E0", "#2E2E2E", "#1AEBFF")
-                                    : tbHover.hovered ? theme.pick("#F5F5F5", "#383838", "#1AEBFF")
-                                    : tb.checked ? theme.pick("#EBEBEB", "#333333", "#1AEBFF") : "transparent"
+                                    : press.pressed ? pop.th.pick("#E0E0E0", "#2E2E2E", "#1AEBFF")
+                                    : tbHover.hovered ? pop.th.pick("#F5F5F5", "#383838", "#1AEBFF")
+                                    : tb.checked ? pop.th.pick("#EBEBEB", "#333333", "#1AEBFF") : "transparent"
                                 border.width: tb.focused ? 2 : 0
-                                border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF")
+                                border.color: pop.th.pick("#000000", "#FFFFFF", "#FFFFFF")
                                 Glyph {
                                     anchors.centerIn: parent
                                     size: 16
                                     name: tb.isMore ? "FFXCMore" : tb.cmd ? tb.cmd.icon : ""
                                     tint: tb.cmd ? tb.cmd.iconColor : ""
                                     fill: tb.cmd ? tb.cmd.iconBackground : ""
-                                    color: tb.off ? theme.disabled
-                                        : theme.highContrast && (tbHover.hovered || tb.checked) ? "#000000"
-                                        : press.pressed ? theme.pick("#4F52B2", "#7579EB", "#000000")
-                                        : tbHover.hovered || tb.checked ? theme.brand : theme.icon
+                                    color: tb.off ? pop.th.disabled
+                                        : pop.th.highContrast && (tbHover.hovered || tb.checked) ? "#000000"
+                                        : press.pressed ? pop.th.pick("#4F52B2", "#7579EB", "#000000")
+                                        : tbHover.hovered || tb.checked ? pop.th.brand : pop.th.icon
                                 }
                             }
                             HoverHandler { id: tbHover; enabled: tb.modelData.kind !== "divider" }
@@ -469,11 +472,11 @@ Popup {
                                 y: -height - 4
                                 x: (tb.width - width) / 2
                                 topPadding: 4; bottomPadding: 6; leftPadding: 11; rightPadding: 11
-                                background: FluentSurface { depth: 16; radius: 4; color: theme.menu }
+                                background: FluentSurface { depth: 16; radius: 4; color: pop.th.menu }
                                 contentItem: Text {
                                     textFormat: Text.PlainText
                                     text: tb.isMore ? qsTr("More") : tb.cmd ? tb.cmd.name : ""
-                                    font.family: theme.font; font.pixelSize: 12; color: theme.text
+                                    font.family: pop.th.font; font.pixelSize: 12; color: pop.th.text
                                 }
                             }
                             Accessible.role: tb.isMore || (tb.cmd && tb.cmd.toggle) ? Accessible.CheckBox : tb.cmd && tb.cmd.sub ? Accessible.ButtonMenu : Accessible.MenuItem
@@ -489,7 +492,7 @@ Popup {
             Item {
                 visible: pop.top.length > 0 && pop.rows.length > 0
                 width: body.width; height: 9
-                Rectangle { x: -5; width: parent.width + 10; y: 4; height: 1; color: theme.divider }
+                Rectangle { x: -5; width: parent.width + 10; y: 4; height: 1; color: pop.th.divider }
             }
             Flickable {
                 id: menuFlick

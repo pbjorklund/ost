@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -19,6 +20,8 @@ import QtQuick.Controls.Basic
 //   settings in Settings ▸ Calls ▸ Intelligent call delegation).
 Item {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     /// Teams' settings (SettingsView's synced: {props, mt}).
     property var props: ({})
     property var mt: ({})
@@ -168,9 +171,9 @@ Item {
     // Teams' pane background: a lilac wash from the top right.
     Rectangle {
         anchors.fill: parent
-        color: theme.surface
+        color: root.th.surface
         Rectangle {
-            visible: !theme.dark && !theme.highContrast
+            visible: !root.th.dark && !root.th.highContrast
             y: 52; width: parent.width; height: parent.height - 52
             gradient: Gradient {
                 orientation: Gradient.Horizontal
@@ -193,20 +196,20 @@ Item {
         Text {
             x: 20; anchors.verticalCenter: parent.verticalCenter
             text: qsTr("Intelligent call delegation")
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text
+            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text
             Accessible.role: Accessible.Heading; Accessible.name: text
         }
         Rectangle {
             id: hcClose
             x: parent.width - 48; anchors.verticalCenter: parent.verticalCenter
-            width: 32; height: 32; radius: theme.radius
-            color: clh.hovered ? theme.rowHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(hcClose, theme.textStrong) }
+            width: 32; height: 32; radius: root.th.radius
+            color: clh.hovered ? root.th.rowHover : "transparent"
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcClose, root.th.textStrong) }
             HoverHandler { id: clh; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.closed() }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.dividerSoft }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: root.th.dividerSoft }
     }
 
     component PaButton: Rectangle {
@@ -214,10 +217,10 @@ Item {
         property string label
         property bool primary: false
         signal clicked()
-        width: parent ? parent.width : 300; height: 32; radius: theme.radius
-        color: primary ? (pbh.hovered ? theme.brandHover : theme.brandFill) : (pbh.hovered ? theme.rowHover : theme.surface)
-        border.color: primary ? "transparent" : theme.stroke
-        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: pb.label; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(pb, pb.primary ? "white" : theme.text) }
+        width: parent ? parent.width : 300; height: 32; radius: root.th.radius
+        color: primary ? (pbh.hovered ? root.th.brandHover : root.th.brandFill) : (pbh.hovered ? root.th.rowHover : root.th.surface)
+        border.color: primary ? "transparent" : root.th.stroke
+        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: pb.label; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(pb, pb.primary ? "white" : root.th.text) }
         opacity: enabled ? 1 : 0.6
         HoverHandler { id: pbh; cursorShape: pb.enabled ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: pb.enabled; onTapped: pb.clicked() }
@@ -226,11 +229,11 @@ Item {
     component Back: Rectangle {
         id: bk
         signal clicked()
-        width: backRow.implicitWidth + 16; height: 32; radius: theme.radius
-        color: bkh.hovered ? theme.rowHover : "transparent"
+        width: backRow.implicitWidth + 16; height: 32; radius: root.th.radius
+        color: bkh.hovered ? root.th.rowHover : "transparent"
         Row { id: backRow; x: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 6
-            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "arrow-left-20"; size: 20; color: theme.onFill(bk, theme.textStrong) }
-            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Back"); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(bk, theme.text) }
+            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "arrow-left-20"; size: 20; color: root.th.onFill(bk, root.th.textStrong) }
+            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Back"); font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(bk, root.th.text) }
         }
         HoverHandler { id: bkh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: bk.clicked() }
@@ -243,18 +246,19 @@ Item {
         Repeater {
             model: [qsTr("Voice"), qsTr("Exemptions"), qsTr("Review settings")]
             Row {
+                id: stepRow
                 required property string modelData
                 required property int index
                 spacing: 4
-                FluentIcon { visible: index > 0; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-12"; size: 12; color: theme.textSecondary }
+                FluentIcon { visible: stepRow.index > 0; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-12"; size: 12; color: root.th.textSecondary }
                 Text {
-                    readonly property bool current: root.steps[index] === root.step
-                    readonly property bool link: !current && index <= root.reached
+                    readonly property bool current: root.steps[stepRow.index] === root.step
+                    readonly property bool link: !current && stepRow.index <= root.reached
                     textFormat: Text.PlainText
-                    text: modelData
-                    font.family: theme.font; font.pixelSize: 12; font.weight: current ? Font.DemiBold : Font.Normal
-                    color: current ? theme.text : link ? theme.brand : theme.disabled
-                    TapHandler { enabled: parent.link; onTapped: root.go(root.steps[index]) }
+                    text: stepRow.modelData
+                    font.family: root.th.font; font.pixelSize: 12; font.weight: current ? Font.DemiBold : Font.Normal
+                    color: current ? root.th.text : link ? root.th.brand : root.th.disabled
+                    TapHandler { enabled: parent.link; onTapped: root.go(root.steps[stepRow.index]) }
                     HoverHandler { cursorShape: parent.link ? Qt.PointingHandCursor : Qt.ArrowCursor }
                     Accessible.role: Accessible.Link; Accessible.name: text
                 }
@@ -262,18 +266,19 @@ Item {
         }
     }
     component ScreenChoice: Column {
+        id: screenChoice
         property string label
         property string kind
         spacing: 6
         width: parent ? parent.width : 300
-        Text { textFormat: Text.PlainText; text: label; width: parent.width; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+        Text { textFormat: Text.PlainText; text: screenChoice.label; width: parent.width; wrapMode: Text.Wrap; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
         OutlineDropdown {
             width: parent.width; height: 32
             readonly property var values: ["automatic", "manual"]
             options: [{ label: qsTr("Automatically answer calls") }, { label: qsTr("Let calls ring me first") }]
-            current: values.indexOf(kind === "external" ? root.external : root.internal)
-            accessibleName: label
-            onPicked: i => root.screening(kind, values[i])
+            current: values.indexOf(screenChoice.kind === "external" ? root.external : root.internal)
+            accessibleName: screenChoice.label
+            onPicked: i => root.screening(screenChoice.kind, values[i])
         }
     }
 
@@ -283,9 +288,9 @@ Item {
         visible: root.saveFailed
         anchors.top: head.bottom
         width: parent.width; height: visible ? 40 : 0
-        color: theme.pick("#FDF3F4", "#3F1011", "#000000")
-        FluentIcon { x: 20; anchors.verticalCenter: parent.verticalCenter; name: "error-circle-20-filled"; size: 20; color: theme.pick("#BC2F32", "#DC626D", "#FFFFFF") }
-        Text { x: 48; width: parent.width - 60; anchors.verticalCenter: parent.verticalCenter; wrapMode: Text.Wrap; text: qsTr("We couldn't save your settings. Please try again."); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+        color: root.th.pick("#FDF3F4", "#3F1011", "#000000")
+        FluentIcon { x: 20; anchors.verticalCenter: parent.verticalCenter; name: "error-circle-20-filled"; size: 20; color: root.th.pick("#BC2F32", "#DC626D", "#FFFFFF") }
+        Text { x: 48; width: parent.width - 60; anchors.verticalCenter: parent.verticalCenter; wrapMode: Text.Wrap; text: qsTr("We couldn't save your settings. Please try again."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
         Accessible.role: Accessible.AlertMessage
         Accessible.name: qsTr("We couldn't save your settings. Please try again.")
     }
@@ -311,8 +316,8 @@ Item {
                 Text {
                     x: 12; width: parent.width - 24; wrapMode: Text.Wrap
                     text: qsTr("Set up intelligent call delegation")
-                    font.family: theme.font; font.pixelSize: 24; font.weight: Font.DemiBold; lineHeight: 32; lineHeightMode: Text.FixedHeight
-                    color: theme.text
+                    font.family: root.th.font; font.pixelSize: 24; font.weight: Font.DemiBold; lineHeight: 32; lineHeightMode: Text.FixedHeight
+                    color: root.th.text
                     Accessible.role: Accessible.Heading; Accessible.name: text
                 }
                 Item { width: 1; height: 22 }
@@ -320,21 +325,22 @@ Item {
                     model: [["person-question-mark-20", qsTr("Know who's calling and why before you answer")], ["flag-20", qsTr("Filter spam calls before they reach you")],
                             ["calendar-ltr-20", qsTr("Handle calls and schedule follow-ups automatically")], ["sparkle-20", qsTr("Stay informed with a summary of every call")]]
                     Rectangle {
+                        id: skillTile
                         required property var modelData
                         width: parent.width; height: 65
-                        color: theme.dark ? "#14FFFFFF" : "#B3FFFFFF"
-                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.dividerSoft }
+                        color: root.th.dark ? "#14FFFFFF" : "#B3FFFFFF"
+                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: root.th.dividerSoft }
                         Rectangle {
                             x: 12; anchors.verticalCenter: parent.verticalCenter
                             width: 36; height: 36; radius: 18
-                            color: theme.pick("#E8EBFA", "#2F2F4A", "#000000")
-                            FluentIcon { anchors.centerIn: parent; name: parent.parent.modelData[0]; size: 20; color: theme.brand }
+                            color: root.th.pick("#E8EBFA", "#2F2F4A", "#000000")
+                            FluentIcon { anchors.centerIn: parent; name: skillTile.modelData[0]; size: 20; color: root.th.brand }
                         }
                         Text {
                             x: 60; width: parent.width - 72; anchors.verticalCenter: parent.verticalCenter
                             textFormat: Text.PlainText
                             text: parent.modelData[1]; wrapMode: Text.Wrap
-                            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
+                            font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
                         }
                     }
                 }
@@ -351,7 +357,7 @@ Item {
                 spacing: 12
                 Back { onClicked: root.reset() }
                 Crumbs {}
-                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("What language should I speak?"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("What language should I speak?"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
                 OutlineDropdown {
                     width: parent.width; height: 32
                     placeholder: qsTr("Select a language")
@@ -371,20 +377,20 @@ Item {
                 spacing: 12
                 Back { onClicked: root.go("voice") }
                 Crumbs {}
-                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Set up VIPs to bypass intelligent call delegation"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
-                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Any call you don't answer will be handled by intelligent call delegation."); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Set up VIPs to bypass intelligent call delegation"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Any call you don't answer will be handled by intelligent call delegation."); font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary }
                 Rectangle {
                     id: vipBox
-                    width: parent.width; height: 32; radius: theme.radius
-                    color: theme.input; border.color: vipField.activeFocus ? theme.brand : theme.stroke
+                    width: parent.width; height: 32; radius: root.th.radius
+                    color: root.th.input; border.color: vipField.activeFocus ? root.th.brand : root.th.stroke
                     TextInput {
                         id: vipField
                         // (The list can't change while Continue saves it.)
                         enabled: !root.savingVips
                         x: 10; width: parent.width - 20; anchors.verticalCenter: parent.verticalCenter
-                        font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true
+                        font.family: root.th.font; font.pixelSize: 14; color: root.th.text; clip: true
                         onTextEdited: if (text.trim().length > 1) vipDelay.restart()
-                        Text { visible: !vipField.text; text: qsTr("Add people"); color: theme.textTertiary; font: vipField.font }
+                        Text { visible: !vipField.text; text: qsTr("Add people"); color: root.th.textTertiary; font: vipField.font }
                         Accessible.name: qsTr("Add people")
                     }
                     Timer { id: vipDelay; interval: 300; onTriggered: chatBackend.searchPeople(vipField.text.trim()) }
@@ -397,10 +403,10 @@ Item {
                         Rectangle {
                             id: hcVipHit
                             required property var modelData
-                            width: parent.width; height: 40; radius: theme.radius
-                            color: vhh.hovered ? theme.rowHover : "transparent"
+                            width: parent.width; height: 40; radius: root.th.radius
+                            color: vhh.hovered ? root.th.rowHover : "transparent"
                             Avatar { x: 6; anchors.verticalCenter: parent.verticalCenter; size: 28; name: parent.modelData.name; photoId: parent.modelData.id }
-                            Text { x: 44; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcVipHit, theme.text) }
+                            Text { x: 44; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData.name; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(hcVipHit, root.th.text) }
                             HoverHandler { id: vhh; cursorShape: Qt.PointingHandCursor }
                             TapHandler {
                                 enabled: !root.savingVips
@@ -415,22 +421,23 @@ Item {
                         }
                     }
                 }
-                Text { visible: root.shownVips.length > 0; textFormat: Text.PlainText; text: qsTr("VIPs") + " (" + root.shownVips.length + ")"; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                Text { visible: root.shownVips.length > 0; textFormat: Text.PlainText; text: qsTr("VIPs") + " (" + root.shownVips.length + ")"; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
                 Repeater {
                     model: root.shownVips
                     Item {
+                        id: vipRow
                         required property string modelData
                         width: parent.width; height: 40
                         Avatar { anchors.verticalCenter: parent.verticalCenter; size: 28; name: root.nameOf(parent.modelData); photoId: parent.modelData }
-                        Text { x: 40; width: parent.width - 80; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.nameOf(parent.modelData); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                        Text { x: 40; width: parent.width - 80; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.nameOf(parent.modelData); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                         Rectangle {
                             id: hcRemove
                             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                            width: 32; height: 32; radius: theme.radius
-                            color: rmh.hovered ? theme.rowHover : "transparent"
-                            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 16; color: theme.onFill(hcRemove, theme.textStrong) }
+                            width: 32; height: 32; radius: root.th.radius
+                            color: rmh.hovered ? root.th.rowHover : "transparent"
+                            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 16; color: root.th.onFill(hcRemove, root.th.textStrong) }
                             HoverHandler { id: rmh; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { enabled: !root.savingVips; onTapped: { const m = parent.parent.modelData; root.added = root.added.filter(x => x !== m); if (root.removed.indexOf(m) < 0) root.removed = root.removed.concat([m]) } }
+                            TapHandler { enabled: !root.savingVips; onTapped: { const m = vipRow.modelData; root.added = root.added.filter(x => x !== m); if (root.removed.indexOf(m) < 0) root.removed = root.removed.concat([m]) } }
                             Accessible.role: Accessible.Button; Accessible.name: qsTr("Remove %1 from exemptions").arg(root.nameOf(parent.modelData))
                         }
                     }
@@ -446,19 +453,19 @@ Item {
                 spacing: 12
                 Back { onClicked: root.go("exceptions") }
                 Crumbs {}
-                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Review other settings"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
-                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("You can always change these later in Teams settings."); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Review other settings"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("You can always change these later in Teams settings."); font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary }
                 ScreenChoice { visible: root.extChoice; kind: "external"; label: qsTr("Choose how external calls are handled") }
                 ScreenChoice { visible: root.intChoice; kind: "internal"; label: qsTr("Choose how internal calls are handled") }
                 Item {
                     visible: root.followUps
                     width: parent.width; height: 32
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Follow-ups"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Follow-ups"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                     SettingsParts.Button { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; label: qsTr("Manage"); onClicked: root.openSettings("personal_attendant_booking_manage_hours") }
                 }
                 Item {
                     width: parent.width; height: 32
-                    Text { anchors.verticalCenter: parent.verticalCenter; width: parent.width - 60; wrapMode: Text.Wrap; text: qsTr("Display banner for answered calls"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Text { anchors.verticalCenter: parent.verticalCenter; width: parent.width - 60; wrapMode: Text.Wrap; text: qsTr("Display banner for answered calls"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                     SettingsParts.Toggle { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; stateLabel: false; on: root.banner; accessibleName: qsTr("Display banner for answered calls"); onToggled: v => root.set({ enableScreeningNotification: v }) }
                 }
                 Item { width: 1; height: 8 }
@@ -472,8 +479,8 @@ Item {
                 x: 20; y: 24; width: parent.width - 40
                 spacing: 12
                 Image { width: 48; height: 48; source: "../assets/illustrations/personal-attendant-avatar.svg"; sourceSize: Qt.size(96, 96) }
-                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Intelligent call delegation is ready to answer your calls."); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text; Accessible.role: Accessible.Heading; Accessible.name: text }
-                Text { visible: root.step === "confirm"; width: parent.width; text: qsTr("Here is what's configured for you:"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Intelligent call delegation is ready to answer your calls."); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+                Text { visible: root.step === "confirm"; width: parent.width; text: qsTr("Here is what's configured for you:"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                 Repeater {
                     model: root.step === "confirm" ? [
                         ["local-language-20", qsTr("%1 is your default language").arg((root.languageNames[root.languageCode] || "").replace(/ \(.*\)$/, ""))],
@@ -483,8 +490,8 @@ Item {
                     Row {
                         required property var modelData
                         spacing: 12
-                        FluentIcon { name: parent.modelData[0]; size: 20; color: theme.brand }
-                        Text { width: 260; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: parent.modelData[1]; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                        FluentIcon { name: parent.modelData[0]; size: 20; color: root.th.brand }
+                        Text { width: 260; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: parent.modelData[1]; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                     }
                 }
                 Item { width: 1; height: 8 }
@@ -499,26 +506,26 @@ Item {
                 spacing: 16
                 Rectangle {
                     width: parent.width; height: 64; radius: 8
-                    color: theme.pick("#FFFFFF", "#292929", "#000000"); border.color: theme.stroke
+                    color: root.th.pick("#FFFFFF", "#292929", "#000000"); border.color: root.th.stroke
                     Image { x: 12; anchors.verticalCenter: parent.verticalCenter; width: 32; height: 32; source: "../assets/illustrations/personal-attendant-avatar.svg"; sourceSize: Qt.size(64, 64) }
-                    Text { x: 56; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 120; wrapMode: Text.Wrap; text: root.on ? qsTr("Intelligent call delegation is active") : qsTr("Intelligent call delegation"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                    Text { x: 56; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 120; wrapMode: Text.Wrap; text: root.on ? qsTr("Intelligent call delegation is active") : qsTr("Intelligent call delegation"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
                     SettingsParts.Toggle { visible: root.userChoice; anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; stateLabel: false; on: root.on; accessibleName: qsTr("Toggle Call Delegation on or off"); onToggled: v => root.set({ isEnabled: v }) }
                 }
                 ScreenChoice { visible: root.extChoice; kind: "external"; label: qsTr("Choose how external calls are handled") }
                 ScreenChoice { visible: root.intChoice; kind: "internal"; label: qsTr("Choose how internal calls are handled") }
                 Item {
                     width: parent.width; height: 32
-                    Text { anchors.verticalCenter: parent.verticalCenter; width: parent.width - 110; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.vips.length ? qsTr("VIPs") + " (" + root.vips.length + ")" : qsTr("VIPs"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Text { anchors.verticalCenter: parent.verticalCenter; width: parent.width - 110; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.vips.length ? qsTr("VIPs") + " (" + root.vips.length + ")" : qsTr("VIPs"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                     SettingsParts.Button { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; label: qsTr("Manage priority access"); onClicked: root.openSettings("privacy_manage_priority_access") }
                 }
                 Item {
                     width: parent.width; height: 32
-                    Text { anchors.verticalCenter: parent.verticalCenter; width: parent.width - 60; wrapMode: Text.Wrap; text: qsTr("Display banner for answered calls"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Text { anchors.verticalCenter: parent.verticalCenter; width: parent.width - 60; wrapMode: Text.Wrap; text: qsTr("Display banner for answered calls"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                     SettingsParts.Toggle { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; stateLabel: false; on: root.banner; accessibleName: qsTr("Display banner for answered calls"); onToggled: v => root.set({ enableScreeningNotification: v }) }
                 }
                 Text {
                     text: qsTr("More settings")
-                    font.family: theme.font; font.pixelSize: 14; color: theme.brand
+                    font.family: root.th.font; font.pixelSize: 14; color: root.th.brand
                     TapHandler { onTapped: root.openSettings("personal_attendant_group_section_title") }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     Accessible.role: Accessible.Link; Accessible.name: qsTr("Open more Call Delegation settings")

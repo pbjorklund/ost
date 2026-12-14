@@ -30,6 +30,7 @@ pub(crate) static SCANS_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const
 
 /// Tests: a Teams Rooms device heard now (its beacon), as a scan notes it.
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 pub(crate) fn hear_room_for_tests(b: teams_cli::api::rooms::Beacon) {
     note_beacon(b, Instant::now());
 }

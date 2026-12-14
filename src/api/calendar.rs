@@ -5302,6 +5302,7 @@ pub mod fuzzing {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     #[test]
     fn the_week_comes_from_outlooks_user_options() {
@@ -6693,6 +6694,7 @@ mod tests {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod older_tests {
 
     /// ost-test1's copy of "Design review" in OST Test Team ▸ General as

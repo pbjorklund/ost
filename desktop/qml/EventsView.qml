@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
@@ -40,6 +41,8 @@ import com.ost.desktop
 //   created".
 Rectangle {
     id: root
+    /// The window's theme, typed (one context lookup for the whole view).
+    readonly property Theme th: theme
 
     // Qt WebEngine loaded ahead of this file's first web page, as soon as
     // the intent is known (TASK-0492): loading PinnedPlayerWeb.qml by its address
@@ -47,7 +50,7 @@ Rectangle {
     // loaded. Nothing is made: no profile, no web processes.
     property var webWarm: null
     function warmWeb() { if (!root.webWarm) root.webWarm = ["WebProfile.qml", "PinnedPlayerWeb.qml"].map(f => Qt.createComponent(f, Component.Asynchronous)) }
-    color: theme.pick("#FAFAFA", "#141414", "#000000")
+    color: root.th.pick("#FAFAFA", "#141414", "#000000")
     /// "discover" or "manage".
     property string tab: "discover"
     /// "" (the tab), "create" (choose a template), "form" (New event) or
@@ -184,9 +187,9 @@ Rectangle {
         if (dateRange !== "custom" || !customFrom || !customTo) return ""
         const a = customFrom, b = customTo
         if (a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth())
-            return theme.fmtDate(a, "MMMM d") + " - " + b.getDate() + ", " + b.getFullYear()
-        if (a.getFullYear() === b.getFullYear()) return theme.fmtDate(a, "MMMM d") + " - " + theme.fmtDate(b, "MMMM d, yyyy")
-        return theme.fmtDate(a, "MMMM d, yyyy") + " - " + theme.fmtDate(b, "MMMM d, yyyy")
+            return root.th.fmtDate(a, "MMMM d") + " - " + b.getDate() + ", " + b.getFullYear()
+        if (a.getFullYear() === b.getFullYear()) return root.th.fmtDate(a, "MMMM d") + " - " + root.th.fmtDate(b, "MMMM d, yyyy")
+        return root.th.fmtDate(a, "MMMM d, yyyy") + " - " + root.th.fmtDate(b, "MMMM d, yyyy")
     }
     function clearFilters() { myEvents = false; dateRange = ""; customFrom = null; customTo = null; discoverData = null; reload() }
     // Pin app: Teams' pinned apps (and the toast "The Events app has been
@@ -384,7 +387,8 @@ Rectangle {
         }
         if (mode !== "recordingAndTextHighlights" || !hlLoop.item) { send(undefined); return }
         hlSerializeWait.cb = send
-        hlLoop.item.requestSerialized()
+        const hlPage = hlLoop.item as LoopPage
+        hlPage.requestSerialized()
     }
     QtObject { id: hlSerializeWait; property var cb: null }
     Connections {
@@ -458,7 +462,7 @@ Rectangle {
         return JSON.stringify({ recordings: recs, hasHl: !!h, loop: !!(h && h.loop), player: !!(h && h.player), loopUrl: h && h.loopUrl ? String(h.loopUrl).split("?")[0] : "", created: h && h.created ? Number(h.created) : 0, generating: !!root.hlGenerating, error: String(root.hlError), included: String(root.hlIncluded),
                                 recordingItems: h && h.recordings ? Array.from(h.recordings).map(r => String(r.item_id)) : [], session: h && h.sessionId ? String(h.sessionId) : "", status: String(root.hlStatus), alert: String(root.hlAlert), busy: !!root.hlBusy, selected: root.hlSel ? String(root.hlSel.name) : "",
                                 expires: root.hlActive ? String(root.hlActive.expirationDate || "") : "", hasHighlights: root.hlActive ? !!root.hlActive.hasHighlights : false,
-                                loopState: hlLoop.item ? String(hlLoop.item.state_) : "", publishUsable: !!root.hlPublishUsable, bar: String(root.hlBarKind) })
+                                loopState: hlLoop.item ? String((hlLoop.item as LoopPage).state_) : "", publishUsable: !!root.hlPublishUsable, bar: String(root.hlBarKind) })
     }
     // Publish is usable on a draft (or failed or expired) recording, not
     // while generating or sending, and not on a draft event.
@@ -633,20 +637,20 @@ Rectangle {
         height: 32; radius: 4
         implicitWidth: (icon ? 20 + (text ? 6 : 0) : 0) + bt.implicitWidth + pad * 2
         width: implicitWidth
-        color: !usable ? theme.bgDisabled : primary ? (bh.hovered ? theme.brandHover : theme.brandFill) : outlined ? (bh.hovered ? theme.menuHover : theme.surface) : (bh.hovered ? theme.hover : "transparent")
+        color: !usable ? root.th.bgDisabled : primary ? (bh.hovered ? root.th.brandHover : root.th.brandFill) : outlined ? (bh.hovered ? root.th.menuHover : root.th.surface) : (bh.hovered ? root.th.hover : "transparent")
         border.width: outlined && usable ? 1 : 0
-        border.color: theme.stroke
+        border.color: root.th.stroke
         Row {
             anchors.centerIn: parent
             spacing: 6
-            FluentIcon { visible: !!b.icon; name: b.icon; size: 20; anchors.verticalCenter: parent.verticalCenter; color: !b.usable ? theme.disabled : b.primary ? theme.textOnBrand : theme.textStrong }
+            FluentIcon { visible: !!b.icon; name: b.icon; size: 20; anchors.verticalCenter: parent.verticalCenter; color: !b.usable ? root.th.disabled : b.primary ? root.th.textOnBrand : root.th.textStrong }
             Text {
                 id: bt
                 textFormat: Text.PlainText
                 text: b.text; visible: !!b.text
                 anchors.verticalCenter: parent.verticalCenter
-                font.family: theme.font; font.pixelSize: b.fontSize; font.weight: b.fontSize >= 14 ? Font.DemiBold : Font.Normal
-                color: !b.usable ? theme.disabledStrong : b.primary ? theme.textOnBrand : outlined ? theme.text : theme.textStrong
+                font.family: root.th.font; font.pixelSize: b.fontSize; font.weight: b.fontSize >= 14 ? Font.DemiBold : Font.Normal
+                color: !b.usable ? root.th.disabledStrong : b.primary ? root.th.textOnBrand : b.outlined ? root.th.text : root.th.textStrong
             }
         }
         HoverHandler { id: bh; cursorShape: b.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
@@ -658,9 +662,9 @@ Rectangle {
     component Chip: Rectangle {
         property alias text: ct.text
         height: 24; radius: 12; width: ct.implicitWidth + 16
-        color: theme.pick("#F5F5F5", "#292929", "#000000")
-        border.width: theme.highContrast ? 1 : 0; border.color: theme.stroke
-        Text { id: ct; anchors.centerIn: parent; textFormat: Text.PlainText; font.family: theme.font; font.pixelSize: 12; color: theme.text }
+        color: root.th.pick("#F5F5F5", "#292929", "#000000")
+        border.width: root.th.highContrast ? 1 : 0; border.color: root.th.stroke
+        Text { id: ct; anchors.centerIn: parent; textFormat: Text.PlainText; font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
     }
     // A template card (the tab pages' and Create's).
     component TemplateCard: Item {
@@ -668,10 +672,10 @@ Rectangle {
         required property var modelData
         property real imageHeight: 163
         signal picked()
-        FluentSurface { anchors.fill: parent; depth: 2; radius: 24; color: theme.surface }
+        FluentSurface { anchors.fill: parent; depth: 2; radius: 24; color: root.th.surface }
         Rectangle {
             x: 12; y: 12; width: parent.width - 24; height: tc.imageHeight; radius: 16
-            color: theme.pick("#FAFAFA", "#141414", "#000000")
+            color: root.th.pick("#FAFAFA", "#141414", "#000000")
             Image { anchors.centerIn: parent; width: 88; height: 88; source: { backend.emoticonsVersion; return backend.picture(root.cdn + tc.modelData.img) }
                 asynchronous: true; fillMode: Image.PreserveAspectFit; sourceSize: Qt.size(176, 176) }
         }
@@ -680,13 +684,13 @@ Rectangle {
             x: 20; y: tc.imageHeight + 24; width: parent.width - 40
             textFormat: Text.PlainText
             text: tc.modelData.title; elide: Text.ElideRight
-            font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text
+            font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text
         }
         Text {
             x: 20; y: tt.y + 34; width: parent.width - 40
             textFormat: Text.PlainText
             text: tc.modelData.text; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
-            font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
+            font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
         }
         Flow {
             x: 12; y: tt.y + 92; width: parent.width - 24; spacing: 8
@@ -703,16 +707,16 @@ Rectangle {
         id: ec
         required property var modelData
         width: 351; height: 303
-        FluentSurface { anchors.fill: parent; depth: 2; radius: 24; color: theme.surface }
+        FluentSurface { anchors.fill: parent; depth: 2; radius: 24; color: root.th.surface }
         Rectangle {
             x: 12; y: 12; width: parent.width - 24; height: 109; radius: 16; clip: true
             color: ec.modelData.primary_color || "#5B5FC7"
             Image {
                 anchors.fill: parent; fillMode: Image.PreserveAspectCrop; asynchronous: true
-                source: { theme.dark; backend.emoticonsVersion; return ec.modelData.promo_image ? backend.cardImage(ec.modelData.promo_image) : "" }
+                source: { root.th.dark; backend.emoticonsVersion; return ec.modelData.promo_image ? backend.cardImage(ec.modelData.promo_image) : "" }
             }
         }
-        Text { x: 20; y: 131; width: parent.width - 40; textFormat: Text.PlainText; text: ec.modelData.title; elide: Text.ElideRight; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
+        Text { x: 20; y: 131; width: parent.width - 40; textFormat: Text.PlainText; text: ec.modelData.title; elide: Text.ElideRight; font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text }
         // Teams' card header (meet-app, measured 2026-11-18): a published
         // event shows a red "Live" badge (record glyph) from its start to
         // its end, or "in N mins" (clock, brand on #E8EBFA, rounded down
@@ -732,38 +736,38 @@ Rectangle {
             visible: ec.live || ec.soon
             x: 20; y: 160; height: 16; radius: 8
             width: ecBadgeRow.implicitWidth + (ec.live ? 10 : 6)
-            color: ec.live ? "#D13438" : theme.pick("#E8EBFA", "#2F2F4A", "#000000")
-            border.width: theme.highContrast ? 1 : 0; border.color: theme.text
+            color: ec.live ? "#D13438" : root.th.pick("#E8EBFA", "#2F2F4A", "#000000")
+            border.width: root.th.highContrast ? 1 : 0; border.color: root.th.text
             Row {
                 id: ecBadgeRow
                 x: ec.live ? 4 : 2; anchors.verticalCenter: parent.verticalCenter; spacing: 2
                 FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: ec.live ? "record-20" : "clock-12-filled"; size: ec.live ? 10 : 12
-                             color: ec.live ? "#FFFFFF" : theme.brand }
+                             color: ec.live ? "#FFFFFF" : root.th.brand }
                 Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ec.live ? qsTr("Live") : qsTr("in %n mins", "", Math.max(5, Math.floor(ec.soonMinutes / 5) * 5))
-                       font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: ec.live ? "#FFFFFF" : theme.brand }
+                       font.family: root.th.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: ec.live ? "#FFFFFF" : root.th.brand }
             }
         }
-        Text { x: ecBadge.visible ? ecBadge.x + ecBadge.width + 4 : 20; y: ecBadge.visible ? 158 : 157; textFormat: Text.PlainText; text: root.whenText(ec.modelData.start, ec.modelData.end, false); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+        Text { x: ecBadge.visible ? ecBadge.x + ecBadge.width + 4 : 20; y: ecBadge.visible ? 158 : 157; textFormat: Text.PlainText; text: root.whenText(ec.modelData.start, ec.modelData.end, false); font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary }
         Column {
             x: 20; y: 187; spacing: 4
             // Your role ("Organizer", "Co-organizer"), else who presents
             // (meet-app's Or): "By A, B", "By A, B +N" with them all in
             // the tooltip, or the owner when there are no presenters.
             Row { spacing: 4; visible: byText.text !== ""
-                FluentIcon { name: "person-16"; size: 16; color: theme.textSecondary }
+                FluentIcon { name: "person-16"; size: 16; color: root.th.textSecondary }
                 Text {
                     id: byText
                     textFormat: Text.PlainText
                     text: root.roleLine(ec.modelData)
-                    font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary
+                    font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary
                     HoverHandler { id: byHover }
                     ToolTip.visible: byHover.hovered && root.byTooltip(ec.modelData) !== ""
                     ToolTip.text: root.byTooltip(ec.modelData)
                     ToolTip.delay: 300
                 } }
             Row { spacing: 4
-                FluentIcon { name: "location-20"; size: 16; color: theme.textSecondary }
-                Text { textFormat: Text.PlainText; text: ec.modelData.location || qsTr("Online"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary } }
+                FluentIcon { name: "location-20"; size: 16; color: root.th.textSecondary }
+                Text { textFormat: Text.PlainText; text: ec.modelData.location || qsTr("Online"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary } }
         }
         // Not joinable: Edit (64 x 24, outlined), Share (published), ···
         // (Chat with participants, Chat with event group, Duplicate).
@@ -800,13 +804,13 @@ Rectangle {
                 id: registeredBtn
                 visible: parent.registered
                 width: 117.4; height: 23.3; radius: 4
-                color: rbh.hovered || unregisterMenu.visible ? theme.menuHover : theme.surface
-                border.width: 1; border.color: theme.stroke
+                color: rbh.hovered || unregisterMenu.visible ? root.th.menuHover : root.th.surface
+                border.width: 1; border.color: root.th.stroke
                 Row {
                     anchors.centerIn: parent; spacing: 6
-                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "calendar-checkmark-16"; size: 16; color: theme.textStrong }
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Registered"); font.family: theme.font; font.pixelSize: 12; color: theme.text }
-                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.textStrong }
+                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "calendar-checkmark-16"; size: 16; color: root.th.textStrong }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Registered"); font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
+                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: root.th.textStrong }
                 }
                 HoverHandler { id: rbh; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { unregisterMenu.ev = ec.modelData; unregisterMenu.parent = registeredBtn; unregisterMenu.x = 5; unregisterMenu.y = registeredBtn.height + 4.4; unregisterMenu.open() } }
@@ -840,7 +844,7 @@ Rectangle {
     function whenText(s, e, full) {
         if (!s) return ""
         const a = new Date(s), b = new Date(e || s)
-        return theme.fmtDate(a, full ? "dddd, MMMM d" : "dddd, MMM d") + ", " + theme.time(a) + " - " + theme.time(b)
+        return root.th.fmtDate(a, full ? "dddd, MMMM d" : "dddd, MMM d") + ", " + root.th.time(a) + " - " + root.th.time(b)
     }
 
     // An event card's ··· (Teams: Chat with participants, Chat with event
@@ -887,17 +891,17 @@ Rectangle {
         modal: true; padding: 24
         x: (parent.width - width) / 2; y: (parent.height - height) / 2
         width: 600
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+        background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         property var ev: ({})
         property bool busy: false
         function openFor(e) { ev = e; busy = false; open() }
         contentItem: Column {
             spacing: 6
             Item { width: parent.width; height: 31.3
-                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Cancel your registration?"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text }
+                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Cancel your registration?"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text }
                 Btn { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; width: 32; height: 31.3; icon: "dismiss-20"; text: ""; pad: 6; onClicked: unregisterDialog.close(); Accessible.name: qsTr("Close") } }
             Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("You'll be removed from the event if you cancel. You can register again later if you change your mind.")
-                   font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                   font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
             Row {
                 anchors.right: parent.right; spacing: 8
                 Btn { height: 31.3; outlined: true; text: qsTr("Stay registered"); onClicked: unregisterDialog.close() }
@@ -942,7 +946,7 @@ Rectangle {
         modal: true; padding: 24
         x: (parent.width - width) / 2; y: (parent.height - height) / 2
         width: 600
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+        background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         property var ev: ({})
         property var me: ({})
         property bool agreed: false
@@ -1021,19 +1025,20 @@ Rectangle {
                      agreed: agreed, nag: nag, tried: tried, failed: failed, busy: busy, done: done, height: registerDialog.height }
         }
         component Field: Column {
+            id: fieldBox
             property string label
             property string value
             property real fieldWidth: 186.7
             spacing: 2.7
             Row { spacing: 4
-                Text { textFormat: Text.PlainText; text: parent.parent.label; font.family: theme.font; font.pixelSize: 14; lineHeight: 24; lineHeightMode: Text.FixedHeight; color: theme.text }
-                Text { text: "*"; font.family: theme.font; font.pixelSize: 14; color: "#D13438"; y: 2.7 } }
+                Text { textFormat: Text.PlainText; text: fieldBox.label; font.family: root.th.font; font.pixelSize: 14; lineHeight: 24; lineHeightMode: Text.FixedHeight; color: root.th.text }
+                Text { text: "*"; font.family: root.th.font; font.pixelSize: 14; color: "#D13438"; y: 2.7 } }
             Rectangle {
-                width: parent.fieldWidth; height: 30.7; radius: 4; color: theme.surface
-                border.width: 1; border.color: theme.stroke
-                Text { x: 10; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 20; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.parent.value
-                       font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                Accessible.role: Accessible.EditableText; Accessible.name: parent.parent.label
+                width: parent.fieldWidth; height: 30.7; radius: 4; color: root.th.surface
+                border.width: 1; border.color: root.th.stroke
+                Text { x: 10; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 20; elide: Text.ElideRight; textFormat: Text.PlainText; text: fieldBox.value
+                       font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+                Accessible.role: Accessible.EditableText; Accessible.name: fieldBox.label
             }
         }
         // Fluent's field label (14, the red "*" 4 after it when required).
@@ -1041,16 +1046,16 @@ Rectangle {
             property string text
             property bool required: false
             spacing: 4
-            Text { textFormat: Text.PlainText; text: parent.text; width: Math.min(implicitWidth, 549.3 - 12); wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 14; lineHeight: 24; lineHeightMode: Text.FixedHeight; color: theme.text }
-            Text { visible: parent.required; text: "*"; font.family: theme.font; font.pixelSize: 14; color: "#D13438"; y: 2.7 }
+            Text { textFormat: Text.PlainText; text: parent.text; width: Math.min(implicitWidth, 549.3 - 12); wrapMode: Text.Wrap; font.family: root.th.font; font.pixelSize: 14; lineHeight: 24; lineHeightMode: Text.FixedHeight; color: root.th.text }
+            Text { visible: parent.required; text: "*"; font.family: root.th.font; font.pixelSize: 14; color: "#D13438"; y: 2.7 }
         }
         // Fluent's validation message: the 12 px error glyph and 12/16 red text.
         component QError: Row {
             property string text
             visible: text !== ""
             spacing: 4
-            FluentIcon { y: 2; name: "error-circle-12-filled"; size: 12; color: theme.pick("#B10E1C", "#DC626D", "#FFFFFF") }
-            Text { textFormat: Text.PlainText; text: parent.text; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.pick("#B10E1C", "#DC626D", "#FFFFFF") }
+            FluentIcon { y: 2; name: "error-circle-12-filled"; size: 12; color: root.th.pick("#B10E1C", "#DC626D", "#FFFFFF") }
+            Text { textFormat: Text.PlainText; text: parent.text; font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.pick("#B10E1C", "#DC626D", "#FFFFFF") }
         }
         // Fluent's checkbox (32 tall: the 16 px box 8 in, its label 32 in).
         component QCheck: Item {
@@ -1063,16 +1068,16 @@ Rectangle {
             width: 549.3; height: Math.max(32, qcText.implicitHeight + 12)
             Rectangle {
                 x: 8; y: 8; width: 16; height: 16; radius: 2
-                color: qc.checked ? theme.brandFill : "transparent"
-                border.width: qc.checked ? 0 : 1; border.color: qc.invalid ? "#D13438" : theme.textSecondary
+                color: qc.checked ? root.th.brandFill : "transparent"
+                border.width: qc.checked ? 0 : 1; border.color: qc.invalid ? "#D13438" : root.th.textSecondary
                 FluentIcon { anchors.centerIn: parent; visible: qc.checked; name: "checkmark-12"; size: 12; color: "white" }
             }
             Text {
                 id: qcText
                 x: 32; y: 6; width: parent.width - 32
                 wrapMode: Text.Wrap; textFormat: Text.StyledText
-                text: theme.esc(qc.text) + (qc.required ? " <font color=\"#D13438\">*</font>" : "")
-                font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text
+                text: root.th.esc(qc.text) + (qc.required ? " <font color=\"#D13438\">*</font>" : "")
+                font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
             }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: qc.toggled() }
@@ -1089,13 +1094,13 @@ Rectangle {
             property string name
             signal edited(string text)
             width: 549.3; height: multiline ? 94 : 32; radius: 4
-            color: theme.surface
-            border.width: 1; border.color: qi.invalid ? "#D13438" : theme.stroke
+            color: root.th.surface
+            border.width: 1; border.color: qi.invalid ? "#D13438" : root.th.stroke
             clip: true
-            Rectangle { x: 1; width: parent.width - 2; height: 1; anchors.bottom: parent.bottom; color: qi.invalid ? "#D13438" : theme.textSecondary }
+            Rectangle { x: 1; width: parent.width - 2; height: 1; anchors.bottom: parent.bottom; color: qi.invalid ? "#D13438" : root.th.textSecondary }
             Rectangle {
                 visible: qiEdit.activeFocus
-                x: 0; width: parent.width; height: 2; anchors.bottom: parent.bottom; radius: 1; color: theme.brand
+                x: 0; width: parent.width; height: 2; anchors.bottom: parent.bottom; radius: 1; color: root.th.brand
             }
             TextEdit {
                 id: qiEdit
@@ -1103,8 +1108,8 @@ Rectangle {
                 height: qi.multiline ? qi.height - 12 : contentHeight
                 wrapMode: qi.multiline ? TextEdit.Wrap : TextEdit.NoWrap
                 text: qi.value
-                font.family: theme.font; font.pixelSize: 14; color: theme.text
-                selectByMouse: true; selectionColor: theme.brand
+                font.family: root.th.font; font.pixelSize: 14; color: root.th.text
+                selectByMouse: true; selectionColor: root.th.brand
                 Keys.onReturnPressed: e => { if (qi.multiline) e.accepted = false; else e.accepted = true }
                 onTextChanged: if (text !== qi.value) qi.edited(text)
                 Accessible.role: Accessible.EditableText; Accessible.name: qi.name
@@ -1124,12 +1129,12 @@ Rectangle {
                     id: regForm
                     width: parent.width
                     height: footer.y + footer.height
-                    Text { y: 0; width: parent.width - 40; elide: Text.ElideRight; textFormat: Text.PlainText; text: registerDialog.ev.title || ""; font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight; color: theme.text }
+                    Text { y: 0; width: parent.width - 40; elide: Text.ElideRight; textFormat: Text.PlainText; text: registerDialog.ev.title || ""; font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight; color: root.th.text }
                     Btn { x: parent.width - 32; y: 0; width: 32; height: 31.3; icon: "dismiss-20"; text: ""; pad: 6; onClicked: registerDialog.close(); Accessible.name: qsTr("Close") }
-                    Text { y: 36; textFormat: Text.PlainText; text: registerDialog.ev.start ? theme.fmtDate(new Date(registerDialog.ev.start), "dddd, MMMM d, yyyy") + ", " + theme.time(new Date(registerDialog.ev.start)) + " - " + theme.time(new Date(registerDialog.ev.end || registerDialog.ev.start)) : ""
-                           font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                    Rectangle { y: 64; width: parent.width; height: 1; color: theme.dividerSoft }
-                    Text { y: 76.6; text: qsTr("Registration Information"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: theme.text }
+                    Text { y: 36; textFormat: Text.PlainText; text: registerDialog.ev.start ? root.th.fmtDate(new Date(registerDialog.ev.start), "dddd, MMMM d, yyyy") + ", " + root.th.time(new Date(registerDialog.ev.start)) + " - " + root.th.time(new Date(registerDialog.ev.end || registerDialog.ev.start)) : ""
+                           font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+                    Rectangle { y: 64; width: parent.width; height: 1; color: root.th.dividerSoft }
+                    Text { y: 76.6; text: qsTr("Registration Information"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: root.th.text }
                     Field { y: 110.6; label: qsTr("First name"); value: registerDialog.me.firstName || "" }
                     Field { x: 200; y: 110.6; label: qsTr("Last name"); value: registerDialog.me.lastName || "" }
                     Field { y: 180.6; label: qsTr("Email"); value: registerDialog.me.email || ""; fieldWidth: 549.3 }
@@ -1169,10 +1174,10 @@ Rectangle {
                                             Rectangle {
                                                 x: 8; y: 8; width: 16; height: 16; radius: 8
                                                 color: "transparent"
-                                                border.width: 1; border.color: rad.on ? theme.brand : (qrow.err !== "" ? "#D13438" : theme.textSecondary)
-                                                Rectangle { visible: rad.on; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: theme.brand }
+                                                border.width: 1; border.color: rad.on ? root.th.brand : (qrow.err !== "" ? "#D13438" : root.th.textSecondary)
+                                                Rectangle { visible: rad.on; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: root.th.brand }
                                             }
-                                            Text { id: radText; x: 32; y: 6; width: parent.width - 32; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: rad.modelData; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                                            Text { id: radText; x: 32; y: 6; width: parent.width - 32; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: rad.modelData; font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
                                             HoverHandler { cursorShape: Qt.PointingHandCursor }
                                             TapHandler { onTapped: registerDialog.setValue(qrow.q.id, rad.modelData) }
                                             Accessible.role: Accessible.RadioButton; Accessible.name: rad.modelData; Accessible.checked: rad.on
@@ -1214,33 +1219,33 @@ Rectangle {
                             }
                         }
                     }
-                    Rectangle { id: termsDivider; y: questionCol.visible ? questionCol.y + questionCol.height + 12 : 251; width: parent.width; height: 1; color: theme.dividerSoft }
+                    Rectangle { id: termsDivider; y: questionCol.visible ? questionCol.y + questionCol.height + 12 : 251; width: parent.width; height: 1; color: root.th.dividerSoft }
                     Row {
                         id: termsRow
                         y: termsDivider.y + 10.3; spacing: 0
                         Item { width: 32; height: 32
                             Rectangle {
                                 anchors.centerIn: parent; width: 16; height: 16; radius: 2
-                                color: registerDialog.agreed ? theme.brandFill : "transparent"
-                                border.width: registerDialog.agreed ? 0 : 1; border.color: registerDialog.nag ? "#D13438" : theme.textSecondary
+                                color: registerDialog.agreed ? root.th.brandFill : "transparent"
+                                border.width: registerDialog.agreed ? 0 : 1; border.color: registerDialog.nag ? "#D13438" : root.th.textSecondary
                                 FluentIcon { anchors.centerIn: parent; visible: registerDialog.agreed; name: "checkmark-12"; size: 12; color: "white" }
                             }
                             TapHandler { onTapped: { registerDialog.agreed = !registerDialog.agreed; registerDialog.nag = false } }
                             Accessible.role: Accessible.CheckBox; Accessible.checked: registerDialog.agreed
                             Accessible.name: registerDialog.terms.replace(/<\/?0>/g, "")
                         }
-                        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: registerDialog.terms.split("<0>")[0]; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+                        Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: registerDialog.terms.split("<0>")[0]; font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             textFormat: Text.PlainText
                             text: (registerDialog.terms.split("<0>")[1] || "").split("</0>")[0]; font.underline: termsHover.hovered
-                            font.family: theme.font; font.pixelSize: 14; color: theme.pick("#4F52B2", "#7F85F5", "#FFFF00")
+                            font.family: root.th.font; font.pixelSize: 14; color: root.th.pick("#4F52B2", "#7F85F5", "#FFFF00")
                             HoverHandler { id: termsHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: backend.openExternal("https://go.microsoft.com/fwlink/?linkid=2210903") }
                             Accessible.role: Accessible.Link; Accessible.name: text
                         }
-                        Text { visible: text !== ""; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: registerDialog.terms.split("</0>")[1] || ""; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: " *"; font.family: theme.font; font.pixelSize: 14; color: "#D13438" }
+                        Text { visible: text !== ""; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: registerDialog.terms.split("</0>")[1] || ""; font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary }
+                        Text { anchors.verticalCenter: parent.verticalCenter; text: " *"; font.family: root.th.font; font.pixelSize: 14; color: "#D13438" }
                     }
                     QError { id: termsError; y: termsRow.y + 32 + 2; text: registerDialog.nag ? qsTr("This field is required.") : "" }
                     // Teams' error bar when Register fails ("Couldn't
@@ -1250,12 +1255,12 @@ Rectangle {
                         visible: registerDialog.failed
                         y: (termsError.visible ? termsError.y + 16 : termsRow.y + 32) + 12
                         width: parent.width; height: 36; radius: 4
-                        color: theme.pick("#FDF3F4", "#3F1011", "#000000"); border.width: 1; border.color: theme.pick("#EEACB2", "#8E192E", "#FFFFFF")
+                        color: root.th.pick("#FDF3F4", "#3F1011", "#000000"); border.width: 1; border.color: root.th.pick("#EEACB2", "#8E192E", "#FFFFFF")
                         Row {
                             x: 12; anchors.verticalCenter: parent.verticalCenter; spacing: 8
-                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "error-circle-20-filled"; size: 20; color: theme.pick("#BC2F32", "#DC626D", "#FFFFFF") }
-                            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Couldn't complete request.", "virtualEvents:kbdzfv1zo"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-                            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Try again in a moment."); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "error-circle-20-filled"; size: 20; color: root.th.pick("#BC2F32", "#DC626D", "#FFFFFF") }
+                            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Couldn't complete request.", "virtualEvents:kbdzfv1zo"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+                            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Try again in a moment."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                         }
                     }
                     Row {
@@ -1280,9 +1285,9 @@ Rectangle {
                     sourceSize: Qt.size(384, 384); fillMode: Image.PreserveAspectFit
                     source: { backend.emoticonsVersion; return backend.picture("https://teams.public.onecdn.static.microsoft/teams-modular-packages/hashed-assets/7f12bffeb0847f995f97e987b0aa6ee1.png") }
                 }
-                Text { anchors.horizontalCenter: parent.horizontalCenter; y: 248; text: qsTr("You're registered!"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight; color: theme.text }
+                Text { anchors.horizontalCenter: parent.horizontalCenter; y: 248; text: qsTr("You're registered!"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight; color: root.th.text }
                 Text { anchors.horizontalCenter: parent.horizontalCenter; y: 292; textFormat: Text.PlainText; text: qsTr("We sent a confirmation email to %1.").arg(registerDialog.me.email || "")
-                       font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                       font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
             }
         }
     }
@@ -1290,18 +1295,19 @@ Rectangle {
     Rectangle {
         id: header
         width: parent.width; height: 61
-        color: theme.pick("#FAFAFA", "#141414", "#000000")
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: theme.dividerSoft }
+        color: root.th.pick("#FAFAFA", "#141414", "#000000")
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: root.th.dividerSoft }
         Rectangle {
             x: 20; y: 14; width: 32; height: 32; radius: 4; color: "#5B5FC7"
             FluentIcon { anchors.centerIn: parent; name: "ticket-diagonal-20"; size: 20; color: "white" }
         }
-        Text { x: 60; y: 15.7; text: qsTr("Events"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.textSecondary }
+        Text { x: 60; y: 15.7; text: qsTr("Events"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.textSecondary }
         Row {
             x: 136; y: 8
             Repeater {
                 model: [["discover", qsTr("Discover")], ["manage", qsTr("Manage")]]
                 Item {
+                    id: headerTab
                     required property var modelData
                     readonly property bool chosen: root.tab === modelData[0] && root.page === ""
                     width: tabText.implicitWidth + 20; height: 44
@@ -1309,13 +1315,13 @@ Rectangle {
                         id: tabText
                         x: 10; anchors.verticalCenter: parent.verticalCenter
                         textFormat: Text.PlainText
-                        text: modelData[1]
-                        font.family: theme.font; font.pixelSize: 14; font.weight: parent.chosen ? Font.DemiBold : Font.Normal
-                        color: parent.chosen ? theme.text : theme.textStrong
+                        text: headerTab.modelData[1]
+                        font.family: root.th.font; font.pixelSize: 14; font.weight: parent.chosen ? Font.DemiBold : Font.Normal
+                        color: parent.chosen ? root.th.text : root.th.textStrong
                     }
-                    Rectangle { visible: parent.chosen; x: 10; width: tabText.implicitWidth; height: 3; radius: 2; anchors.bottom: parent.bottom; anchors.bottomMargin: 0; color: theme.brand }
+                    Rectangle { visible: parent.chosen; x: 10; width: tabText.implicitWidth; height: 3; radius: 2; anchors.bottom: parent.bottom; anchors.bottomMargin: 0; color: root.th.brand }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: root.openTab(modelData[0]) }
+                    TapHandler { onTapped: root.openTab(headerTab.modelData[0]) }
                     Accessible.role: Accessible.PageTab
                     Accessible.name: modelData[1]
                     Accessible.selected: chosen
@@ -1374,20 +1380,21 @@ Rectangle {
                 Repeater {
                     model: [root.myEvents ? ["mine", qsTr("My events"), ""] : null, root.dateRange ? ["range", root.rangeText(), "calendar-20"] : null].filter(x => !!x)
                     Rectangle {
+                        id: filterChip
                         required property var modelData
-                        height: 24; radius: 4; width: chipRow.implicitWidth + 16; color: "transparent"; border.color: theme.stroke; border.width: 1
+                        height: 24; radius: 4; width: chipRow.implicitWidth + 16; color: "transparent"; border.color: root.th.stroke; border.width: 1
                         Row {
                             id: chipRow; x: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 4
-                            FluentIcon { visible: !!modelData[2]; name: modelData[2] || "calendar-20"; size: 16; color: theme.textStrong; anchors.verticalCenter: parent.verticalCenter }
-                            Text { textFormat: Text.PlainText; text: modelData[1]; font.family: theme.font; font.pixelSize: 12; color: theme.textStrong; anchors.verticalCenter: parent.verticalCenter }
-                            FluentIcon { name: "dismiss-12"; size: 12; color: theme.textStrong; anchors.verticalCenter: parent.verticalCenter }
+                            FluentIcon { visible: !!filterChip.modelData[2]; name: filterChip.modelData[2] || "calendar-20"; size: 16; color: root.th.textStrong; anchors.verticalCenter: parent.verticalCenter }
+                            Text { textFormat: Text.PlainText; text: filterChip.modelData[1]; font.family: root.th.font; font.pixelSize: 12; color: root.th.textStrong; anchors.verticalCenter: parent.verticalCenter }
+                            FluentIcon { name: "dismiss-12"; size: 12; color: root.th.textStrong; anchors.verticalCenter: parent.verticalCenter }
                         }
-                        TapHandler { onTapped: { if (modelData[0] === "mine") root.myEvents = false; else { root.dateRange = ""; root.customFrom = null; root.customTo = null } root.discoverData = null; root.reload() } }
+                        TapHandler { onTapped: { if (filterChip.modelData[0] === "mine") root.myEvents = false; else { root.dateRange = ""; root.customFrom = null; root.customTo = null } root.discoverData = null; root.reload() } }
                         Accessible.role: Accessible.Button; Accessible.name: qsTr("Remove %1").arg(modelData[1])
                     }
                 }
                 Text {
-                    y: 2; text: qsTr("Clear all"); font.family: theme.font; font.pixelSize: 14; color: theme.brand
+                    y: 2; text: qsTr("Clear all"); font.family: root.th.font; font.pixelSize: 14; color: root.th.brand
                     TapHandler { onTapped: root.clearFilters() }
                     Accessible.role: Accessible.Button; Accessible.name: text
                 }
@@ -1397,15 +1404,15 @@ Rectangle {
                 visible: tabPage.filtered && !!root.discoverData && (root.discoverData.filtered || []).length === 0
                 anchors.horizontalCenter: parent.horizontalCenter
                 height: visible ? 60 : 0; spacing: 8
-                FluentIcon { name: "calendar-clock-20"; size: 20; color: theme.text; y: 20 }
-                Text { y: 20; text: qsTr("No events match your filters."); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                FluentIcon { name: "calendar-clock-20"; size: 20; color: root.th.text; y: 20 }
+                Text { y: 20; text: qsTr("No events match your filters."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                 Text {
-                    y: 20; text: qsTr("Clear all filters"); font.family: theme.font; font.pixelSize: 14; color: theme.brandForeground1; font.underline: true
+                    y: 20; text: qsTr("Clear all filters"); font.family: root.th.font; font.pixelSize: 14; color: root.th.brandForeground1; font.underline: true
                     TapHandler { onTapped: root.clearFilters() }
                     Accessible.role: Accessible.Button; Accessible.name: text
                 }
             }
-            Text { visible: !!root.loadError; textFormat: Text.PlainText; text: qsTr("Couldn't load events.") + " " + root.loadError; font.family: theme.font; font.pixelSize: 14; color: theme.danger; width: parent.width; wrapMode: Text.Wrap }
+            Text { visible: !!root.loadError; textFormat: Text.PlainText; text: qsTr("Couldn't load events.") + " " + root.loadError; font.family: root.th.font; font.pixelSize: 14; color: root.th.danger; width: parent.width; wrapMode: Text.Wrap }
             // The empty state.
             Column {
                 visible: tabPage.empty && (root.tab === "manage" ? !!root.manageData : !!root.discoverData)
@@ -1414,11 +1421,11 @@ Rectangle {
                 Image { anchors.horizontalCenter: parent.horizontalCenter; width: 128; height: 128; source: { backend.emoticonsVersion; return backend.picture(root.cdn + "v2/calendar-add-l-standard.svg") }
                     sourceSize: Qt.size(256, 256); asynchronous: true }
                 Item { width: 1; height: 16 }
-                Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("No events have been scheduled yet"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; color: theme.text }
+                Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("No events have been scheduled yet"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold; color: root.th.text }
                 Item { width: 1; height: 16 }
                 Text { anchors.horizontalCenter: parent.horizontalCenter; width: 450; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
                        text: qsTr("Customize everything from registration to how you want attendees to interact. We’ll walk you through each step.")
-                       font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                       font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
                 Item { width: 1; height: 16 }
                 Btn { anchors.horizontalCenter: parent.horizontalCenter; width: 155; height: 38; primary: true; text: qsTr("Create event"); onClicked: root.startCreate() }
                 Item { width: 1; height: 32 }
@@ -1427,6 +1434,7 @@ Rectangle {
             Repeater {
                 model: tabPage.empty ? [] : tabPage.lists
                 Column {
+                    id: eventList
                     required property var modelData
                     // Discover's lists are arrays, Manage's {items, total}.
                     // A list nested in the model's rows comes back as a
@@ -1446,41 +1454,41 @@ Rectangle {
                     // Discover leaves out an empty Happening now.
                     visible: manage || modelData[2] !== "now" || items.length > 0
                     width: tabCol.width
-                    Item { width: 1; height: modelData[0] ? 26 : 0 }
+                    Item { width: 1; height: eventList.modelData[0] ? 26 : 0 }
                     Item {
-                        visible: !!modelData[0]
+                        visible: !!eventList.modelData[0]
                         width: parent.width; height: visible ? 32 : 0
-                        Text { textFormat: Text.PlainText; text: manage && total ? modelData[0] + " (" + total + ")" : modelData[0]; font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text; height: 32; verticalAlignment: Text.AlignVCenter }
+                        Text { textFormat: Text.PlainText; text: eventList.manage && eventList.total ? eventList.modelData[0] + " (" + eventList.total + ")" : eventList.modelData[0]; font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text; height: 32; verticalAlignment: Text.AlignVCenter }
                         // See more (brand link) on the right.
                         Text {
-                            visible: !manage || total > 0
+                            visible: !eventList.manage || eventList.total > 0
                             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                            text: qsTr("See more"); font.family: theme.font; font.pixelSize: 14; color: theme.brandForeground1
+                            text: qsTr("See more"); font.family: root.th.font; font.pixelSize: 14; color: root.th.brandForeground1
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: root.openSeeMore(modelData[2], modelData[0]) }
-                            Accessible.role: Accessible.Link; Accessible.name: qsTr("See more %1 events").arg(modelData[0])
+                            TapHandler { onTapped: root.openSeeMore(eventList.modelData[2], eventList.modelData[0]) }
+                            Accessible.role: Accessible.Link; Accessible.name: qsTr("See more %1 events").arg(eventList.modelData[0])
                         }
                     }
-                    Item { width: 1; height: modelData[0] ? 16 : 0 }
+                    Item { width: 1; height: eventList.modelData[0] ? 16 : 0 }
                     Row {
-                        visible: manage && items.length === 0
+                        visible: eventList.manage && eventList.items.length === 0
                         spacing: 12; leftPadding: 0; height: 47
-                        FluentIcon { name: "calendar-clock-20"; size: 20; color: theme.textSecondary; anchors.verticalCenter: parent.verticalCenter }
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: modelData[2] === "Draft" ? qsTr("Events you haven’t published yet will show up here.") : modelData[2] === "Published" ? qsTr("Published events will show up here.") : qsTr("Past events will show up here."); font.family: theme.font; font.pixelSize: 16; color: theme.textSecondary }
+                        FluentIcon { name: "calendar-clock-20"; size: 20; color: root.th.textSecondary; anchors.verticalCenter: parent.verticalCenter }
+                        Text { anchors.verticalCenter: parent.verticalCenter; text: eventList.modelData[2] === "Draft" ? qsTr("Events you haven’t published yet will show up here.") : eventList.modelData[2] === "Published" ? qsTr("Published events will show up here.") : qsTr("Past events will show up here."); font.family: root.th.font; font.pixelSize: 16; color: root.th.textSecondary }
                     }
                     Flow {
-                        visible: items.length > 0
+                        visible: eventList.items.length > 0
                         width: parent.width; spacing: 16; leftPadding: 2; topPadding: 0
-                        Repeater { model: items; EventCard {} }
+                        Repeater { model: eventList.items; EventCard {} }
                     }
-                    Item { width: 1; height: items.length ? 30 : 0 }
+                    Item { width: 1; height: eventList.items.length ? 30 : 0 }
                 }
             }
             // Get started with a template.
             Column {
                 visible: tabPage.empty
                 width: parent.width
-                Text { x: 8; text: qsTr("Get started with a template"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text; height: 22 }
+                Text { x: 8; text: qsTr("Get started with a template"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text; height: 22 }
                 Item { width: 1; height: 8 }
                 Flow {
                     x: 8; width: parent.width - 16; spacing: 16
@@ -1499,13 +1507,13 @@ Rectangle {
                 width: parent.width; height: visible ? 24 + 176 : 0
                 Rectangle {
                     y: 24; width: parent.width; height: 176; radius: 24
-                    color: theme.pick("#F5F5F5", "#292929", "#000000"); border.color: theme.stroke; border.width: 1
+                    color: root.th.pick("#F5F5F5", "#292929", "#000000"); border.color: root.th.stroke; border.width: 1
                     Image { x: 24; anchors.verticalCenter: parent.verticalCenter; width: 128; height: 128; asynchronous: true
-                            source: { backend.emoticonsVersion; return backend.picture(root.cdn + "webp/128/archive-" + (theme.dark || theme.highContrast ? "d" : "l") + "-standard-128x128.webp") } }
+                            source: { backend.emoticonsVersion; return backend.picture(root.cdn + "webp/128/archive-" + (root.th.dark || root.th.highContrast ? "d" : "l") + "-standard-128x128.webp") } }
                     Column { x: 24 + 128 + 30; anchors.verticalCenter: parent.verticalCenter; width: parent.width - x - 24; spacing: 0
-                        Text { text: qsTr("Manage immersive collections"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
+                        Text { text: qsTr("Manage immersive collections"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text }
                         Item { width: 1; height: 4 }
-                        Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Use immersive collections to save and manage templates for immersive events."); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                        Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Use immersive collections to save and manage templates for immersive events."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                         Item { width: 1; height: 16 }
                         Btn { outlined: true; text: qsTr("View immersive collections"); onClicked: root.openCollections() } }
                 }
@@ -1519,12 +1527,12 @@ Rectangle {
             x: tabPage.pageLeft; width: tabPage.inner; height: 136
             y: Math.max(32, tabPage.contentY)
             z: 2; radius: 16
-            color: theme.pick("#F5F5F5", "#292929", "#000000")
-            border.color: theme.stroke; border.width: 1
-            Text { x: 17; y: 13; text: qsTr("Introducing an app for all things events!"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
+            color: root.th.pick("#F5F5F5", "#292929", "#000000")
+            border.color: root.th.stroke; border.width: 1
+            Text { x: 17; y: 13; text: qsTr("Introducing an app for all things events!"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text }
             Text { x: 17; y: 39; width: parent.width - 34; wrapMode: Text.Wrap; maximumLineCount: 2
                    text: qsTr("Discover what's happening in your org and plan your own professional events, all in one place. You can still access your meetings and audio recaps.")
-                   font.family: theme.font; font.pixelSize: 16; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: theme.text }
+                   font.family: root.th.font; font.pixelSize: 16; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: root.th.text }
             Row {
                 x: 17; y: 99; spacing: 10
                 Btn { height: 24; fontSize: 12; pad: 8; outlined: true; text: qsTr("View meetings"); onClicked: root.viewMeetings() }
@@ -1593,12 +1601,12 @@ Rectangle {
             Rectangle {
                 visible: root.page === "collections" && !root.retirementDismissed
                 width: parent.width; height: visible ? retCol.implicitHeight + 24 : 0; radius: 4
-                color: theme.pick("#FFF9F5", "#411200", "#000000"); border.color: theme.pick("#FDCFB4", "#8A3200", "#FFFFFF"); border.width: 1
-                FluentIcon { x: 12; y: 14; name: "warning-20"; size: 20; color: theme.pick("#BC4B09", "#FAB28C", "#FFFFFF") }
+                color: root.th.pick("#FFF9F5", "#411200", "#000000"); border.color: root.th.pick("#FDCFB4", "#8A3200", "#FFFFFF"); border.width: 1
+                FluentIcon { x: 12; y: 14; name: "warning-20"; size: 20; color: root.th.pick("#BC4B09", "#FAB28C", "#FFFFFF") }
                 Column { id: retCol; x: 40; y: 12; width: parent.width - 96; spacing: 2
-                    Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Changes are coming to Immersive Events in Teams."); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-                    Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Immersive Events will remain available and supported through April 2027. If your organization uses Immersive Events, please review future event plans and watch for additional guidance."); font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                    Text { text: qsTr("Learn more"); font.family: theme.font; font.pixelSize: 14; color: theme.brandForeground1; font.underline: true
+                    Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Changes are coming to Immersive Events in Teams."); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+                    Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Immersive Events will remain available and supported through April 2027. If your organization uses Immersive Events, please review future event plans and watch for additional guidance."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+                    Text { text: qsTr("Learn more"); font.family: root.th.font; font.pixelSize: 14; color: root.th.brandForeground1; font.underline: true
                            HoverHandler { cursorShape: Qt.PointingHandCursor }
                            TapHandler { onTapped: backend.openExternal("https://aka.ms/ImmersiveUpdate") }
                            Accessible.role: Accessible.Link; Accessible.name: qsTr("Learn more about the Immersive Events update (opens in new tab)") } }
@@ -1614,54 +1622,57 @@ Rectangle {
                        textFormat: Text.PlainText
                        text: root.page === "collection" ? (root.collection && root.collection.collection ? root.collection.collection.displayName : "")
                              : (root.collections && root.collections.length ? qsTr("Immersive collections (%1)").arg(root.collections.length) : qsTr("Immersive collections"))
-                       font.family: theme.font; font.pixelSize: root.page === "collection" ? 16 : 20; font.weight: Font.DemiBold; color: theme.text }
+                       font.family: root.th.font; font.pixelSize: root.page === "collection" ? 16 : 20; font.weight: Font.DemiBold; color: root.th.text }
                 Btn { visible: root.page === "collections"; anchors.right: parent.right; outlined: true; icon: "add-20"; text: qsTr("Create collection"); onClicked: collDialog.openFor(null) }
             }
             // ---- the list ----
-            Text { visible: root.page === "collections" && root.collections === null; text: qsTr("Loading..."); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary; height: 400; width: parent.width; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+            Text { visible: root.page === "collections" && root.collections === null; text: qsTr("Loading..."); font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary; height: 400; width: parent.width; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
             Column {
                 visible: root.page === "collections" && !!root.collections && root.collections.length === 0
                 width: parent.width; spacing: 8
                 Item { width: 1; height: 160 }
                 Image { anchors.horizontalCenter: parent.horizontalCenter; width: 128; height: 128; asynchronous: true
-                        source: { backend.emoticonsVersion; return backend.picture(root.cdn + "webp/128/folder-favorite-" + (theme.dark || theme.highContrast ? "d" : "l") + "-standard-128x128.webp") } }
+                        source: { backend.emoticonsVersion; return backend.picture(root.cdn + "webp/128/folder-favorite-" + (root.th.dark || root.th.highContrast ? "d" : "l") + "-standard-128x128.webp") } }
                 Item { width: 1; height: 8 }
                 Text { anchors.horizontalCenter: parent.horizontalCenter; width: Math.min(600, parent.width); horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
-                       text: qsTr("You don’t have any immersive collections"); font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold; color: theme.text }
+                       text: qsTr("You don’t have any immersive collections"); font.family: root.th.font; font.pixelSize: 18; font.weight: Font.Bold; color: root.th.text }
                 Text { anchors.horizontalCenter: parent.horizontalCenter; width: Math.min(600, parent.width); horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; maximumLineCount: 2
-                       text: qsTr("Immersive collections allow you to share custom environments and templates. Create a collection when the time’s right!"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                       text: qsTr("Immersive collections allow you to share custom environments and templates. Create a collection when the time’s right!"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
             }
             Flow {
+                id: collGrid
                 visible: root.page === "collections" && !!root.collections && root.collections.length > 0
                 width: parent.width; spacing: 20
                 readonly property int cols: Math.max(1, Math.floor((width + 20) / 320))
                 Repeater {
                     model: root.collections || []
                     Item {
+                        id: collCard
                         required property var modelData
-                        width: (collCol.width - 20 * (parent.cols - 1)) / parent.cols; height: 150 + 4
-                        FluentSurface { width: parent.width; height: 150; depth: 4; radius: 8; color: theme.surface }
+                        width: (collCol.width - 20 * (collGrid.cols - 1)) / collGrid.cols; height: 150 + 4
+                        FluentSurface { width: parent.width; height: 150; depth: 4; radius: 8; color: root.th.surface }
                         Column { x: 12; y: 12; width: parent.width - 24; spacing: 4
-                            Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: modelData.displayName; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-                            Text { visible: !!modelData.description; width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; text: modelData.description || ""; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary } }
-                        Btn { anchors.right: parent.right; anchors.rightMargin: 12; y: 150 - 44; outlined: true; icon: "calendar-add-20"; text: qsTr("View details"); onClicked: root.openCollection(modelData) }
-                        TapHandler { onTapped: root.openCollection(modelData) }
+                            Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: collCard.modelData.displayName; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+                            Text { visible: !!collCard.modelData.description; width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; text: collCard.modelData.description || ""; font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary } }
+                        Btn { anchors.right: parent.right; anchors.rightMargin: 12; y: 150 - 44; outlined: true; icon: "calendar-add-20"; text: qsTr("View details"); onClicked: root.openCollection(collCard.modelData) }
+                        TapHandler { onTapped: root.openCollection(collCard.modelData) }
                         Accessible.role: Accessible.ListItem; Accessible.name: qsTr("Immersive collection", "virtualEvents:k2dhoziyz") + ", " + modelData.displayName + ", " + (modelData.description || "")
                     }
                 }
             }
             // ---- a collection ----
-            Text { visible: root.page === "collection" && !!root.collection && !!root.collection.error; text: qsTr("Error loading collection details"); font.family: theme.font; font.pixelSize: 14; color: theme.danger }
+            Text { visible: root.page === "collection" && !!root.collection && !!root.collection.error; text: qsTr("Error loading collection details"); font.family: root.th.font; font.pixelSize: 14; color: root.th.danger }
             Row {
                 visible: root.page === "collection" && !!root.collection && !root.collection.error
                 height: 44; spacing: 4
                 Repeater { model: [["templates", qsTr("Templates")], ["members", qsTr("Members")], ["settings", qsTr("Settings")]]
                     Item {
+                        id: collTab
                         required property var modelData
                         width: tabT.implicitWidth + 20; height: 44
-                        Text { id: tabT; anchors.centerIn: parent; textFormat: Text.PlainText; text: modelData[1]; font.family: theme.font; font.pixelSize: 14; font.weight: root.collectionTab === modelData[0] ? Font.DemiBold : Font.Normal; color: root.collectionTab === modelData[0] ? theme.text : theme.textStrong }
-                        Rectangle { visible: root.collectionTab === modelData[0]; anchors.bottom: parent.bottom; anchors.bottomMargin: 6; anchors.horizontalCenter: parent.horizontalCenter; width: tabT.implicitWidth; height: 3; radius: 2; color: theme.brand }
-                        TapHandler { onTapped: root.collectionTab = modelData[0] }
+                        Text { id: tabT; anchors.centerIn: parent; textFormat: Text.PlainText; text: collTab.modelData[1]; font.family: root.th.font; font.pixelSize: 14; font.weight: root.collectionTab === collTab.modelData[0] ? Font.DemiBold : Font.Normal; color: root.collectionTab === collTab.modelData[0] ? root.th.text : root.th.textStrong }
+                        Rectangle { visible: root.collectionTab === collTab.modelData[0]; anchors.bottom: parent.bottom; anchors.bottomMargin: 6; anchors.horizontalCenter: parent.horizontalCenter; width: tabT.implicitWidth; height: 3; radius: 2; color: root.th.brand }
+                        TapHandler { onTapped: root.collectionTab = collTab.modelData[0] }
                         Accessible.role: Accessible.PageTab; Accessible.name: modelData[1]
                     } }
             }
@@ -1670,17 +1681,17 @@ Rectangle {
             Column {
                 visible: root.page === "collection" && root.collectionTab === "templates" && !!root.collection && !root.collection.error
                 width: parent.width; spacing: 16
-                Text { textFormat: Text.PlainText; text: qsTr("Immersive templates (%1)").arg(0); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
+                Text { textFormat: Text.PlainText; text: qsTr("Immersive templates (%1)").arg(0); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text }
                 Text { visible: collCol.provisioning; width: parent.width; height: 400; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; wrapMode: Text.Wrap
-                       text: qsTr("Your collection is being created! It can take up to 15 minutes before storage is set up and you can upload environments and edit templates."); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                       text: qsTr("Your collection is being created! It can take up to 15 minutes before storage is set up and you can upload environments and edit templates."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                 Column {
                     visible: !collCol.provisioning
                     width: parent.width; spacing: 16
                     Item { width: 1; height: 60 }
                     Image { anchors.horizontalCenter: parent.horizontalCenter; width: 128; height: 128; asynchronous: true
-                            source: { backend.emoticonsVersion; return backend.picture(root.cdn + "webp/128/design-from-scratch-" + (theme.dark || theme.highContrast ? "d" : "l") + "-standard-128x128.webp") } }
+                            source: { backend.emoticonsVersion; return backend.picture(root.cdn + "webp/128/design-from-scratch-" + (root.th.dark || root.th.highContrast ? "d" : "l") + "-standard-128x128.webp") } }
                     Text { anchors.horizontalCenter: parent.horizontalCenter; width: Math.min(600, parent.width); horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
-                           text: qsTr("You don't have any immersive templates in this collection yet. You can create a template from any immersive event."); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                           text: qsTr("You don't have any immersive templates in this collection yet. You can create a template from any immersive event."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                 }
             }
             // Members.
@@ -1688,10 +1699,10 @@ Rectangle {
                 visible: root.page === "collection" && root.collectionTab === "members"
                 width: parent.width; spacing: 12
                 Item { width: parent.width; height: 32
-                    Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Owner", "virtualEvents:k9q2l7gqx") + "s (" + ((root.collectionPeople || {}).owners || []).length + ")"; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
+                    Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Owner", "virtualEvents:k9q2l7gqx") + "s (" + ((root.collectionPeople || {}).owners || []).length + ")"; font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text }
                     Btn { anchors.right: parent.right; outlined: true; icon: "person-add-20"; text: qsTr("Add people"); usable: root.imOwner; onClicked: collAdd.openNow() } }
                 CollTable { people: (root.collectionPeople || {}).owners || []; owners: true }
-                Text { textFormat: Text.PlainText; text: qsTr("Member", "virtualEvents:kohj2foa") + "s (" + ((root.collectionPeople || {}).members || []).length + ")"; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text; height: 32; verticalAlignment: Text.AlignVCenter }
+                Text { textFormat: Text.PlainText; text: qsTr("Member", "virtualEvents:kohj2foa") + "s (" + ((root.collectionPeople || {}).members || []).length + ")"; font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text; height: 32; verticalAlignment: Text.AlignVCenter }
                 CollTable { people: (root.collectionPeople || {}).members || []; owners: false }
             }
             // Settings.
@@ -1699,27 +1710,27 @@ Rectangle {
                 visible: root.page === "collection" && root.collectionTab === "settings" && !!root.collection && !!root.collection.collection
                 width: parent.width; spacing: 20
                 Item { width: parent.width; height: 32
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Collection details"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Collection details"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text }
                     Btn { anchors.right: parent.right; outlined: true; icon: "settings-20"; text: qsTr("Edit details"); onClicked: collDialog.openFor(root.collection.collection) } }
                 Item {
                     width: parent.width; height: detailsCol.height
-                    FluentSurface { anchors.fill: parent; depth: 8; radius: 8; color: theme.surface }
+                    FluentSurface { anchors.fill: parent; depth: 8; radius: 8; color: root.th.surface }
                     Column { id: detailsCol; width: parent.width
                         Repeater { model: root.collection && root.collection.collection ? [[qsTr("Collection name"), root.collection.collection.displayName], [qsTr("Description"), root.collection.collection.description || "—"],
                                                                                          [qsTr("Sensitivity"), "—"], [qsTr("Privacy"), qsTr("Private")]] : []
-                            Item { required property var modelData; width: detailsCol.width; height: 40
-                                Text { x: 16; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: modelData[0]; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-                                Text { x: 200; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 216; elide: Text.ElideRight; textFormat: Text.PlainText; text: modelData[1]; font.family: theme.font; font.pixelSize: 14; color: theme.text } } } }
+                            Item { id: detailRow; required property var modelData; width: detailsCol.width; height: 40
+                                Text { x: 16; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: detailRow.modelData[0]; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+                                Text { x: 200; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 216; elide: Text.ElideRight; textFormat: Text.PlainText; text: detailRow.modelData[1]; font.family: root.th.font; font.pixelSize: 14; color: root.th.text } } } }
                 }
-                Text { text: qsTr("Manage"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
+                Text { text: qsTr("Manage"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text }
                 Item {
                     width: parent.width; height: 56
-                    FluentSurface { anchors.fill: parent; depth: 8; radius: 8; color: theme.surface }
-                    Text { x: 16; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Delete collection"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-                    Text { x: 176; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Deleting a collection is permanent and cannot be undone"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    FluentSurface { anchors.fill: parent; depth: 8; radius: 8; color: root.th.surface }
+                    Text { x: 16; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Delete collection"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+                    Text { x: 176; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Deleting a collection is permanent and cannot be undone"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                     Rectangle { anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; width: delT.implicitWidth + 24; height: 32; radius: 4
-                        color: delH.hovered ? theme.pick("#B10E1C", "#D13438", "#FFFFFF") : theme.pick("#C50F1F", "#C50F1F", "#FFFFFF")
-                        Text { id: delT; anchors.centerIn: parent; text: qsTr("Delete collection"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: "white" }
+                        color: delH.hovered ? root.th.pick("#B10E1C", "#D13438", "#FFFFFF") : root.th.pick("#C50F1F", "#C50F1F", "#FFFFFF")
+                        Text { id: delT; anchors.centerIn: parent; text: qsTr("Delete collection"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: "white" }
                         HoverHandler { id: delH; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: collDelete.open() }
                         Accessible.role: Accessible.Button; Accessible.name: qsTr("Delete collection") }
@@ -1735,31 +1746,31 @@ Rectangle {
         property bool owners: false
         width: collCol.width
         Item { width: parent.width; height: 40
-            Text { x: 16; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Name and email"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-            Text { x: 516; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Title"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-            Text { x: 716; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Role"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text } }
-        Rectangle { width: parent.width; height: 1; color: theme.divider }
+            Text { x: 16; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Name and email"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+            Text { x: 516; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Title"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+            Text { x: 716; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Role"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text } }
+        Rectangle { width: parent.width; height: 1; color: root.th.divider }
         Repeater { model: ct.people
-            Column { required property var modelData; required property int index
+            Column { id: collPerson; required property var modelData; required property int index
                 width: ct.width
                 Item { width: parent.width; height: 64
-                    Avatar { x: 16; anchors.verticalCenter: parent.verticalCenter; size: 36; name: modelData.displayName; photoId: Mri.work(modelData.id) }
+                    Avatar { x: 16; anchors.verticalCenter: parent.verticalCenter; size: 36; name: collPerson.modelData.displayName; photoId: Mri.work(collPerson.modelData.id) }
                     Column { x: 64; anchors.verticalCenter: parent.verticalCenter
-                        Text { textFormat: Text.PlainText; text: modelData.displayName; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-                        Text { textFormat: Text.PlainText; text: modelData.userPrincipalName || ""; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary } }
-                    Text { x: 516; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: modelData.jobTitle || ""; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                        Text { textFormat: Text.PlainText; text: collPerson.modelData.displayName; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+                        Text { textFormat: Text.PlainText; text: collPerson.modelData.userPrincipalName || ""; font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary } }
+                    Text { x: 516; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: collPerson.modelData.jobTitle || ""; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                     ComboBox {
                         x: 716; anchors.verticalCenter: parent.verticalCenter; width: 120
                         model: [qsTr("Owner"), qsTr("Member")]; currentIndex: ct.owners ? 0 : 1
                         enabled: root.imOwner && !(ct.owners && ct.people.length <= 1)
-                        onActivated: i => root.call("changeCollectionPerson", { id: root.collection.collection.id, user: modelData.id, what: i === 0 ? "owner" : "member" },
+                        onActivated: i => root.call("changeCollectionPerson", { id: root.collection.collection.id, user: collPerson.modelData.id, what: i === 0 ? "owner" : "member" },
                                                     v => { if (!v.error) root.call("collectionPeople", { id: root.collection.collection.id }, p => { if (!p.error) root.collectionPeople = p }) })
                         Accessible.name: qsTr("Role")
                     }
-                    Btn { visible: !ct.owners && (root.imOwner || modelData.id === backend.userOid); anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
-                          icon: "dismiss-20"; text: ""; pad: 6; Accessible.name: qsTr("Remove %1").arg(modelData.displayName); onClicked: collRemove.openFor(modelData) }
+                    Btn { visible: !ct.owners && (root.imOwner || collPerson.modelData.id === backend.userOid); anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
+                          icon: "dismiss-20"; text: ""; pad: 6; Accessible.name: qsTr("Remove %1").arg(collPerson.modelData.displayName); onClicked: collRemove.openFor(collPerson.modelData) }
                 }
-                Rectangle { visible: index < ct.people.length - 1; width: parent.width; height: 1; color: theme.divider } } }
+                Rectangle { visible: collPerson.index < ct.people.length - 1; width: parent.width; height: 1; color: root.th.divider } } }
     }
     // Create an immersive collection / Edit immersive collection.
     Popup {
@@ -1768,7 +1779,7 @@ Rectangle {
         modal: true; padding: 24
         x: (parent.width - width) / 2; y: (parent.height - height) / 2
         width: Math.max(320, Math.min(600, parent.width * 0.9))
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+        background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         property var editing: null
         property bool busy: false
         property string error: ""
@@ -1790,31 +1801,31 @@ Rectangle {
         contentItem: Column {
             spacing: 15
             Item { width: parent.width; height: 28
-                Text { text: collDialog.editing ? qsTr("Edit immersive collection") : qsTr("Create an immersive collection"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text }
+                Text { text: collDialog.editing ? qsTr("Edit immersive collection") : qsTr("Create an immersive collection"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text }
                 Btn { anchors.right: parent.right; icon: "dismiss-20"; text: ""; pad: 6; onClicked: collDialog.close(); Accessible.name: qsTr("Close dialog") } }
-            Rectangle { visible: !!collDialog.error; width: parent.width; height: visible ? errT.implicitHeight + 16 : 0; radius: 4; color: theme.pick("#FDF3F4", "#3B2326", "#000000")
-                        Text { id: errT; x: 12; y: 8; width: parent.width - 24; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: collDialog.error; font.family: theme.font; font.pixelSize: 14; color: theme.text } }
+            Rectangle { visible: !!collDialog.error; width: parent.width; height: visible ? errT.implicitHeight + 16 : 0; radius: 4; color: root.th.pick("#FDF3F4", "#3B2326", "#000000")
+                        Text { id: errT; x: 12; y: 8; width: parent.width - 24; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: collDialog.error; font.family: root.th.font; font.pixelSize: 14; color: root.th.text } }
             Column { width: parent.width; spacing: 4
                 Label { text: qsTr("Collection name") + " *" }
-                Rectangle { width: parent.width; height: 32; radius: 4; color: theme.input; border.color: collName.activeFocus ? theme.brand : theme.stroke; border.width: 1
-                    TextInput { id: collName; x: 10; width: parent.width - 20; anchors.verticalCenter: parent.verticalCenter; clip: true; selectByMouse: true; font.family: theme.font; font.pixelSize: 14; color: theme.text; Accessible.name: qsTr("Collection name")
-                                Text { visible: !parent.text && !parent.activeFocus; text: qsTr("Enter a name for your collection"); font: parent.font; color: theme.textSecondary } } }
-                Text { visible: collDialog.touched && collName.text.length > 0 && !collName.text.trim() || (collDialog.touched && !collName.text.trim()); text: qsTr("Collection name is required"); font.family: theme.font; font.pixelSize: 12; color: theme.danger } }
+                Rectangle { width: parent.width; height: 32; radius: 4; color: root.th.input; border.color: collName.activeFocus ? root.th.brand : root.th.stroke; border.width: 1
+                    TextInput { id: collName; x: 10; width: parent.width - 20; anchors.verticalCenter: parent.verticalCenter; clip: true; selectByMouse: true; font.family: root.th.font; font.pixelSize: 14; color: root.th.text; Accessible.name: qsTr("Collection name")
+                                Text { visible: !parent.text && !parent.activeFocus; text: qsTr("Enter a name for your collection"); font: parent.font; color: root.th.textSecondary } } }
+                Text { visible: collDialog.touched && collName.text.length > 0 && !collName.text.trim() || (collDialog.touched && !collName.text.trim()); text: qsTr("Collection name is required"); font.family: root.th.font; font.pixelSize: 12; color: root.th.danger } }
             Column { width: parent.width; spacing: 4
                 Label { text: qsTr("Collection description") }
-                Rectangle { width: parent.width; height: collDialog.editing ? 72 : 32; radius: 4; color: theme.input; border.color: collDesc.activeFocus ? theme.brand : theme.stroke; border.width: 1
-                    TextEdit { id: collDesc; x: 10; y: 6; width: parent.width - 20; height: parent.height - 12; wrapMode: TextEdit.Wrap; clip: true; selectByMouse: true; font.family: theme.font; font.pixelSize: 14; color: theme.text; Accessible.name: qsTr("Collection description")
-                               Text { visible: !parent.text && !parent.activeFocus; text: qsTr("Enter a short description for your collection"); font: parent.font; color: theme.textSecondary } } } }
+                Rectangle { width: parent.width; height: collDialog.editing ? 72 : 32; radius: 4; color: root.th.input; border.color: collDesc.activeFocus ? root.th.brand : root.th.stroke; border.width: 1
+                    TextEdit { id: collDesc; x: 10; y: 6; width: parent.width - 20; height: parent.height - 12; wrapMode: TextEdit.Wrap; clip: true; selectByMouse: true; font.family: root.th.font; font.pixelSize: 14; color: root.th.text; Accessible.name: qsTr("Collection description")
+                               Text { visible: !parent.text && !parent.activeFocus; text: qsTr("Enter a short description for your collection"); font: parent.font; color: root.th.textSecondary } } } }
             Column { width: parent.width; spacing: 4
                 Label { text: collDialog.editing ? qsTr("Privacy") : qsTr("Privacy") + " *" }
                 Row { spacing: 15
                     Repeater { model: [[qsTr("Private"), qsTr("People need permission to join"), "lock-closed-20", true], [qsTr("Public"), qsTr("Anyone can join"), "globe-20", false]]
-                        Rectangle { required property var modelData
+                        Rectangle { id: privacyOpt; required property var modelData
                             width: (collDialog.availableWidth - 15) / 2; height: 80; radius: 8; opacity: modelData[3] ? 1 : 0.6
-                            color: theme.surface; border.color: modelData[3] ? theme.brand : theme.stroke; border.width: modelData[3] ? 2 : 1
-                            FluentIcon { x: 12; y: 12; name: modelData[2]; size: 20; color: theme.textStrong }
-                            Text { x: 40; y: 12; textFormat: Text.PlainText; text: modelData[0]; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-                            Text { x: 40; y: 34; width: parent.width - 52; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: modelData[1]; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                            color: root.th.surface; border.color: modelData[3] ? root.th.brand : root.th.stroke; border.width: modelData[3] ? 2 : 1
+                            FluentIcon { x: 12; y: 12; name: privacyOpt.modelData[2]; size: 20; color: root.th.textStrong }
+                            Text { x: 40; y: 12; textFormat: Text.PlainText; text: privacyOpt.modelData[0]; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+                            Text { x: 40; y: 34; width: parent.width - 52; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: privacyOpt.modelData[1]; font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
                             ToolTip.visible: !modelData[3] && pubH.hovered; ToolTip.text: qsTr("Public immersive collections are not supported yet.")
                             HoverHandler { id: pubH }
                             Accessible.role: Accessible.RadioButton; Accessible.name: modelData[0]; Accessible.checked: modelData[3] } } } }
@@ -1831,7 +1842,7 @@ Rectangle {
         modal: true; padding: 24
         x: (parent.width - width) / 2; y: (parent.height - height) / 2
         width: 600
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+        background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         property var owners: []
         property var members: []
         property bool busy: false
@@ -1839,16 +1850,16 @@ Rectangle {
         contentItem: Column {
             spacing: 30
             Item { width: parent.width; height: 28
-                Text { text: qsTr("Add people to this collection"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text }
+                Text { text: qsTr("Add people to this collection"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text }
                 Btn { anchors.right: parent.right; icon: "dismiss-20"; text: ""; pad: 6; onClicked: collAdd.close(); Accessible.name: qsTr("Close dialog") } }
             Column { width: parent.width; spacing: 10
                 Label { text: qsTr("Owners") }
                 EventPeoplePicker { id: collOwnersPicker; width: parent.width; kind: "team"; placeholder: qsTr("Enter a name or distribution list to add to your collection"); picked: collAdd.owners; onChanged: list => collAdd.owners = list }
-                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Those who have admin privileges and can edit templates and environments"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary } }
+                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Those who have admin privileges and can edit templates and environments"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary } }
             Column { width: parent.width; spacing: 10
                 Label { text: qsTr("Members") }
                 EventPeoplePicker { id: collMembersPicker; width: parent.width; kind: "team"; placeholder: qsTr("Enter a name or distribution list to add to your collection"); picked: collAdd.members; onChanged: list => collAdd.members = list }
-                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Those who can access and edit event templates and environments"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary } }
+                Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("Those who can access and edit event templates and environments"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary } }
             Row { anchors.right: parent.right; spacing: 8
                 Btn { outlined: true; text: qsTr("Cancel"); onClicked: collAdd.close() }
                 Btn { primary: true; usable: !collAdd.busy && collAdd.owners.length + collAdd.members.length > 0; text: qsTr("Add people")
@@ -1878,13 +1889,13 @@ Rectangle {
         modal: true; padding: 24
         x: (parent.width - width) / 2; y: (parent.height - height) / 2
         width: 480
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+        background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         property var person: null
         function openFor(p) { person = p; open() }
         contentItem: Column {
             spacing: 16
-            Text { text: qsTr("Remove person from this collection?"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text }
-            Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("This person will no longer have access to the collection or its contents."); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+            Text { text: qsTr("Remove person from this collection?"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text }
+            Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("This person will no longer have access to the collection or its contents."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
             Row { anchors.right: parent.right; spacing: 8
                 Btn { outlined: true; text: qsTr("Cancel"); onClicked: collRemove.close() }
                 Btn { primary: true; text: qsTr("Remove person")
@@ -1900,12 +1911,12 @@ Rectangle {
         modal: true; padding: 24
         x: (parent.width - width) / 2; y: (parent.height - height) / 2
         width: 480
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+        background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         property bool busy: false
         contentItem: Column {
             spacing: 16
-            Text { text: qsTr("Delete this collection?"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text }
-            Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("This action cannot be undone and you will lose all associated content within."); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+            Text { text: qsTr("Delete this collection?"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text }
+            Text { width: parent.width; wrapMode: Text.Wrap; text: qsTr("This action cannot be undone and you will lose all associated content within."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
             Row { anchors.right: parent.right; spacing: 8
                 Btn { outlined: true; text: qsTr("Cancel"); onClicked: collDelete.close() }
                 Btn { primary: true; usable: !collDelete.busy; text: qsTr("Delete collection")
@@ -1930,8 +1941,8 @@ Rectangle {
         visible: root.filtersOpen && root.page === "" && root.tab === "discover"
         anchors { top: header.bottom; bottom: parent.bottom; right: parent.right }
         width: 352
-        color: theme.surface
-        Rectangle { width: 1; height: parent.height; color: theme.divider }
+        color: root.th.surface
+        Rectangle { width: 1; height: parent.height; color: root.th.divider }
         property bool mine: root.myEvents
         property string range: root.dateRange
         property var from: root.customFrom
@@ -1940,26 +1951,27 @@ Rectangle {
         onVisibleChanged: if (visible) { mine = root.myEvents; range = root.dateRange; from = root.customFrom; to = root.customTo; tried = false }
         // Custom range needs both dates ("Select a date." under an empty one).
         readonly property bool rangeOk: range !== "custom" || (!!from && !!to && to >= from)
-        Text { x: 25; y: 22; text: qsTr("Filters"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text }
+        Text { x: 25; y: 22; text: qsTr("Filters"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text }
         Btn { x: parent.width - 56; y: 20; icon: "dismiss-20"; text: ""; pad: 6; onClicked: root.filtersOpen = false; Accessible.name: qsTr("Filters", "virtualEvents:k5je9hraw") }
-        Rectangle { x: 1; y: 72; width: parent.width - 1; height: 1; color: theme.divider }
-        Text { x: 25; y: 93; text: qsTr("My events"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
-        Text { x: 25; y: 119; text: qsTr("Events you're invited to or registered for"); font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
+        Rectangle { x: 1; y: 72; width: parent.width - 1; height: 1; color: root.th.divider }
+        Text { x: 25; y: 93; text: qsTr("My events"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text }
+        Text { x: 25; y: 119; text: qsTr("Events you're invited to or registered for"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textStrong }
         SettingsParts.Toggle { x: parent.width - 72; y: 101; stateLabel: false; on: filters.mine; accessibleName: qsTr("My events"); onToggled: v => filters.mine = v }
-        Rectangle { x: 1; y: 155; width: parent.width - 1; height: 1; color: theme.divider }
-        Text { x: 25; y: 176; text: qsTr("Date range"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
+        Rectangle { x: 1; y: 155; width: parent.width - 1; height: 1; color: root.th.divider }
+        Text { x: 25; y: 176; text: qsTr("Date range"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text }
         Grid {
             x: 25; y: 204; columns: 2; columnSpacing: 0; rowSpacing: 0
             Repeater {
                 model: [["today", qsTr("Today")], ["thisWeek", qsTr("This week")], ["thisMonth", qsTr("This month")], ["custom", qsTr("Custom range")]]
                 Item {
+                    id: rangeOpt
                     required property var modelData
                     width: 141; height: 36
                     Rectangle { x: 8; anchors.verticalCenter: parent.verticalCenter; width: 16; height: 16; radius: 8; color: "transparent"; border.width: 1
-                                border.color: filters.range === modelData[0] ? theme.brand : theme.textSecondary
-                                Rectangle { visible: filters.range === modelData[0]; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: theme.brand } }
-                    Text { x: 32; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: modelData[1]; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
-                    TapHandler { onTapped: filters.range = modelData[0] }
+                                border.color: filters.range === rangeOpt.modelData[0] ? root.th.brand : root.th.textSecondary
+                                Rectangle { visible: filters.range === rangeOpt.modelData[0]; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: root.th.brand } }
+                    Text { x: 32; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: rangeOpt.modelData[1]; font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary }
+                    TapHandler { onTapped: filters.range = rangeOpt.modelData[0] }
                     Accessible.role: Accessible.RadioButton; Accessible.name: modelData[1]; Accessible.checked: filters.range === modelData[0]
                 }
             }
@@ -1972,24 +1984,25 @@ Rectangle {
             Repeater {
                 model: [[qsTr("From"), "from"], [qsTr("To"), "to"]]
                 Column {
+                    id: rangeField
                     required property var modelData
                     spacing: 8
-                    Text { textFormat: Text.PlainText; text: modelData[0]; font.family: theme.font; font.pixelSize: 14; color: theme.text; height: 20 }
+                    Text { textFormat: Text.PlainText; text: rangeField.modelData[0]; font.family: root.th.font; font.pixelSize: 14; color: root.th.text; height: 20 }
                     DatePickerField {
                         width: 146; height: 32; format: "MM/dd/yyyy"
-                        date: filters[modelData[1]] || new Date()
+                        date: filters[rangeField.modelData[1]] || new Date()
                         placeholder: "mm/dd/yyyy"
-                        empty: !filters[modelData[1]]
+                        empty: !filters[rangeField.modelData[1]]
                         filled: true
-                        onPicked: d => filters[modelData[1]] = d
+                        onPicked: d => filters[rangeField.modelData[1]] = d
                     }
-                    Text { visible: filters.tried && !filters[modelData[1]]; text: qsTr("Select a date."); font.family: theme.font; font.pixelSize: 12; color: theme.danger }
+                    Text { visible: filters.tried && !filters[rangeField.modelData[1]]; text: qsTr("Select a date."); font.family: root.th.font; font.pixelSize: 12; color: root.th.danger }
                 }
             }
         }
-        Rectangle { x: 1; y: parent.height - 57; width: parent.width - 1; height: 1; color: theme.divider }
+        Rectangle { x: 1; y: parent.height - 57; width: parent.width - 1; height: 1; color: root.th.divider }
         Text {
-            x: 17; y: parent.height - 38; text: qsTr("Clear all"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.brand
+            x: 17; y: parent.height - 38; text: qsTr("Clear all"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.brand
             TapHandler { onTapped: { filters.mine = false; filters.range = ""; filters.from = null; filters.to = null } }
         }
         Btn { x: parent.width - 216; y: parent.height - 44; width: 96; outlined: true; text: qsTr("Cancel"); onClicked: root.filtersOpen = false }
@@ -2017,8 +2030,8 @@ Rectangle {
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
         onAtYEndChanged: if (atYEnd && visible) root.moreOfSeeMore()
         Btn { x: 20; y: 32; icon: "arrow-left-20"; text: ""; pad: 6; onClicked: root.openTab(root.tab); Accessible.name: qsTr("Go back") }
-        Text { x: 64; y: 34; textFormat: Text.PlainText; text: root.seeMore ? root.seeMore.title : ""; font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text }
-        Text { x: 20; y: 84; textFormat: Text.PlainText; text: root.seeMore && !root.seeMore.loading ? qsTr("Showing %n events", "", root.seeMore.total) : ""; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+        Text { x: 64; y: 34; textFormat: Text.PlainText; text: root.seeMore ? root.seeMore.title : ""; font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text }
+        Text { x: 20; y: 84; textFormat: Text.PlainText; text: root.seeMore && !root.seeMore.loading ? qsTr("Showing %n events", "", root.seeMore.total) : ""; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
         Flow {
             id: seeFlow
             x: 22; y: 124; width: seeMorePage.width - 44; spacing: 16
@@ -2036,8 +2049,8 @@ Rectangle {
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
         Btn { x: 24; y: 32; icon: "arrow-left-20"; text: ""; pad: 6; onClicked: root.page = ""; Accessible.name: qsTr("Go back") }
-        Text { x: 71; y: 34; text: qsTr("Create"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text }
-        Text { x: 24; y: 90; text: qsTr("Choose what you're organizing"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text }
+        Text { x: 71; y: 34; text: qsTr("Create"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text }
+        Text { x: 24; y: 90; text: qsTr("Choose what you're organizing"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text }
         Flow {
             id: createGrid
             x: 24; y: 134; width: createPage.width - 24 - 38; spacing: 20
@@ -2054,14 +2067,14 @@ Rectangle {
             id: savedCol
             x: 24; y: createGrid.y + createGrid.height + 40; width: createGrid.width
             spacing: 0
-            Text { text: qsTr("Your saved templates"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text; height: 28 }
+            Text { text: qsTr("Your saved templates"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text; height: 28 }
             Item { width: 1; height: 28 }
             Column {
                 visible: !!root.savedTemplates && root.savedTemplates.length === 0
                 width: parent.width; spacing: 16
                 Image { anchors.horizontalCenter: parent.horizontalCenter; width: 128; height: 128; source: { backend.emoticonsVersion; return backend.picture(root.cdn + "v2/document-add-l-standard.svg") }
                     sourceSize: Qt.size(256, 256); asynchronous: true }
-                Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("Save an event as a template and it will show up here."); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("Save an event as a template and it will show up here."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
             }
             Flow {
                 width: parent.width; spacing: 20
@@ -2071,14 +2084,14 @@ Rectangle {
                         id: tcard
                         required property var modelData
                         width: (createGrid.width - 40) / 3; height: 303
-                        FluentSurface { anchors.fill: parent; depth: 2; radius: 24; color: theme.surface }
+                        FluentSurface { anchors.fill: parent; depth: 2; radius: 24; color: root.th.surface }
                         Rectangle {
                             x: 12; y: 12; width: parent.width - 24; height: 108; radius: 16; clip: true; color: "#5B5FC7"
                             Image { anchors.fill: parent; fillMode: Image.PreserveAspectCrop; asynchronous: true
                                     source: { backend.emoticonsVersion; return tcard.modelData.promo ? backend.cardImage(tcard.modelData.promo) : "" } }
                         }
-                        Text { x: 20; y: 130; width: parent.width - 40; elide: Text.ElideRight; textFormat: Text.PlainText; text: tcard.modelData.name; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
-                        Text { x: 20; y: 158; width: parent.width - 40; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; textFormat: Text.PlainText; text: tcard.modelData.description || ""; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                        Text { x: 20; y: 130; width: parent.width - 40; elide: Text.ElideRight; textFormat: Text.PlainText; text: tcard.modelData.name; font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text }
+                        Text { x: 20; y: 158; width: parent.width - 40; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; textFormat: Text.PlainText; text: tcard.modelData.description || ""; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                         Row {
                             x: 20; y: 259; spacing: 8
                             Btn { height: 24; outlined: true; fontSize: 12; pad: 8; icon: "calendar-add-20"; text: qsTr("Schedule"); onClicked: root.scheduleFromTemplate(tcard.modelData) }
@@ -2173,7 +2186,7 @@ Rectangle {
             const s = d.start ? new Date(d.start) : start, e = d.end ? new Date(d.end) : end
             reset(type, s, e)
             nameField.text = d.title || ""
-            if (d.description) rich.importHtml(d.description, theme.brand)
+            if (d.description) rich.importHtml(d.description, root.th.brand)
             access = d.access === "Public" ? "Public" : d.inviteOnly ? "Private" : "Organization"
             registration = !!d.registration; discoverable = !!d.discoverable; promo = d.promoImage || ""
             zone = d.timeZone || root.localZone
@@ -2239,9 +2252,9 @@ Rectangle {
             for (let m = 0; m < 24 * 60; m += 30) out.push([Math.floor(m / 60), m % 60])
             return out
         }
-        function timeLabel(hm) { const d = new Date(2000, 0, 1, hm[0], hm[1]); return theme.time(d) }
+        function timeLabel(hm) { const d = new Date(2000, 0, 1, hm[0], hm[1]); return root.th.time(d) }
         Btn { x: 24; y: 32; icon: "arrow-left-20"; text: ""; pad: 6; onClicked: root.page = form.mode === "edit" ? "event" : "create"; Accessible.name: qsTr("Go back") }
-        Text { x: 64; y: 34; textFormat: Text.PlainText; text: form.title; font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text }
+        Text { x: 64; y: 34; textFormat: Text.PlainText; text: form.title; font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text }
         Btn { anchors.right: parent.right; anchors.rightMargin: 22; y: 32; primary: true; icon: "save-20"
               text: form.mode === "edit" ? qsTr("Save changes") : form.mode === "template" ? qsTr("Save") : qsTr("Save and continue")
               usable: nameField.text.trim().length > 0 && !form.saving
@@ -2254,8 +2267,8 @@ Rectangle {
             Rectangle {
                 visible: root.welcome && form.mode === "new"
                 x: 2; width: parent.width; height: 162; radius: 16
-                color: theme.pick("#F5F5F5", "#292929", "#000000"); border.color: theme.divider; border.width: 1
-                Text { x: 25; y: 30; text: qsTr("Welcome! Let's walk through creating your first event."); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
+                color: root.th.pick("#F5F5F5", "#292929", "#000000"); border.color: root.th.divider; border.width: 1
+                Text { x: 25; y: 30; text: qsTr("Welcome! Let's walk through creating your first event."); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text }
                 Btn { x: parent.width - 57; y: 25; icon: "dismiss-20"; text: ""; pad: 6; onClicked: root.welcome = false; Accessible.name: qsTr("Dismiss welcome banner") }
                 Row {
                     x: 25; y: 73; spacing: 16
@@ -2264,12 +2277,13 @@ Rectangle {
                                 ["webp/128/expressions-l-standard-128x128.webp", qsTr("2. Personalize event page"), qsTr("Add branding and get a preview of exactly what attendees will see.")],
                                 ["webp/128/share-l-standard-128x128.webp", qsTr("3. Spread the word"), qsTr("Help people discover your event by sharing to the Events app and more.")]]
                         Item {
+                            id: formStep
                             required property var modelData
                             width: (formCol.width - 50 - 32) / 3; height: 64
-                            Image { width: 64; height: 64; source: { backend.emoticonsVersion; return backend.picture(root.cdn + modelData[0]) }
+                            Image { width: 64; height: 64; source: { backend.emoticonsVersion; return backend.picture(root.cdn + formStep.modelData[0]) }
                                 sourceSize: Qt.size(128, 128); asynchronous: true }
-                            Text { x: 80; width: parent.width - 80; textFormat: Text.PlainText; text: modelData[1]; font.family: theme.font; font.pixelSize: 16; color: theme.text }
-                            Text { x: 80; y: 30; width: parent.width - 80; textFormat: Text.PlainText; text: modelData[2]; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textStrong }
+                            Text { x: 80; width: parent.width - 80; textFormat: Text.PlainText; text: formStep.modelData[1]; font.family: root.th.font; font.pixelSize: 16; color: root.th.text }
+                            Text { x: 80; y: 30; width: parent.width - 80; textFormat: Text.PlainText; text: formStep.modelData[2]; wrapMode: Text.Wrap; font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.textStrong }
                         }
                     }
                 }
@@ -2282,32 +2296,33 @@ Rectangle {
                     Item { width: 1; height: 22 }
                     Row { spacing: 2
                         Label { text: qsTr("Name") }
-                        Text { text: "*"; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.redForeground3 } }
+                        Text { text: "*"; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.redForeground3 } }
                     Item { width: 1; height: 12 }
                     Rectangle {
-                        width: parent.width; height: 40; radius: 4; color: theme.input; border.color: nameField.activeFocus ? theme.brand : theme.stroke; border.width: 1
-                        TextInput { id: nameField; x: 19; width: parent.width - 38; anchors.verticalCenter: parent.verticalCenter; font.family: theme.font; font.pixelSize: 16; color: theme.text; clip: true; selectByMouse: true; Accessible.name: qsTr("Name") }
+                        width: parent.width; height: 40; radius: 4; color: root.th.input; border.color: nameField.activeFocus ? root.th.brand : root.th.stroke; border.width: 1
+                        TextInput { id: nameField; x: 19; width: parent.width - 38; anchors.verticalCenter: parent.verticalCenter; font.family: root.th.font; font.pixelSize: 16; color: root.th.text; clip: true; selectByMouse: true; Accessible.name: qsTr("Name") }
                     }
                     Item { width: 1; height: 24 }
                     Row {
+                        id: dateRow
                         spacing: 16
                         readonly property real w: (parent.width - 48 - 48) / 4
                         enabled: form.mode !== "template"
                         opacity: enabled ? 1 : 0.5
                         Column { spacing: 12
                             Label { text: qsTr("Start date") }
-                            DatePickerField { width: parent.parent.w; height: 32; format: theme.regional.shortDate; date: form.start; onPicked: d => { const len = form.end - form.start; const s = new Date(d); s.setHours(form.start.getHours(), form.start.getMinutes()); form.start = s; form.end = new Date(s.getTime() + len) } } }
+                            DatePickerField { width: dateRow.w; height: 32; format: root.th.regional.shortDate; date: form.start; onPicked: d => { const len = form.end - form.start; const s = new Date(d); s.setHours(form.start.getHours(), form.start.getMinutes()); form.start = s; form.end = new Date(s.getTime() + len) } } }
                         Column { spacing: 12
                             Label { text: qsTr("Start time") }
-                            Dropdown { width: parent.parent.w; height: 32; label: theme.time(form.start); accessibleName: qsTr("Start time")
+                            Dropdown { width: dateRow.w; height: 32; label: root.th.time(form.start); accessibleName: qsTr("Start time")
                                        options: form.times.map(t => [t[0] + ":" + t[1], form.timeLabel(t)])
                                        onPicked: c => { const len = form.end - form.start; form.start = form.setTime(form.start, c.split(":").map(Number)); form.end = new Date(form.start.getTime() + len) } } }
                         Column { spacing: 12
                             Label { text: qsTr("End date") }
-                            DatePickerField { width: parent.parent.w; height: 32; format: theme.regional.shortDate; date: form.end; minDate: form.start; onPicked: d => { const e = new Date(d); e.setHours(form.end.getHours(), form.end.getMinutes()); form.end = e } } }
+                            DatePickerField { width: dateRow.w; height: 32; format: root.th.regional.shortDate; date: form.end; minDate: form.start; onPicked: d => { const e = new Date(d); e.setHours(form.end.getHours(), form.end.getMinutes()); form.end = e } } }
                         Column { spacing: 12
                             Label { text: qsTr("End time") }
-                            Dropdown { width: parent.parent.w; height: 32; label: theme.time(form.end); accessibleName: qsTr("End time")
+                            Dropdown { width: dateRow.w; height: 32; label: root.th.time(form.end); accessibleName: qsTr("End time")
                                        options: form.times.map(t => [t[0] + ":" + t[1], form.timeLabel(t)])
                                        onPicked: c => form.end = form.setTime(form.end, c.split(":").map(Number)) } }
                         // The time zone toggle (32 x 32, a 20 px globe in brand,
@@ -2316,8 +2331,8 @@ Rectangle {
                             width: 32; height: 64
                             Rectangle {
                                 y: 32; width: 32; height: 32; radius: 4
-                                color: form.zoneOpen ? theme.pick("#F0F0F0", "#3D3D3D", "#000000") : hovered2.hovered ? theme.hover : "transparent"
-                                FluentIcon { anchors.centerIn: parent; name: "globe-20"; size: 20; color: theme.brand }
+                                color: form.zoneOpen ? root.th.pick("#F0F0F0", "#3D3D3D", "#000000") : hovered2.hovered ? root.th.hover : "transparent"
+                                FluentIcon { anchors.centerIn: parent; name: "globe-20"; size: 20; color: root.th.brand }
                                 ToolTip.visible: hovered2.hovered; ToolTip.text: qsTr("Time zone")
                                 HoverHandler { id: hovered2; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: form.zoneOpen = !form.zoneOpen }
@@ -2350,17 +2365,17 @@ Rectangle {
                         width: parent.width; height: 34
                         Rectangle {
                             id: locBox
-                            width: parent.width - (form.rooms.length ? 149 : 0); height: 34; radius: 4; color: theme.input; border.color: theme.stroke; border.width: 1
+                            width: parent.width - (form.rooms.length ? 149 : 0); height: 34; radius: 4; color: root.th.input; border.color: root.th.stroke; border.width: 1
                             Row {
                                 id: locRow
                                 x: 13; anchors.verticalCenter: parent.verticalCenter; spacing: 4
                                 Rectangle {
                                     height: 20; radius: 10; width: chipRow2.implicitWidth + 12
-                                    color: theme.brandTint
+                                    color: root.th.brandTint
                                     Row { id: chipRow2; x: 2; anchors.verticalCenter: parent.verticalCenter; spacing: 8
-                                        Rectangle { width: 20; height: 20; radius: 10; color: theme.brandFill
-                                            FluentIcon { anchors.centerIn: parent; name: "video-16"; size: 12; color: theme.textOnBrand } }
-                                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Teams Online Meeting"); font.family: theme.font; font.pixelSize: 14; color: theme.brandForeground1 } }
+                                        Rectangle { width: 20; height: 20; radius: 10; color: root.th.brandFill
+                                            FluentIcon { anchors.centerIn: parent; name: "video-16"; size: 12; color: root.th.textOnBrand } }
+                                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Teams Online Meeting"); font.family: root.th.font; font.pixelSize: 14; color: root.th.brandForeground1 } }
                                 }
                                 Repeater {
                                     model: form.rooms
@@ -2368,11 +2383,11 @@ Rectangle {
                                         id: roomChip
                                         required property var modelData
                                         required property int index
-                                        height: 20; radius: 10; width: rcRow.implicitWidth + 10; color: theme.pick("#F5F5F5", "#292929", "#000000")
+                                        height: 20; radius: 10; width: rcRow.implicitWidth + 10; color: root.th.pick("#F5F5F5", "#292929", "#000000")
                                         Row { id: rcRow; x: 2; anchors.verticalCenter: parent.verticalCenter; spacing: 6
                                             Avatar { size: 16; name: roomChip.modelData.name; photoId: ""; anchors.verticalCenter: parent.verticalCenter }
-                                            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: roomChip.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                                            FluentIcon { name: "dismiss-12"; size: 12; color: theme.textStrong; anchors.verticalCenter: parent.verticalCenter
+                                            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: roomChip.modelData.name; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+                                            FluentIcon { name: "dismiss-12"; size: 12; color: root.th.textStrong; anchors.verticalCenter: parent.verticalCenter
                                                 TapHandler { onTapped: { const a = form.rooms.slice(); a.splice(roomChip.index, 1); form.rooms = a } }
                                                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Remove %1").arg(roomChip.modelData.name) } }
                                     }
@@ -2403,7 +2418,7 @@ Rectangle {
                     // all formatting | Decrease indent, Increase indent, Bulleted
                     // list, Numbered list | Insert link; 32 px buttons).
                     Rectangle {
-                        width: parent.width; height: 137; radius: 6; color: theme.input; border.color: theme.divider; border.width: 1
+                        width: parent.width; height: 137; radius: 6; color: root.th.input; border.color: root.th.divider; border.width: 1
                         FormatBar {
                             id: descBar
                             x: -6; y: -9; width: parent.width + 6; tierWidth: 640
@@ -2428,11 +2443,11 @@ Rectangle {
                                 id: description
                                 width: parent.width
                                 textFormat: TextEdit.RichText
-                                wrapMode: TextEdit.Wrap; font.family: theme.font; font.pixelSize: 14; color: theme.text; selectByMouse: true
-                                selectionColor: theme.selectionFill; selectedTextColor: theme.text
+                                wrapMode: TextEdit.Wrap; font.family: root.th.font; font.pixelSize: 14; color: root.th.text; selectByMouse: true
+                                selectionColor: root.th.selectionFill; selectedTextColor: root.th.text
                                 onCursorPositionChanged: form.refreshRich()
                                 RichText { id: rich }
-                                Text { visible: description.length === 0 && !description.activeFocus; text: qsTr("Add a description to share with attendees"); font: description.font; color: theme.textSecondary }
+                                Text { visible: description.length === 0 && !description.activeFocus; text: qsTr("Add a description to share with attendees"); font: description.font; color: root.th.textSecondary }
                                 Accessible.role: Accessible.EditableText
                                 Accessible.name: qsTr("Description")
                             }
@@ -2448,17 +2463,17 @@ Rectangle {
                     Item { width: 1; height: 16 }
                     Label { text: qsTr("Send invites as") }
                     Item { width: 1; height: 12 }
-                    Rectangle { width: parent.width; height: 32; radius: 4; color: theme.input; border.color: theme.stroke; border.width: 1
-                        Text { x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("%1 on behalf of %2").arg(backend.userName).arg(nameField.text.trim() || qsTr("New event")); font.family: theme.font; font.pixelSize: 14; color: theme.text } }
-                    Text { text: qsTr("Invites sent from Event mailbox. Co-organizers have full access to manage the event."); font.family: theme.font; font.pixelSize: 12; color: theme.text; height: 16 }
+                    Rectangle { width: parent.width; height: 32; radius: 4; color: root.th.input; border.color: root.th.stroke; border.width: 1
+                        Text { x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("%1 on behalf of %2").arg(backend.userName).arg(nameField.text.trim() || qsTr("New event")); font.family: root.th.font; font.pixelSize: 14; color: root.th.text } }
+                    Text { text: qsTr("Invites sent from Event mailbox. Co-organizers have full access to manage the event."); font.family: root.th.font; font.pixelSize: 12; color: root.th.text; height: 16 }
                     Item { width: 1; height: 16 }
                     Label { text: qsTr("Organizers") }
                     Item { width: 1; height: 10 }
                     Rectangle {
-                        height: 32; radius: 16; width: orgRow.implicitWidth + 10; color: theme.pick("#F5F5F5", "#292929", "#000000")
+                        height: 32; radius: 16; width: orgRow.implicitWidth + 10; color: root.th.pick("#F5F5F5", "#292929", "#000000")
                         Row { id: orgRow; x: 2; anchors.verticalCenter: parent.verticalCenter; spacing: 8
                             Avatar { size: 28; name: backend.userName; photoId: backend.userMri }
-                            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: backend.userName; font.family: theme.font; font.pixelSize: 14; color: theme.textStrong } }
+                            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: backend.userName; font.family: root.th.font; font.pixelSize: 14; color: root.th.textStrong } }
                     }
                     Item { width: 1; height: 16 }
                     Label { text: qsTr("Co-organizers") }
@@ -2468,7 +2483,7 @@ Rectangle {
                         width: parent.width; kind: "team"; placeholder: qsTr("Add people to help organize the event")
                         picked: form.team; onChanged: list => form.team = list
                     }
-                    Text { text: qsTr("They'll receive invites when you save the event."); font.family: theme.font; font.pixelSize: 12; color: theme.text; height: 18; verticalAlignment: Text.AlignBottom }
+                    Text { text: qsTr("They'll receive invites when you save the event."); font.family: root.th.font; font.pixelSize: 12; color: root.th.text; height: 18; verticalAlignment: Text.AlignBottom }
                     Item { width: 1; height: 16 }
                     Label { text: qsTr("Presenters") }
                     Item { width: 1; height: 10 }
@@ -2477,7 +2492,7 @@ Rectangle {
                         width: parent.width; kind: "presenters"; placeholder: qsTr("Add people to speak at the event")
                         picked: form.presenters; onChanged: list => form.presenters = list
                     }
-                    Text { text: qsTr("They'll receive invites when you save the event."); font.family: theme.font; font.pixelSize: 12; color: theme.text; height: 18; verticalAlignment: Text.AlignBottom }
+                    Text { text: qsTr("They'll receive invites when you save the event."); font.family: root.th.font; font.pixelSize: 12; color: root.th.text; height: 18; verticalAlignment: Text.AlignBottom }
                     Item { width: 1; height: 16 }
                 }
             }
@@ -2499,13 +2514,13 @@ Rectangle {
                                 required property var modelData
                                 readonly property bool chosen: form.access === modelData[0]
                                 width: (formCol.width - 50 - 32) / 3; height: 114
-                                FluentSurface { anchors.fill: parent; depth: 2; radius: 12; color: theme.surface; borderColor: opt.chosen ? theme.brand : theme.stroke }
-                                Rectangle { x: 17; y: 17; width: 36; height: 36; radius: 18; color: opt.chosen ? theme.brandTint : theme.pick("#F5F5F5", "#292929", "#000000")
-                                    FluentIcon { anchors.centerIn: parent; name: opt.modelData[3]; size: 17; color: opt.chosen ? theme.brand : theme.textStrong } }
-                                Text { x: 65; y: 17; width: parent.width - 102; textFormat: Text.PlainText; text: opt.modelData[1]; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-                                Text { x: 65; y: 39; width: parent.width - 102; textFormat: Text.PlainText; text: opt.modelData[2]; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textStrong }
-                                Rectangle { x: parent.width - 37; y: 18; width: 16; height: 16; radius: 8; color: "transparent"; border.width: 1; border.color: opt.chosen ? theme.brand : theme.textSecondary
-                                    Rectangle { visible: opt.chosen; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: theme.brand } }
+                                FluentSurface { anchors.fill: parent; depth: 2; radius: 12; color: root.th.surface; borderColor: opt.chosen ? root.th.brand : root.th.stroke }
+                                Rectangle { x: 17; y: 17; width: 36; height: 36; radius: 18; color: opt.chosen ? root.th.brandTint : root.th.pick("#F5F5F5", "#292929", "#000000")
+                                    FluentIcon { anchors.centerIn: parent; name: opt.modelData[3]; size: 17; color: opt.chosen ? root.th.brand : root.th.textStrong } }
+                                Text { x: 65; y: 17; width: parent.width - 102; textFormat: Text.PlainText; text: opt.modelData[1]; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+                                Text { x: 65; y: 39; width: parent.width - 102; textFormat: Text.PlainText; text: opt.modelData[2]; wrapMode: Text.Wrap; font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.textStrong }
+                                Rectangle { x: parent.width - 37; y: 18; width: 16; height: 16; radius: 8; color: "transparent"; border.width: 1; border.color: opt.chosen ? root.th.brand : root.th.textSecondary
+                                    Rectangle { visible: opt.chosen; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: root.th.brand } }
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: form.access = opt.modelData[0] }
                                 Accessible.role: Accessible.RadioButton; Accessible.name: opt.modelData[1]; Accessible.checked: opt.chosen
@@ -2525,14 +2540,14 @@ Rectangle {
                     }
                     Text {
                         height: 18; verticalAlignment: Text.AlignBottom; textFormat: Text.StyledText
-                        text: qsTr("They'll be invited when the event is published. Customize your invite preferences in the %1 tab.").arg("<b>" + theme.esc(qsTr("People & emails")) + "</b>")
-                        font.family: theme.font; font.pixelSize: 12; color: theme.text
+                        text: qsTr("They'll be invited when the event is published. Customize your invite preferences in the %1 tab.").arg("<b>" + root.th.esc(qsTr("People & emails")) + "</b>")
+                        font.family: root.th.font; font.pixelSize: 12; color: root.th.text
                     }
                     Item { width: 1; height: 28 }
                     Item {
                         width: parent.width; height: 40
-                        Text { text: qsTr("Turn on registration?"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-                        Text { y: 24; width: parent.width - 80; elide: Text.ElideRight; text: qsTr("Attendees will need to register before they can view all event page content or join the event."); font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
+                        Text { text: qsTr("Turn on registration?"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+                        Text { y: 24; width: parent.width - 80; elide: Text.ElideRight; text: qsTr("Attendees will need to register before they can view all event page content or join the event."); font.family: root.th.font; font.pixelSize: 12; color: root.th.textStrong }
                         SettingsParts.Toggle { anchors.right: parent.right; anchors.rightMargin: 8; y: 8; stateLabel: false; on: form.registration; accessibleName: qsTr("Turn on registration?"); onToggled: v => form.registration = v }
                     }
                     Item { width: 1; height: 12 }
@@ -2547,7 +2562,7 @@ Rectangle {
                     width: parent.width
                     Item { width: 1; height: 16 }
                     Label { text: qsTr("Set your max event capacity") }
-                    Text { y: 4; text: qsTr("We'll use this info to suggest the best settings for your audience."); font.family: theme.font; font.pixelSize: 12; color: theme.textStrong; height: 18 }
+                    Text { y: 4; text: qsTr("We'll use this info to suggest the best settings for your audience."); font.family: root.th.font; font.pixelSize: 12; color: root.th.textStrong; height: 18 }
                     Item { width: 1; height: 12 }
                     Row {
                         spacing: 24; height: 36
@@ -2566,7 +2581,7 @@ Rectangle {
                             spacing: 8; anchors.verticalCenter: parent.verticalCenter
                             SettingsParts.Toggle { stateLabel: false; on: form.large; accessibleName: qsTr("Optimize for large audience")
                                 onToggled: v => { form.large = v; if (form.townHall) { form.capacity = v ? 3000 : 1000; form.mic = !v; form.camera = !v } } }
-                            Text { text: qsTr("Optimize for large audience"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                            Text { text: qsTr("Optimize for large audience"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                         }
                     }
                     Item { width: 1; height: 16 }
@@ -2590,9 +2605,9 @@ Rectangle {
                                 readonly property bool unavailable: !!modelData[4]
                                 opacity: unavailable ? 0.3 : 1
                                 ToolTip.visible: unavailable && tileHover.hovered; ToolTip.text: qsTr("Selected capacity does not support this engagement feature.")
-                                width: 132; height: 75; radius: 12; color: theme.surface; border.color: theme.divider; border.width: 1
-                                FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; y: 16; name: tile.on ? tile.modelData[2] : tile.modelData[3]; size: 20; color: tile.on ? theme.brand : theme.textSecondary }
-                                Text { anchors.horizontalCenter: parent.horizontalCenter; y: 41.5; textFormat: Text.PlainText; text: tile.modelData[1]; font.family: theme.font; font.pixelSize: 14; color: tile.on ? theme.text : theme.textSecondary }
+                                width: 132; height: 75; radius: 12; color: root.th.surface; border.color: root.th.divider; border.width: 1
+                                FluentIcon { anchors.horizontalCenter: parent.horizontalCenter; y: 16; name: tile.on ? tile.modelData[2] : tile.modelData[3]; size: 20; color: tile.on ? root.th.brand : root.th.textSecondary }
+                                Text { anchors.horizontalCenter: parent.horizontalCenter; y: 41.5; textFormat: Text.PlainText; text: tile.modelData[1]; font.family: root.th.font; font.pixelSize: 14; color: tile.on ? root.th.text : root.th.textSecondary }
                                 HoverHandler { id: tileHover; cursorShape: tile.unavailable ? Qt.ArrowCursor : Qt.PointingHandCursor }
                                 TapHandler { enabled: !tile.unavailable; onTapped: form[tile.modelData[0]] = !tile.on }
                                 Accessible.role: Accessible.CheckBox; Accessible.name: tile.modelData[1]; Accessible.checked: tile.on
@@ -2604,8 +2619,8 @@ Rectangle {
                     // preview): who and what attendees see is brought on screen.
                     Item {
                         visible: form.townHall; width: 412; height: visible ? 80 : 0
-                        Text { text: qsTr("Manage what attendees see"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-                        Text { y: 26; text: qsTr("Control the layout, content, and people seen on screen."); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                        Text { text: qsTr("Manage what attendees see"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+                        Text { y: 26; text: qsTr("Control the layout, content, and people seen on screen."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                         Dropdown {
                             x: 1; y: 49; width: 410; height: 30; accessibleName: qsTr("Manage what attendees see")
                             options: [["Off", qsTr("Off")], ["On", qsTr("On")], ["Preview", qsTr("On with preview")]]
@@ -2616,8 +2631,8 @@ Rectangle {
                     Item { visible: form.townHall; width: 1; height: visible ? 16 : 0 }
                     Item {
                         width: 412; height: 68
-                        Text { text: qsTr("Enable green room"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-                        Text { y: 28; width: 334; wrapMode: Text.Wrap; text: qsTr("Check audio, video, and screen setup before event starts."); font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.text }
+                        Text { text: qsTr("Enable green room"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+                        Text { y: 28; width: 334; wrapMode: Text.Wrap; text: qsTr("Check audio, video, and screen setup before event starts."); font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
                         SettingsParts.Toggle { x: 352; y: 8; stateLabel: false; on: form.greenRoom; accessibleName: qsTr("Enable green room"); onToggled: v => form.greenRoom = v }
                     }
                     // Room under the preview, then All options (the event's
@@ -2650,7 +2665,7 @@ Rectangle {
             }
         }
     }
-    component Label: Text { font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text; height: 20 }
+    component Label: Text { font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text; height: 20 }
     // One of the form's cards: its header toggles it.
     component Section: Item {
         id: sec
@@ -2659,10 +2674,10 @@ Rectangle {
         property string summary: ""
         default property alias content: body.data
         width: formCol.width; height: form.open[index] ? body.y + body.childrenRect.height + 25 : 82
-        FluentSurface { anchors.fill: parent; depth: 2; radius: 16; color: theme.surface }
-        Text { x: 25; y: 27; textFormat: Text.PlainText; text: sec.title; font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text }
-        Text { visible: !!sec.summary; anchors.right: parent.right; anchors.rightMargin: 57; y: 33; textFormat: Text.PlainText; text: sec.summary; font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
-        FluentIcon { x: parent.width - 51; y: 31; name: form.open[sec.index] ? "chevron-up-20" : "chevron-down-20"; size: 20; color: theme.textStrong }
+        FluentSurface { anchors.fill: parent; depth: 2; radius: 16; color: root.th.surface }
+        Text { x: 25; y: 27; textFormat: Text.PlainText; text: sec.title; font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text }
+        Text { visible: !!sec.summary; anchors.right: parent.right; anchors.rightMargin: 57; y: 33; textFormat: Text.PlainText; text: sec.summary; font.family: root.th.font; font.pixelSize: 12; color: root.th.textStrong }
+        FluentIcon { x: parent.width - 51; y: 31; name: form.open[sec.index] ? "chevron-up-20" : "chevron-down-20"; size: 20; color: root.th.textStrong }
         Item {
             x: 25; y: 25; width: parent.width - 50; height: 32
             HoverHandler { cursorShape: Qt.PointingHandCursor }
@@ -2679,14 +2694,14 @@ Rectangle {
         modal: true; padding: 24
         x: (parent.width - width) / 2; y: (parent.height - height) / 2
         width: 600
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+        background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         property bool pin: true
         onOpened: pin = !root.pinned
         contentItem: Column {
             spacing: 0
-            Text { text: qsTr("Save as a draft and continue?"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text; height: 28 }
+            Text { text: qsTr("Save as a draft and continue?"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text; height: 28 }
             Item { width: 1; height: 8 }
-            Text { text: qsTr("Attendees can't view the event until after you publish it."); font.family: theme.font; font.pixelSize: 14; color: theme.text; height: 20 }
+            Text { text: qsTr("Attendees can't view the event until after you publish it."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text; height: 20 }
             Item { width: 1; height: 15 }
             // "Invites will be sent to": Organizers n (Can view and edit) and
             // Presenters n (Can view), 268 x 111 #FAFAFA radius 8 cards, 15
@@ -2694,7 +2709,7 @@ Rectangle {
             Column {
                 visible: form.team.length + form.presenters.length > 0
                 spacing: 10; height: visible ? implicitHeight + 15 : 0
-                Text { text: qsTr("Invites will be sent to"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text; height: 22 }
+                Text { text: qsTr("Invites will be sent to"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text; height: 22 }
                 Row {
                     spacing: 15
                     Repeater {
@@ -2703,47 +2718,49 @@ Rectangle {
                         model: [[qsTr("Organizers %1", "virtualEvents:k6txfyjs2").arg(form.team.length), form.team, qsTr("%1 Can view and edit", "virtualEvents:kba10ib5f").arg("").trim(), "edit-16"],
                                 [qsTr("Presenters %1", "virtualEvents:k1h2d5mff").arg(form.presenters.length), form.presenters, qsTr("%1 Can view", "virtualEvents:k9fjlj1g2").arg("").trim(), "eye-16"]].filter(m => m[1].length > 0)
                         Rectangle {
+                            id: teamCard
                             required property var modelData
-                            width: 268; height: 111; radius: 8; color: theme.pick("#FAFAFA", "#1F1F1F", "#000000")
-                            Text { x: 12; y: 12; textFormat: Text.PlainText; text: modelData[0]; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                            width: 268; height: 111; radius: 8; color: root.th.pick("#FAFAFA", "#1F1F1F", "#000000")
+                            Text { x: 12; y: 12; textFormat: Text.PlainText; text: teamCard.modelData[0]; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                             Row { x: 12; y: 40; spacing: 4
-                                FluentIcon { name: modelData[3]; size: 14; color: theme.text; anchors.verticalCenter: parent.verticalCenter }
-                                Text { textFormat: Text.PlainText; text: modelData[2]; font.family: theme.font; font.pixelSize: 14; color: theme.text } }
+                                FluentIcon { name: teamCard.modelData[3]; size: 14; color: root.th.text; anchors.verticalCenter: parent.verticalCenter }
+                                Text { textFormat: Text.PlainText; text: teamCard.modelData[2]; font.family: root.th.font; font.pixelSize: 14; color: root.th.text } }
                             Row { x: 12; y: 75; spacing: 4
-                                Repeater { model: modelData[1].slice(0, 9); Avatar { required property var modelData; size: 24; name: modelData.name; photoId: modelData.mri || "" } } }
+                                Repeater { model: teamCard.modelData[1].slice(0, 9); Avatar { required property var modelData; size: 24; name: modelData.name; photoId: modelData.mri || "" } } }
                         }
                     }
                 }
             }
-            Text { text: qsTr("These settings will be locked after saving"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text; height: 22 }
+            Text { text: qsTr("These settings will be locked after saving"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text; height: 22 }
             Item { width: 1; height: 8 }
             Row {
                 spacing: 8
                 Repeater {
                     model: [["people-20", qsTr("Invites from:"), qsTr("Event mailbox")], ["filter-20", qsTr("Optimize for large audience:"), form.large ? qsTr("On") : qsTr("Off")]]
                     Rectangle {
+                        id: formPill
                         required property var modelData
-                        height: 32; radius: 16; width: pr.implicitWidth + 24; color: theme.surface; border.color: theme.divider; border.width: 1
+                        height: 32; radius: 16; width: pr.implicitWidth + 24; color: root.th.surface; border.color: root.th.divider; border.width: 1
                         Row { id: pr; x: 12; anchors.verticalCenter: parent.verticalCenter; spacing: 6
-                            FluentIcon { name: modelData[0]; size: 20; color: theme.textSecondary }
-                            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: modelData[1]; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.textSecondary }
-                            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: modelData[2]; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary } }
+                            FluentIcon { name: formPill.modelData[0]; size: 20; color: root.th.textSecondary }
+                            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: formPill.modelData[1]; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.textSecondary }
+                            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: formPill.modelData[2]; font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary } }
                     }
                 }
             }
             Item { width: 1; height: 12 }
             Rectangle {
                 visible: !root.pinned
-                width: 550; height: 42; radius: 4; color: theme.pick("#FAFAFA", "#1F1F1F", "#000000"); border.color: theme.divider; border.width: 1
+                width: 550; height: 42; radius: 4; color: root.th.pick("#FAFAFA", "#1F1F1F", "#000000"); border.color: root.th.divider; border.width: 1
                 Rectangle { x: 9; anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20; radius: 2; color: "#5B5FC7"
                     FluentIcon { anchors.centerIn: parent; name: "calendar-add-20"; size: 14; color: "white" } }
-                Text { x: 37; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Get back to events you're organizing faster"); font.family: theme.font; font.pixelSize: 12; color: theme.text }
+                Text { x: 37; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Get back to events you're organizing faster"); font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
                 Row {
                     anchors.right: parent.right; anchors.rightMargin: 9; anchors.verticalCenter: parent.verticalCenter; spacing: 8
                     Rectangle { width: 16; height: 16; radius: 2; anchors.verticalCenter: parent.verticalCenter
-                        color: saveDialog.pin ? theme.brandFill : "transparent"; border.width: 1; border.color: saveDialog.pin ? theme.brandFill : theme.textSecondary
-                        FluentIcon { visible: saveDialog.pin; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: theme.textOnBrand } }
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Pin the Events app"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                        color: saveDialog.pin ? root.th.brandFill : "transparent"; border.width: 1; border.color: saveDialog.pin ? root.th.brandFill : root.th.textSecondary
+                        FluentIcon { visible: saveDialog.pin; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: root.th.textOnBrand } }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Pin the Events app"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                     TapHandler { onTapped: saveDialog.pin = !saveDialog.pin }
                 }
             }
@@ -2809,11 +2826,11 @@ Rectangle {
             id: draftCard
             visible: eventPage.draft
             x: eventPage.x0; y: 16; width: eventPage.w; height: visible ? 119 : 0; radius: 16
-            color: theme.pick("#F5F5F5", "#292929", "#000000"); border.color: theme.divider; border.width: 1
+            color: root.th.pick("#F5F5F5", "#292929", "#000000"); border.color: root.th.divider; border.width: 1
             Image { x: 28; anchors.verticalCenter: parent.verticalCenter; width: 52; height: 52; source: { backend.emoticonsVersion; return backend.picture(root.cdn + "webp/128/editor-l-standard-128x128.webp") }
                 asynchronous: true; sourceSize: Qt.size(104, 104) }
-            Text { x: 85; y: 24; width: parent.width - 120; text: qsTr("This event is a draft. Publish when you’re ready to share with attendees."); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text; elide: Text.ElideRight }
-            Text { x: 85; y: 50; width: parent.width - 300; wrapMode: Text.Wrap; text: qsTr("Only organizers and presenters you’ve invited can view this event. Organizers have permission to make edits."); font.family: theme.font; font.pixelSize: 16; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: theme.text }
+            Text { x: 85; y: 24; width: parent.width - 120; text: qsTr("This event is a draft. Publish when you’re ready to share with attendees."); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text; elide: Text.ElideRight }
+            Text { x: 85; y: 50; width: parent.width - 300; wrapMode: Text.Wrap; text: qsTr("Only organizers and presenters you’ve invited can view this event. Organizers have permission to make edits."); font.family: root.th.font; font.pixelSize: 16; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: root.th.text }
             Btn { anchors.right: parent.right; anchors.rightMargin: 24; anchors.verticalCenter: parent.verticalCenter; height: 40; fontSize: 16
                   primary: true; icon: "rocket-20"; text: qsTr("Publish event"); onClicked: publishDialog.openFor(root.current) }
         }
@@ -2821,7 +2838,7 @@ Rectangle {
             id: evHead
             x: eventPage.x0; y: eventPage.draft ? 162 : 32; width: eventPage.w; height: 32
             Btn { icon: "arrow-left-20"; text: ""; pad: 6; onClicked: root.openTab(root.tab); Accessible.name: qsTr("Go back") }
-            Text { x: 42; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 420; elide: Text.ElideRight; textFormat: Text.PlainText; text: eventPage.ev.title || ""; font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text }
+            Text { x: 42; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 420; elide: Text.ElideRight; textFormat: Text.PlainText; text: eventPage.ev.title || ""; font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text }
             Row {
                 anchors.right: parent.right; spacing: 8
                 Btn { visible: eventPage.organizer && !eventPage.canceled; outlined: true; icon: "edit-20"; text: qsTr("Edit details"); onClicked: root.editEvent(eventPage.ev) }
@@ -2838,11 +2855,11 @@ Rectangle {
                     icon: "more-horizontal-20"; text: ""; pad: 6; Accessible.name: qsTr("More options")
                     onClicked: { evMenu.parent = evMore; evMenu.x = 0; evMenu.y = evMore.height + 4; evMenu.open() }
                 }
-                Rectangle { visible: root.eventTab === "overview" || root.eventTab === "highlights"; width: 1; height: 24; anchors.verticalCenter: parent.verticalCenter; color: theme.divider }
+                Rectangle { visible: root.eventTab === "overview" || root.eventTab === "highlights"; width: 1; height: 24; anchors.verticalCenter: parent.verticalCenter; color: root.th.divider }
                 Row {
                     visible: root.eventTab === "overview" || root.eventTab === "highlights"
                     spacing: 8; anchors.verticalCenter: parent.verticalCenter
-                    Text { anchors.verticalCenter: parent.verticalCenter; text: root.eventTab === "highlights" ? qsTr("Preview as published") : qsTr("Preview"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Text { anchors.verticalCenter: parent.verticalCenter; text: root.eventTab === "highlights" ? qsTr("Preview as published") : qsTr("Preview"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                     SettingsParts.Toggle { stateLabel: false; on: root.previewOn; accessibleName: qsTr("Preview"); onToggled: v => root.previewOn = v }
                 }
             }
@@ -2858,8 +2875,8 @@ Rectangle {
                     required property var modelData
                     readonly property bool chosen: root.eventTab === modelData[0]
                     width: tabLabel.implicitWidth + 30; height: 40
-                    Text { id: tabLabel; x: 15; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData[1]; font.family: theme.font; font.pixelSize: 14; font.weight: parent.chosen ? Font.DemiBold : Font.Normal; color: parent.chosen ? theme.text : theme.textStrong }
-                    Rectangle { visible: parent.chosen; x: 12; width: tabLabel.implicitWidth + 6; height: 3; radius: 2; anchors.bottom: parent.bottom; color: theme.brand }
+                    Text { id: tabLabel; x: 15; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData[1]; font.family: root.th.font; font.pixelSize: 14; font.weight: parent.chosen ? Font.DemiBold : Font.Normal; color: parent.chosen ? root.th.text : root.th.textStrong }
+                    Rectangle { visible: parent.chosen; x: 12; width: tabLabel.implicitWidth + 6; height: 3; radius: 2; anchors.bottom: parent.bottom; color: root.th.brand }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { root.eventTab = parent.modelData[0]; if (parent.modelData[0] === "people") root.loadPeopleTab() } }
                     Accessible.role: Accessible.PageTab; Accessible.name: modelData[1]; Accessible.selected: chosen
@@ -2867,7 +2884,7 @@ Rectangle {
             }
         }
         Text { visible: root.previewOn; x: eventPage.x0; y: evHead.y + 62; width: eventPage.w; horizontalAlignment: Text.AlignHCenter
-               text: qsTr("This is a preview of what attendees will see."); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+               text: qsTr("This is a preview of what attendees will see."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
         Column {
             id: pageCol
             x: eventPage.x0; y: evHead.y + 105; width: eventPage.w
@@ -2890,8 +2907,8 @@ Rectangle {
                             visible: eventPage.organizer && !root.previewOn && !eventPage.canceled
                             anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 24
                             width: 40; height: 40; radius: 20
-                            color: bannerHover.hovered ? theme.menuHover : theme.surface; border.color: theme.divider; border.width: 1
-                            FluentIcon { anchors.centerIn: parent; name: "edit-20"; size: 24; color: theme.textStrong }
+                            color: bannerHover.hovered ? root.th.menuHover : root.th.surface; border.color: root.th.divider; border.width: 1
+                            FluentIcon { anchors.centerIn: parent; name: "edit-20"; size: 24; color: root.th.textStrong }
                             HoverHandler { id: bannerHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: branding.openNow() }
                             Accessible.role: Accessible.Button; Accessible.name: qsTr("Edit event banner")
@@ -2899,32 +2916,32 @@ Rectangle {
                     }
                     Item {
                         width: parent.width; height: titleCol.height + 40
-                        FluentSurface { anchors.fill: parent; depth: 2; radius: 16; color: theme.surface }
+                        FluentSurface { anchors.fill: parent; depth: 2; radius: 16; color: root.th.surface }
                         Column {
                             id: titleCol
                             x: 20; y: 20; width: parent.width - 40; spacing: 24
-                            Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: eventPage.ev.title || ""; font.family: theme.font; font.pixelSize: 24; font.weight: Font.DemiBold; color: theme.text }
-                            Text { visible: !!eventPage.ev.description; width: parent.width; wrapMode: Text.Wrap; textFormat: Text.RichText; text: eventPage.ev.description ? theme.linkCss(theme.link) + eventPage.ev.description : ""; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                            Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: eventPage.ev.title || ""; font.family: root.th.font; font.pixelSize: 24; font.weight: Font.DemiBold; color: root.th.text }
+                            Text { visible: !!eventPage.ev.description; width: parent.width; wrapMode: Text.Wrap; textFormat: Text.RichText; text: eventPage.ev.description ? root.th.linkCss(root.th.link) + eventPage.ev.description : ""; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                         }
                     }
                     // Presenter cards (48 px avatar, the name 14/20 semibold).
                     Item {
                         visible: eventPage.speakers.length > 0
                         width: parent.width; height: visible ? presCol.height + 40 : 0
-                        FluentSurface { anchors.fill: parent; depth: 2; radius: 16; color: theme.surface }
+                        FluentSurface { anchors.fill: parent; depth: 2; radius: 16; color: root.th.surface }
                         Column {
                             id: presCol
                             x: 20; y: 20; width: parent.width - 40; spacing: 20
-                            Text { text: eventPage.speakers.length === 1 ? qsTr("Presenter") : qsTr("Presenters"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text }
+                            Text { text: eventPage.speakers.length === 1 ? qsTr("Presenter") : qsTr("Presenters"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text }
                             Flow {
                                 width: parent.width; spacing: 12
                                 Repeater {
                                     model: eventPage.speakers
                                     Rectangle {
                                         required property var modelData
-                                        width: 295; height: 72; radius: 8; color: theme.surface; border.color: theme.divider; border.width: 1
+                                        width: 295; height: 72; radius: 8; color: root.th.surface; border.color: root.th.divider; border.width: 1
                                         Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 48; name: parent.modelData.name; photoId: parent.modelData.mri || "" }
-                                        Text { x: 72; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 84; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.modelData.name; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                                        Text { x: 72; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 84; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.modelData.name; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
                                     }
                                 }
                             }
@@ -2936,54 +2953,55 @@ Rectangle {
                     x: parent.leftW + 24; width: parent.width - parent.leftW - 24; spacing: 16
                     Item {
                         width: parent.width; height: infoCol.height + 42
-                        FluentSurface { anchors.fill: parent; depth: 2; radius: 16; color: theme.surface }
+                        FluentSurface { anchors.fill: parent; depth: 2; radius: 16; color: root.th.surface }
                         Column {
                             id: infoCol
                             x: 21; y: 21; width: parent.width - 42; spacing: 18
                             Rectangle { visible: eventPage.ev.state === "Published" && new Date(eventPage.ev.start) > new Date(); height: 22; radius: 11; width: upc.implicitWidth + 16
-                                color: theme.pick("#E8EBFA", "#2F2F4A", "#000000"); border.color: theme.pick("#C5CBFA", "#444791", "#FFFFFF"); border.width: 1
-                                Text { id: upc; anchors.centerIn: parent; text: qsTr("Upcoming"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.brand } }
-                            Rectangle { visible: eventPage.canceled; height: 24; radius: 12; width: cxl.implicitWidth + 20; color: "transparent"; border.color: theme.danger
-                                Text { id: cxl; anchors.centerIn: parent; text: qsTr("Canceled"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.danger } }
+                                color: root.th.pick("#E8EBFA", "#2F2F4A", "#000000"); border.color: root.th.pick("#C5CBFA", "#444791", "#FFFFFF"); border.width: 1
+                                Text { id: upc; anchors.centerIn: parent; text: qsTr("Upcoming"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.brand } }
+                            Rectangle { visible: eventPage.canceled; height: 24; radius: 12; width: cxl.implicitWidth + 20; color: "transparent"; border.color: root.th.danger
+                                Text { id: cxl; anchors.centerIn: parent; text: qsTr("Canceled"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.danger } }
                             Row { spacing: 8; width: parent.width
-                                FluentIcon { name: "clock-20"; size: 20; color: theme.brand }
-                                Text { width: parent.width - 28; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: root.whenText(eventPage.ev.start, eventPage.ev.end, true); font.family: theme.font; font.pixelSize: 14; color: theme.text } }
+                                FluentIcon { name: "clock-20"; size: 20; color: root.th.brand }
+                                Text { width: parent.width - 28; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: root.whenText(eventPage.ev.start, eventPage.ev.end, true); font.family: root.th.font; font.pixelSize: 14; color: root.th.text } }
                             Row { spacing: 8
-                                FluentIcon { name: "location-20"; size: 20; color: theme.brand }
-                                Text { textFormat: Text.PlainText; text: (eventPage.ev.rooms || []).length ? eventPage.ev.rooms.join(", ") + " • " + qsTr("Online") : qsTr("Online"); font.family: theme.font; font.pixelSize: 14; color: theme.text } }
+                                FluentIcon { name: "location-20"; size: 20; color: root.th.brand }
+                                Text { textFormat: Text.PlainText; text: (eventPage.ev.rooms || []).length ? eventPage.ev.rooms.join(", ") + " • " + qsTr("Online") : qsTr("Online"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text } }
                             Row { spacing: 8
-                                FluentIcon { name: "people-20"; size: 20; color: theme.brand }
-                                Text { text: eventPage.ev.access === "Public" ? qsTr("Anyone can view and join.") : eventPage.ev.inviteOnly ? qsTr("Only invited attendees can view and join.") : qsTr("Anyone in your organization can view and join."); font.family: theme.font; font.pixelSize: 14; color: theme.text } }
+                                FluentIcon { name: "people-20"; size: 20; color: root.th.brand }
+                                Text { text: eventPage.ev.access === "Public" ? qsTr("Anyone can view and join.") : eventPage.ev.inviteOnly ? qsTr("Only invited attendees can view and join.") : qsTr("Anyone in your organization can view and join."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text } }
                             // Preview: attendees' Add to calendar.
                             Btn { visible: root.previewOn; width: parent.width; icon: "calendar-add-20"; text: qsTr("Add to calendar"); usable: false }
                             // Join (split) and the chat button.
                             Row {
+                                id: joinRow
                                 visible: !root.previewOn
                                 width: parent.width; height: 32; spacing: 8
                                 readonly property bool can: !eventPage.canceled && !eventPage.draft && !!eventPage.ev.join_url
                                 readonly property bool webinar: eventPage.ev.event_type === "Webinar"
                                 Rectangle {
-                                    width: parent.width - (parent.webinar ? 64 : 40); height: 32; radius: 4; color: parent.can ? (joinHover.hovered ? theme.brandHover : theme.brandFill) : theme.pick("#F0F0F0", "#333333", "#000000")
+                                    width: parent.width - (parent.webinar ? 64 : 40); height: 32; radius: 4; color: parent.can ? (joinHover.hovered ? root.th.brandHover : root.th.brandFill) : root.th.pick("#F0F0F0", "#333333", "#000000")
                                     Row { anchors.centerIn: parent; anchors.horizontalCenterOffset: -12; spacing: 6
-                                        FluentIcon { name: "video-20"; size: 20; color: parent.parent.parent.can ? theme.textOnBrand : theme.disabled }
-                                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Join"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: parent.parent.parent.can ? theme.textOnBrand : theme.disabled } }
-                                    Rectangle { x: parent.width - 25; y: 0; width: 1; height: 32; color: theme.pick("#FFFFFF", "#141414", "#000000"); opacity: 0.5 }
-                                    FluentIcon { x: parent.width - 20; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-16"; size: 16; color: parent.parent.can ? theme.textOnBrand : theme.disabled }
+                                        FluentIcon { name: "video-20"; size: 20; color: joinRow.can ? root.th.textOnBrand : root.th.disabled }
+                                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Join"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: joinRow.can ? root.th.textOnBrand : root.th.disabled } }
+                                    Rectangle { x: parent.width - 25; y: 0; width: 1; height: 32; color: root.th.pick("#FFFFFF", "#141414", "#000000"); opacity: 0.5 }
+                                    FluentIcon { x: parent.width - 20; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-16"; size: 16; color: joinRow.can ? root.th.textOnBrand : root.th.disabled }
                                     HoverHandler { id: joinHover; cursorShape: Qt.PointingHandCursor }
                                     ToolTip.visible: joinHover.hovered && eventPage.draft; ToolTip.text: qsTr("Event isn't published yet.")
-                                    TapHandler { enabled: parent.parent.can; onTapped: (e) => {
+                                    TapHandler { enabled: joinRow.can; onTapped: (e) => {
                                         if (e.position.x > parent.width - 25) { joinMenu.parent = parent; joinMenu.x = parent.width - joinMenu.implicitWidth; joinMenu.y = 36; joinMenu.open() }
                                         else root.joinEvent(eventPage.ev.join_url, eventPage.ev.title, eventPage.ev.start, eventPage.ev.end) } }
                                     Accessible.role: Accessible.Button; Accessible.name: eventPage.draft ? qsTr("Join") + " - " + qsTr("Event isn't published yet.") : qsTr("Join")
                                 }
                                 Rectangle {
                                     id: chatSplit
-                                    width: parent.webinar ? 56 : 32; height: 32; radius: 4; color: chatHover.hovered ? theme.menuHover : theme.surface; border.color: theme.stroke; border.width: 1
-                                    FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: "chat-20"; size: 20; color: theme.textStrong }
-                                    FluentIcon { visible: parent.parent.webinar; x: 34; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-16"; size: 16; color: theme.textStrong }
+                                    width: parent.webinar ? 56 : 32; height: 32; radius: 4; color: chatHover.hovered ? root.th.menuHover : root.th.surface; border.color: root.th.stroke; border.width: 1
+                                    FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: "chat-20"; size: 20; color: root.th.textStrong }
+                                    FluentIcon { visible: joinRow.webinar; x: 34; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-16"; size: 16; color: root.th.textStrong }
                                     HoverHandler { id: chatHover; cursorShape: Qt.PointingHandCursor }
                                     TapHandler { onTapped: (e) => {
-                                        if (chatSplit.parent.webinar && e.position.x > 32) { chatMenu.parent = chatSplit; chatMenu.x = 0; chatMenu.y = 36; chatMenu.open() }
+                                        if (joinRow.webinar && e.position.x > 32) { chatMenu.parent = chatSplit; chatMenu.x = 0; chatMenu.y = 36; chatMenu.open() }
                                         else root.openChat(eventPage.ev, false) } }
                                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Chat with participants")
                                 }
@@ -3009,36 +3027,37 @@ Rectangle {
                         Component.onCompleted: root.thAppsRef = thApps
                         onThreadChanged: reload()
                         Connections { target: root; function onTownhallAppAdded() { thApps.reload() } }
-                        Rectangle { anchors.fill: parent; radius: 16; color: theme.pick("#F5F5F5", "#292929", "#000000") }
-                        Text { x: 21; y: 21; text: qsTr("Manage apps"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
+                        Rectangle { anchors.fill: parent; radius: 16; color: root.th.pick("#F5F5F5", "#292929", "#000000") }
+                        Text { x: 21; y: 21; text: qsTr("Manage apps"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text }
                         Repeater {
                             model: thApps.apps
                             Item {
+                                id: thAppRow
                                 required property var modelData
                                 required property int index
                                 x: 21; y: 63 + index * 48; width: thApps.width - 42; height: 32
-                                Image { width: 32; height: 32; source: { backend.emoticonsVersion; return backend.appPicture(modelData.icon || "") }
+                                Image { width: 32; height: 32; source: { backend.emoticonsVersion; return backend.appPicture(thAppRow.modelData.icon || "") }
                                     asynchronous: true; sourceSize.width: 64; sourceSize.height: 64; fillMode: Image.PreserveAspectFit; smooth: true }
-                                Text { x: 44; width: (thApps.anyAdded ? 192 : 228) - 44; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: modelData.name; elide: Text.ElideRight; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                                Text { x: 44; width: (thApps.anyAdded ? 192 : 228) - 44; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: thAppRow.modelData.name; elide: Text.ElideRight; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                                 Text {
-                                    visible: modelData.added; x: 192; width: 80; anchors.verticalCenter: parent.verticalCenter
-                                    text: qsTr("Added"); font.family: theme.font; font.pixelSize: 14; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF")
+                                    visible: thAppRow.modelData.added; x: 192; width: 80; anchors.verticalCenter: parent.verticalCenter
+                                    text: qsTr("Added"); font.family: root.th.font; font.pixelSize: 14; color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF")
                                 }
                                 Rectangle {
-                                    visible: modelData.added; x: 280; y: 2; width: 28; height: 28; radius: 4
-                                    color: delMa.containsMouse ? theme.pick("#E0E0E0", "#3D3D3D", "#000000") : "transparent"
-                                    FluentIcon { anchors.centerIn: parent; name: "delete-20"; size: 20; color: theme.pick("#424242", "#D6D6D6", "#FFFFFF") }
-                                    MouseArea { id: delMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.confirmTownhallUninstall(thApps.thread, modelData) }
-                                    Accessible.role: Accessible.Button; Accessible.name: qsTr("Uninstall %1").arg(modelData.name)
+                                    visible: thAppRow.modelData.added; x: 280; y: 2; width: 28; height: 28; radius: 4
+                                    color: delMa.containsMouse ? root.th.pick("#E0E0E0", "#3D3D3D", "#000000") : "transparent"
+                                    FluentIcon { anchors.centerIn: parent; name: "delete-20"; size: 20; color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF") }
+                                    MouseArea { id: delMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.confirmTownhallUninstall(thApps.thread, thAppRow.modelData) }
+                                    Accessible.role: Accessible.Button; Accessible.name: qsTr("Uninstall %1").arg(thAppRow.modelData.name)
                                 }
                                 Rectangle {
-                                    visible: !modelData.added
+                                    visible: !thAppRow.modelData.added
                                     x: thApps.anyAdded ? 192 : parent.width - 80; width: 80; height: 28; radius: 4; y: 2
-                                    color: addMa.containsMouse ? theme.pick("#F5F5F5", "#3D3D3D", "#000000") : theme.pick("#FFFFFF", "#292929", "#000000")
-                                    border.width: 1; border.color: theme.pick("#D1D1D1", "#666666", "#FFFFFF")
-                                    Text { anchors.centerIn: parent; text: qsTr("Add"); font.family: theme.font; font.pixelSize: 12; color: theme.text }
-                                    MouseArea { id: addMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.addTownhallApp(modelData, thApps.thread) }
-                                    Accessible.role: Accessible.Button; Accessible.name: qsTr("Add %1 app").arg(modelData.name)
+                                    color: addMa.containsMouse ? root.th.pick("#F5F5F5", "#3D3D3D", "#000000") : root.th.pick("#FFFFFF", "#292929", "#000000")
+                                    border.width: 1; border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
+                                    Text { anchors.centerIn: parent; text: qsTr("Add"); font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
+                                    MouseArea { id: addMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: root.addTownhallApp(thAppRow.modelData, thApps.thread) }
+                                    Accessible.role: Accessible.Button; Accessible.name: qsTr("Add %1 app").arg(thAppRow.modelData.name)
                                 }
                             }
                         }
@@ -3047,12 +3066,12 @@ Rectangle {
                     Item {
                         visible: !root.previewOn && eventPage.organizer && eventPage.ev.event_type !== "Townhall"
                         width: parent.width; height: visible ? 104 : 0
-                        Rectangle { anchors.fill: parent; radius: 16; color: theme.pick("#F5F5F5", "#292929", "#000000") }
-                        Text { x: 21; y: 20; text: qsTr("Manage apps"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
+                        Rectangle { anchors.fill: parent; radius: 16; color: root.th.pick("#F5F5F5", "#292929", "#000000") }
+                        Text { x: 21; y: 20; text: qsTr("Manage apps"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text }
                         Text {
                             x: 21; y: 54; width: parent.width - 42; wrapMode: Text.Wrap; textFormat: Text.StyledText
-                            text: qsTr("Manage or add apps for your session ") + "<a href='here'>" + qsTr("here", "virtualEvents:k1sgy2k0q") + "</a>."; linkColor: theme.brandForeground1
-                            font.family: theme.font; font.pixelSize: 14; color: theme.text
+                            text: qsTr("Manage or add apps for your session ") + "<a href='here'>" + qsTr("here", "virtualEvents:k1sgy2k0q") + "</a>."; linkColor: root.th.brandForeground1
+                            font.family: root.th.font; font.pixelSize: 14; color: root.th.text
                             onLinkActivated: root.openMeetingDetails(eventPage.ev.join_url || "", eventPage.ev.start || "")
                         }
                     }
@@ -3068,21 +3087,21 @@ Rectangle {
                         width: parent.width; spacing: 0
                         Item {
                             width: parent.width; height: 40
-                            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Attendees"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Attendees"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
                             Row { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: 8
                                 SettingsParts.Toggle { stateLabel: false; on: !eventPage.pd.disableAttendeeEmails; enabled: eventPage.draft; opacity: enabled ? 1 : 0.5
                                     accessibleName: eventPage.pd.disableAttendeeEmails ? qsTr("Turn on all attendee notifications") : qsTr("Turn off all attendee notifications")
                                     onToggled: v => root.call("theme", { id: eventPage.ev.id }, th => {
                                         var cp = Object.assign({}, th.communicationProperties || {}, { disableAttendeeEmails: !v })
                                         root.call("patch", { id: eventPage.ev.id, body: { communicationProperties: cp } }, r => { if (!r.error) root.peopleData = Object.assign({}, root.peopleData, { disableAttendeeEmails: !v }) }) }) }
-                                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Send attendee emails"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text } }
+                                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Send attendee emails"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text } }
                         }
                         // Teams' rows: the event's templates (GET emailtemplates)
                         // of these types in this order; Edit only with your
                         // events policy's email editing; the reminder's
                         // timing opens Send event reminder; the switch
                         // changes only a draft, and off greys the table.
-                        Text { visible: !!eventPage.emailError; text: qsTr("Error loading email templates"); font.family: theme.font; font.pixelSize: 14; color: theme.danger; height: 32; verticalAlignment: Text.AlignVCenter }
+                        Text { visible: !!eventPage.emailError; text: qsTr("Error loading email templates"); font.family: root.th.font; font.pixelSize: 14; color: root.th.danger; height: 32; verticalAlignment: Text.AlignVCenter }
                         PeopleTable {
                             visible: !eventPage.emailError
                             enabled: !eventPage.pd.disableAttendeeEmails
@@ -3091,7 +3110,7 @@ Rectangle {
                             rows: (root.emailTemplateList || []).map(t => [root.emailLabel(t.templateType), root.emailTiming(t), t.templateId, t.templateType])
                             actions: true
                         }
-                        Text { visible: !eventPage.emailError && !!root.emailTemplateList && root.emailTemplateList.length === 0; text: qsTr("No attendee notifications configured"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary; height: 44; verticalAlignment: Text.AlignVCenter }
+                        Text { visible: !eventPage.emailError && !!root.emailTemplateList && root.emailTemplateList.length === 0; text: qsTr("No attendee notifications configured"); font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary; height: 44; verticalAlignment: Text.AlignVCenter }
                     }
                 }
                 PeopleSection {
@@ -3106,7 +3125,7 @@ Rectangle {
                     title: qsTr("Presenters (%1)").arg(eventPage.speakers.length); key: "presenters"
                     Column {
                         width: parent.width; spacing: 12
-                        Text { visible: eventPage.speakers.length === 0; text: qsTr("No presenters added yet"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                        Text { visible: eventPage.speakers.length === 0; text: qsTr("No presenters added yet"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                         PeopleTable { visible: eventPage.speakers.length > 0; headers: [qsTr("Name"), qsTr("Email")]; people: eventPage.speakers }
                         Btn { outlined: true; text: qsTr("Manage presenters"); onClicked: root.editEvent(eventPage.ev) }
                     }
@@ -3125,8 +3144,8 @@ Rectangle {
                             visible: (eventPage.pd.attendeeList || []).length === 0
                             width: parent.width; spacing: 16
                             Item { width: 1; height: 40 }
-                            Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("When attendees RSVP or register, they'll show up here."); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-                            Image { anchors.horizontalCenter: parent.horizontalCenter; width: 128; height: 128; source: { backend.emoticonsVersion; return backend.picture(root.cdn + (theme.dark || theme.highContrast ? "v2/people-d-standard.svg" : "v2/people-l-standard.svg")) }
+                            Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("When attendees RSVP or register, they'll show up here."); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+                            Image { anchors.horizontalCenter: parent.horizontalCenter; width: 128; height: 128; source: { backend.emoticonsVersion; return backend.picture(root.cdn + (root.th.dark || root.th.highContrast ? "v2/people-d-standard.svg" : "v2/people-l-standard.svg")) }
                                 sourceSize: Qt.size(256, 256); asynchronous: true }
                             Item { width: 1; height: 40 }
                         }
@@ -3139,8 +3158,8 @@ Rectangle {
                 width: parent.width; spacing: 8
                 Image { anchors.horizontalCenter: parent.horizontalCenter; width: 537; height: 200; source: "../assets/illustrations/events-insights-empty.svg"; sourceSize: Qt.size(1074, 400) }
                 Item { width: 1; height: 22 }
-                Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("No reports yet"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
-                Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("You'll get a set of reports after the event ends."); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("No reports yet"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text }
+                Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("You'll get a set of reports after the event ends."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
             }
             // Highlights (Teams 26304 event-highlights-tab / -organizer,
             // measured on winpc 2026-11-21 for "OST TEST 212 recording"):
@@ -3170,17 +3189,17 @@ Rectangle {
                 readonly property bool published: root.hlStatus === "Published"
                 Item {
                     width: parent.width; height: 49
-                    Text { id: hlLabel; x: 0; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Recording used for highlights:"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                    Text { id: hlLabel; x: 0; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Recording used for highlights:"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
                     Rectangle {
                         id: hlPicker
                         x: hlLabel.width + 9; anchors.verticalCenter: parent.verticalCenter; width: 311; height: 30; radius: 4
-                        color: hlTab.has ? theme.surface : theme.bgDisabled
-                        border.width: hlTab.has ? 1 : 0; border.color: theme.stroke
-                        Rectangle { visible: hlTab.has; anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right; anchors.margins: 1; height: 1; color: theme.textSecondary }
+                        color: hlTab.has ? root.th.surface : root.th.bgDisabled
+                        border.width: hlTab.has ? 1 : 0; border.color: root.th.stroke
+                        Rectangle { visible: hlTab.has; anchors.bottom: parent.bottom; anchors.left: parent.left; anchors.right: parent.right; anchors.margins: 1; height: 1; color: root.th.textSecondary }
                         Text { x: 12; width: parent.width - 48; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter
                                textFormat: Text.PlainText
-                               text: hlTab.has ? hlTab.pickedLabel : qsTr("No video is selected"); font.family: theme.font; font.pixelSize: 14; color: hlTab.has ? theme.text : theme.disabledStrong }
-                        FluentIcon { visible: hlTab.has; x: parent.width - 32; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: theme.textStrong }
+                               text: hlTab.has ? hlTab.pickedLabel : qsTr("No video is selected"); font.family: root.th.font; font.pixelSize: 14; color: hlTab.has ? root.th.text : root.th.disabledStrong }
+                        FluentIcon { visible: hlTab.has; x: parent.width - 32; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: root.th.textStrong }
                         TapHandler { enabled: hlTab.has && !root.hlGenerating && !hlTab.published; onTapped: root.openHlPicker() }
                         Accessible.role: Accessible.ComboBox; Accessible.name: qsTr("Recording used for highlights:")
                     }
@@ -3196,7 +3215,7 @@ Rectangle {
                         Btn { visible: !hlTab.published; width: 96; height: 31; primary: true; text: qsTr("Publish"); usable: root.hlPublishUsable; onClicked: root.hlPublish(root.hlIncluded) }
                         Btn { visible: hlTab.published; height: 31; outlined: true; text: qsTr("Remove highlights"); usable: !root.hlBusy; onClicked: hlRemoveDialog.open() } }
                 }
-                Rectangle { width: parent.width; height: 1; color: theme.divider }
+                Rectangle { width: parent.width; height: 1; color: root.th.divider }
                 Item { width: 1; height: 16 }
                 // The status bar (Teams' Fluent MessageBar: info, success,
                 // warning or error), as its Ge picks it.
@@ -3206,21 +3225,21 @@ Rectangle {
                     readonly property string intent: k === "published" ? "success" : (k === "error" || k === "publishDisabled" || k === "expired") ? "warning" : (k === "alert" || k === "failed") ? "error" : "info"
                     visible: hlTab.has && k !== "" && (!!root.hl && (!!root.hl.loop || !!root.hlActive) || root.hlGenerating || !!root.hlError)
                     width: parent.width; height: 36; radius: 4
-                    color: intent === "success" ? theme.pick("#F1FAF1", "#052505", "#000000") : intent === "warning" ? theme.pick("#FDF6F3", "#4A1504", "#000000")
-                         : intent === "error" ? theme.pick("#FDF6F6", "#3F1011", "#000000") : theme.pick("#F5F5F5", "#292929", "#000000")
+                    color: intent === "success" ? root.th.pick("#F1FAF1", "#052505", "#000000") : intent === "warning" ? root.th.pick("#FDF6F3", "#4A1504", "#000000")
+                         : intent === "error" ? root.th.pick("#FDF6F6", "#3F1011", "#000000") : root.th.pick("#F5F5F5", "#292929", "#000000")
                     border.width: 1
-                    border.color: intent === "success" ? theme.pick("#9FD89F", "#107C10", "#FFFFFF") : intent === "warning" ? theme.pick("#F4BFAB", "#8A3302", "#FFFFFF")
-                                : intent === "error" ? theme.pick("#EEACB2", "#6E0811", "#FFFFFF") : theme.stroke
+                    border.color: intent === "success" ? root.th.pick("#9FD89F", "#107C10", "#FFFFFF") : intent === "warning" ? root.th.pick("#F4BFAB", "#8A3302", "#FFFFFF")
+                                : intent === "error" ? root.th.pick("#EEACB2", "#6E0811", "#FFFFFF") : root.th.stroke
                     readonly property bool spinning: k === "generating" || k === "publishing"
                     BusyIndicator { visible: hlBar.spinning; running: visible; x: 12; anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20 }
                     FluentIcon { visible: !hlBar.spinning; x: 12; anchors.verticalCenter: parent.verticalCenter; size: 20
                                  name: hlBar.intent === "success" ? "checkmark-circle-20-filled" : hlBar.intent === "warning" ? "warning-20-filled" : hlBar.intent === "error" ? "dismiss-circle-20-filled" : "info-20-filled"
-                                 color: hlBar.intent === "success" ? theme.pick("#107C10", "#54B054", "#FFFFFF") : hlBar.intent === "warning" ? theme.pick("#DA3B01", "#E9835E", "#FFFFFF")
-                                      : hlBar.intent === "error" ? theme.pick("#D13438", "#DC626D", "#FFFFFF") : theme.textSecondary }
+                                 color: hlBar.intent === "success" ? root.th.pick("#107C10", "#54B054", "#FFFFFF") : hlBar.intent === "warning" ? root.th.pick("#DA3B01", "#E9835E", "#FFFFFF")
+                                      : hlBar.intent === "error" ? root.th.pick("#D13438", "#DC626D", "#FFFFFF") : root.th.textSecondary }
                     Text {
                         x: 40; width: parent.width - 52 - hlBarAction.width; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; textFormat: Text.StyledText
-                        font.family: theme.font; font.pixelSize: 14; color: theme.text
-                        linkColor: theme.brandForeground1
+                        font.family: root.th.font; font.pixelSize: 14; color: root.th.text
+                        linkColor: root.th.brandForeground1
                         onLinkActivated: link => { if (link === "extend") hlExtendDialog.open() }
                         readonly property string expires: root.hlActive && root.hlActive.expirationDate ? new Date(root.hlActive.expirationDate).toLocaleDateString(Qt.locale(), "MMMM d, yyyy") : ""
                         text: {
@@ -3279,9 +3298,9 @@ Rectangle {
                 Rectangle {
                     visible: hlTab.has && !!root.hl && !!root.hl.loopUrl && root.hlIncluded === "recordingAndTextHighlights"
                     anchors.horizontalCenter: parent.horizontalCenter
-                    width: Math.min(796, parent.width - 228); height: 76 + 552; radius: 8; color: theme.surface
-                    border.color: theme.dividerSoft; border.width: 1
-                    Text { x: 20; y: 20; textFormat: Text.PlainText; text: eventPage.ev.title || ""; font.family: theme.font; font.pixelSize: 24; font.weight: Font.DemiBold; color: theme.text }
+                    width: Math.min(796, parent.width - 228); height: 76 + 552; radius: 8; color: root.th.surface
+                    border.color: root.th.dividerSoft; border.width: 1
+                    Text { x: 20; y: 20; textFormat: Text.PlainText; text: eventPage.ev.title || ""; font.family: root.th.font; font.pixelSize: 24; font.weight: Font.DemiBold; color: root.th.text }
                     Loader {
                         id: hlLoop
                         x: 0; y: 76; width: parent.width; height: 540
@@ -3298,10 +3317,10 @@ Rectangle {
                     Image { anchors.horizontalCenter: parent.horizontalCenter; width: 157; height: 128; source: { backend.emoticonsVersion; return backend.picture(root.cdn + "v2/ai-video-record-l-standard.svg") }
                         sourceSize: Qt.size(314, 256); asynchronous: true }
                     Item { width: 1; height: 24 }
-                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("No AI highlights yet"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold; color: theme.text }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("No AI highlights yet"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold; color: root.th.text }
                     Item { width: 1; height: 8 }
                     Text { anchors.horizontalCenter: parent.horizontalCenter; width: 400; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
-                           text: qsTr("Check back after the event has ended to generate them and share with attendees."); font.family: theme.font; font.pixelSize: 14; color: theme.textStrong }
+                           text: qsTr("Check back after the event has ended to generate them and share with attendees."); font.family: root.th.font; font.pixelSize: 14; color: root.th.textStrong }
                     Item { width: 1; height: 16 }
                     Btn { anchors.horizontalCenter: parent.horizontalCenter; outlined: true; height: 32; text: qsTr("Select from OneDrive"); usable: !!root.current && root.current.state !== "Draft"; onClicked: root.openHlOdsp() }
                 }
@@ -3470,9 +3489,9 @@ Rectangle {
         property bool open: true
         default property alias content: psBody.data
         width: pageCol.width; height: open ? psBody.y + psBody.childrenRect.height + 24 : 92
-        FluentSurface { anchors.fill: parent; depth: 2; radius: 16; color: theme.surface }
-        Text { x: 24; y: 32; textFormat: Text.PlainText; text: ps.title; font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text }
-        FluentIcon { x: parent.width - 44; y: 36; name: ps.open ? "chevron-up-20" : "chevron-down-20"; size: 20; color: theme.textStrong }
+        FluentSurface { anchors.fill: parent; depth: 2; radius: 16; color: root.th.surface }
+        Text { x: 24; y: 32; textFormat: Text.PlainText; text: ps.title; font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text }
+        FluentIcon { x: parent.width - 44; y: 36; name: ps.open ? "chevron-up-20" : "chevron-down-20"; size: 20; color: root.th.textStrong }
         Item { x: 24; y: 24; width: parent.width - 48; height: 44
                TapHandler { onTapped: ps.open = !ps.open }
                Accessible.role: Accessible.Button; Accessible.name: ps.title }
@@ -3491,50 +3510,52 @@ Rectangle {
         Item {
             width: parent.width; height: 32
             Repeater { model: pt.headers
-                Text { required property var modelData; required property int index; x: 8 + index * 325; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: modelData; font.family: theme.font; font.pixelSize: 14; color: theme.text } }
+                Text { required property var modelData; required property int index; x: 8 + index * 325; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: modelData; font.family: root.th.font; font.pixelSize: 14; color: root.th.text } }
         }
-        Rectangle { width: parent.width; height: 1; color: theme.divider }
+        Rectangle { width: parent.width; height: 1; color: root.th.divider }
         Repeater {
             model: pt.people
             Column {
+                id: peopleRow
                 required property var modelData
                 width: pt.width
                 Item {
                     width: parent.width; height: 44
-                    Avatar { x: 8; anchors.verticalCenter: parent.verticalCenter; size: 28; name: parent.parent.modelData.name; photoId: parent.parent.modelData.user_type === "Room" || parent.parent.modelData.userType === "Room" ? "" : (parent.parent.modelData.mri || "") }
-                    Text { x: 51; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parent.modelData.name; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-                    Text { x: 333; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parent.modelData.email; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Avatar { x: 8; anchors.verticalCenter: parent.verticalCenter; size: 28; name: peopleRow.modelData.name; photoId: peopleRow.modelData.user_type === "Room" || peopleRow.modelData.userType === "Room" ? "" : (peopleRow.modelData.mri || "") }
+                    Text { x: 51; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: peopleRow.modelData.name; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+                    Text { x: 333; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: peopleRow.modelData.email; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                 }
-                Rectangle { width: parent.width; height: 1; color: theme.divider }
+                Rectangle { width: parent.width; height: 1; color: root.th.divider }
             }
         }
         Repeater {
             model: pt.rows
             Column {
+                id: emailRow
                 required property var modelData
                 width: pt.width
                 Item {
                     width: parent.width; height: 44
-                    Text { x: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parent.modelData[0]; font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                    Text { visible: parent.parent.modelData[3] !== "EventAttendeeReminder"; x: 333; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parent.modelData[1]; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Text { x: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: emailRow.modelData[0]; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+                    Text { visible: emailRow.modelData[3] !== "EventAttendeeReminder"; x: 333; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: emailRow.modelData[1]; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                     // The reminder's timing is a brand link with a clock.
                     Row {
-                        visible: pt.actions && parent.parent.modelData[3] === "EventAttendeeReminder"
+                        visible: pt.actions && emailRow.modelData[3] === "EventAttendeeReminder"
                         x: 333; anchors.verticalCenter: parent.verticalCenter; spacing: 4
-                        FluentIcon { name: "clock-20"; size: 16; color: theme.brandForeground1; anchors.verticalCenter: parent.verticalCenter }
-                        Text { textFormat: Text.PlainText; text: parent.parent.parent.modelData[1]; font.family: theme.font; font.pixelSize: 14; color: theme.brandForeground1; anchors.verticalCenter: parent.verticalCenter }
+                        FluentIcon { name: "clock-20"; size: 16; color: root.th.brandForeground1; anchors.verticalCenter: parent.verticalCenter }
+                        Text { textFormat: Text.PlainText; text: emailRow.modelData[1]; font.family: root.th.font; font.pixelSize: 14; color: root.th.brandForeground1; anchors.verticalCenter: parent.verticalCenter }
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: emailTiming.openFor(parent.parent.parent.modelData[2]) }
+                        TapHandler { onTapped: emailTiming.openFor(emailRow.modelData[2]) }
                         Accessible.role: Accessible.Button; Accessible.name: qsTr("Edit timing")
                     }
                     Row {
                         visible: pt.actions
                         anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: 16
-                        Btn { icon: "eye-20"; text: qsTr("Preview"); Accessible.name: qsTr("Preview email"); onClicked: emailEditor.openFor(parent.parent.parent.modelData[2], parent.parent.parent.modelData[3], true) }
-                        Btn { visible: !!root.eventsPolicy.emailEditing; outlined: true; icon: "edit-20"; text: qsTr("Edit"); Accessible.name: qsTr("Edit email"); onClicked: emailEditor.openFor(parent.parent.parent.modelData[2], parent.parent.parent.modelData[3], false) }
+                        Btn { icon: "eye-20"; text: qsTr("Preview"); Accessible.name: qsTr("Preview email"); onClicked: emailEditor.openFor(emailRow.modelData[2], emailRow.modelData[3], true) }
+                        Btn { visible: !!root.eventsPolicy.emailEditing; outlined: true; icon: "edit-20"; text: qsTr("Edit"); Accessible.name: qsTr("Edit email"); onClicked: emailEditor.openFor(emailRow.modelData[2], emailRow.modelData[3], false) }
                     }
                 }
-                Rectangle { width: parent.width; height: 1; color: theme.divider }
+                Rectangle { width: parent.width; height: 1; color: root.th.divider }
             }
         }
     }
@@ -3553,7 +3574,7 @@ Rectangle {
         modal: true; padding: 0
         x: (parent.width - width) / 2; y: Math.max(16, (parent.height - height) / 2)
         width: 600; height: Math.min(edCol.implicitHeight + 48, parent.height - 32)
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+        background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         property string templateId: ""
         property string type: ""
         property bool preview: false
@@ -3575,13 +3596,13 @@ Rectangle {
         function chip(key) {
             const label = labels[key] || key
             const k = Object.assign({}, keyOf); k[label] = key; keyOf = k
-            return "<span style=\"background-color:" + theme.pick("#FAFAFA", "#292929", "#000000") + ";\">⁠" + label + "⁠</span>"
+            return "<span style=\"background-color:" + root.th.pick("#FAFAFA", "#292929", "#000000") + ";\">⁠" + label + "⁠</span>"
         }
         // The service's HTML is indented: its spaces aren't text.
         function toEditor(html) { return (html || "").replace(/>\s+</g, "><").replace(/[ \t\r\n]{2,}/g, " ").replace(/\{\{\s*([A-Za-z]+)\s*\}\}/g, (m, k) => chip(k)) }
         // Tokens back to {{key}}, without the chip's shading.
         function fromEditor(html) {
-            const shade = theme.pick("#FAFAFA", "#292929", "#000000")
+            const shade = root.th.pick("#FAFAFA", "#292929", "#000000")
             return html.split("background-color:" + shade + ";").join("").replace(/⁠([^⁠]*)⁠/g, (m, l) => "{{" + (keyOf[l] || l) + "}}")
         }
         function sample(html) {
@@ -3591,8 +3612,8 @@ Rectangle {
             const tenant = ((t && t.footer) || "").replace(/<[^>]*>/g, " ").trim().split(/ This event| This /)[0]
             // (The description and footer come sanitized from the engine, so
             // their text without tags is escaped text; names are escaped.)
-            const v = { eventName: theme.esc(ev.title || ""), dateTime: when, eventDateTimeRange: when, eventDescription: (ev.description || "").replace(/<[^>]*>/g, ""),
-                        eventOrganizerName: theme.esc(org.name || ""), eventOrganization: tenant, eventOrganizationName: tenant, firstName: qsTr("Attendee First Name"), lastName: qsTr("Attendee Last Name"), eventInviteCard: "" }
+            const v = { eventName: root.th.esc(ev.title || ""), dateTime: when, eventDateTimeRange: when, eventDescription: (ev.description || "").replace(/<[^>]*>/g, ""),
+                        eventOrganizerName: root.th.esc(org.name || ""), eventOrganization: tenant, eventOrganizationName: tenant, firstName: qsTr("Attendee First Name"), lastName: qsTr("Attendee Last Name"), eventInviteCard: "" }
             return (html || "").replace(/\{\{\s*([A-Za-z]+)\s*\}\}/g, (m, k) => "<span style=\"background-color:#FDF6E3;\">" + (v[k] !== undefined ? v[k] : k) + "</span>")
         }
         function openFor(id, kind, asPreview) {
@@ -3605,7 +3626,7 @@ Rectangle {
                 t = v
                 edSubject.text = v.subject || ""; edSender.text = v.senderName || ""
                 // (Sanitized again after the token chips go in: TASK-0582.)
-                edBody.text = ""; edRich.importHtml(backend.safeRichHtml(toEditor(v.body || "")), theme.text)
+                edBody.text = ""; edRich.importHtml(backend.safeRichHtml(toEditor(v.body || "")), root.th.text)
             })
         }
         function bodyHtml() { return fromEditor(edRich.exportHtml()) }
@@ -3620,7 +3641,7 @@ Rectangle {
                 if (!v.error) { emailEditor.close(); root.loadPeopleTab() }
             })
         }
-        component EdLabel: Text { font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text; height: 20 }
+        component EdLabel: Text { font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text; height: 20 }
         component EdField: Rectangle {
             id: ef
             property alias text: efIn.text
@@ -3628,11 +3649,11 @@ Rectangle {
             property string placeholder
             property bool usable: true
             height: 32; radius: 4
-            color: usable ? theme.input : theme.bgDisabled
-            border.color: efIn.activeFocus ? theme.brand : theme.stroke; border.width: usable ? 1 : 0
+            color: usable ? root.th.input : root.th.bgDisabled
+            border.color: efIn.activeFocus ? root.th.brand : root.th.stroke; border.width: usable ? 1 : 0
             TextInput { id: efIn; x: 10; width: parent.width - 20; anchors.verticalCenter: parent.verticalCenter; enabled: ef.usable; clip: true; selectByMouse: true
-                        font.family: theme.font; font.pixelSize: 14; color: ef.usable ? theme.text : theme.disabledStrong
-                        Text { visible: !parent.text && !parent.activeFocus; textFormat: Text.PlainText; text: ef.placeholder; font: parent.font; color: theme.textSecondary } }
+                        font.family: root.th.font; font.pixelSize: 14; color: ef.usable ? root.th.text : root.th.disabledStrong
+                        Text { visible: !parent.text && !parent.activeFocus; textFormat: Text.PlainText; text: ef.placeholder; font: parent.font; color: root.th.textSecondary } }
         }
         contentItem: Flickable {
             contentHeight: edCol.implicitHeight + 48; clip: true
@@ -3642,18 +3663,18 @@ Rectangle {
                 id: edCol
                 x: 24; y: 24; width: parent.width - 48; spacing: 12
                 Item { width: parent.width; height: 28
-                    Text { text: emailEditor.preview ? qsTr("Preview") : qsTr("Edit email template"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text }
+                    Text { text: emailEditor.preview ? qsTr("Preview") : qsTr("Edit email template"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text }
                     Btn { anchors.right: parent.right; icon: "dismiss-20"; text: ""; pad: 6; onClicked: emailEditor.close(); Accessible.name: qsTr("Close") } }
                 // Teams' domain banners.
                 Rectangle {
                     visible: emailEditor.status === "BodyNotEditable" || emailEditor.status === "Indeterminate"
                     width: parent.width; height: visible ? bannerText.implicitHeight + 16 : 0; radius: 4
-                    color: emailEditor.status === "Indeterminate" ? theme.pick("#FDF3F4", "#3B2326", "#000000") : theme.pick("#F5F5F5", "#292929", "#000000")
-                    Text { id: bannerText; x: 12; y: 8; width: parent.width - 24; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 14; color: theme.text
+                    color: emailEditor.status === "Indeterminate" ? root.th.pick("#FDF3F4", "#3B2326", "#000000") : root.th.pick("#F5F5F5", "#292929", "#000000")
+                    Text { id: bannerText; x: 12; y: 8; width: parent.width - 24; wrapMode: Text.Wrap; font.family: root.th.font; font.pixelSize: 14; color: root.th.text
                            text: emailEditor.status === "Indeterminate" ? qsTr("Editing isn't available because we couldn't fetch your org's email domain for M365 notifications. Try again or check back later.")
                                                                        : qsTr("Editing isn't available because your org hasn't finished setting up your email domain for M365 notifications yet. Contact your admin for help.") }
                 }
-                Text { visible: !emailEditor.t; text: qsTr("Loading..."); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+                Text { visible: !emailEditor.t; text: qsTr("Loading..."); font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary }
                 // ---- Edit ----
                 Column {
                     visible: !emailEditor.preview && !!emailEditor.t
@@ -3671,29 +3692,29 @@ Rectangle {
                         EdLabel { text: qsTr("Email subject") + " *" }
                         EdField { id: edSubject; width: parent.width; placeholder: qsTr("Enter subject"); usable: emailEditor.editable; input.Accessible.name: qsTr("Email subject")
                                   input.onActiveFocusChanged: if (!input.activeFocus) emailEditor.subjectTouched = true }
-                        Text { visible: emailEditor.subjectTouched && !edSubject.text.trim(); text: qsTr("Email subject is required"); font.family: theme.font; font.pixelSize: 12; color: theme.danger } }
+                        Text { visible: emailEditor.subjectTouched && !edSubject.text.trim(); text: qsTr("Email subject is required"); font.family: root.th.font; font.pixelSize: 12; color: root.th.danger } }
                     Column { width: parent.width; spacing: 4
                         EdLabel { text: qsTr("Cover image") }
                         Rectangle {
                             width: parent.width; height: Math.round(width * 0.25); radius: 4; clip: true
-                            color: theme.pick("#F0F0F0", "#1F1F1F", "#000000"); border.color: theme.divider; border.width: 1
+                            color: root.th.pick("#F0F0F0", "#1F1F1F", "#000000"); border.color: root.th.divider; border.width: 1
                             Image { anchors.fill: parent; anchors.margins: 1; fillMode: Image.PreserveAspectCrop; source: { backend.emoticonsVersion; return emailEditor.th.promoImage ? backend.cardImage(emailEditor.th.promoImage) : "" }
                                 asynchronous: true; visible: status === Image.Ready }
-                            Text { anchors.centerIn: parent; visible: !emailEditor.th.promoImage; text: qsTr("No banner image"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                            Text { anchors.centerIn: parent; visible: !emailEditor.th.promoImage; text: qsTr("No banner image"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
                         } }
                     Column { spacing: 4
                         EdLabel { text: qsTr("Logo") }
                         Rectangle {
                             width: 50; height: 50; radius: 4; clip: true
-                            color: theme.pick("#F0F0F0", "#1F1F1F", "#000000"); border.color: theme.divider; border.width: 1
+                            color: root.th.pick("#F0F0F0", "#1F1F1F", "#000000"); border.color: root.th.divider; border.width: 1
                             Image { anchors.fill: parent; anchors.margins: 1; fillMode: Image.PreserveAspectFit; source: { backend.emoticonsVersion; return emailEditor.th.logoImage ? backend.cardImage(emailEditor.th.logoImage) : "" }
                                 asynchronous: true; visible: status === Image.Ready }
-                            Text { anchors.centerIn: parent; visible: !emailEditor.th.logoImage; text: qsTr("No logo"); font.family: theme.font; font.pixelSize: 10; color: theme.textSecondary }
+                            Text { anchors.centerIn: parent; visible: !emailEditor.th.logoImage; text: qsTr("No logo"); font.family: root.th.font; font.pixelSize: 10; color: root.th.textSecondary }
                         } }
                     Column { width: parent.width; spacing: 4
                         EdLabel { text: qsTr("Email body") + " *" }
                         Rectangle {
-                            width: parent.width; height: 260; radius: 4; color: theme.input; border.color: theme.stroke; border.width: 1
+                            width: parent.width; height: 260; radius: 4; color: root.th.input; border.color: root.th.stroke; border.width: 1
                             enabled: emailEditor.editable && emailEditor.bodyEditable; opacity: enabled ? 1 : 0.6
                             property var rs: ({})
                             FormatBar {
@@ -3731,56 +3752,56 @@ Rectangle {
                                     id: edBody
                                     width: parent.width
                                     textFormat: TextEdit.RichText
-                                    wrapMode: TextEdit.Wrap; font.family: theme.font; font.pixelSize: 14; color: theme.text; selectByMouse: true
-                                    selectionColor: theme.selectionFill; selectedTextColor: theme.text
+                                    wrapMode: TextEdit.Wrap; font.family: root.th.font; font.pixelSize: 14; color: root.th.text; selectByMouse: true
+                                    selectionColor: root.th.selectionFill; selectedTextColor: root.th.text
                                     onCursorPositionChanged: parent.parent.rs = JSON.parse(edRich.state(cursorPosition) || "{}")
                                     RichText { id: edRich }
-                                    Text { visible: edBody.length === 0 && !edBody.activeFocus; text: qsTr("Enter email body"); font: edBody.font; color: theme.textSecondary }
+                                    Text { visible: edBody.length === 0 && !edBody.activeFocus; text: qsTr("Enter email body"); font: edBody.font; color: root.th.textSecondary }
                                     Accessible.role: Accessible.EditableText
                                     Accessible.name: qsTr("Email body")
                                 }
                             }
                         }
-                        Text { visible: emailEditor.subjectTouched && emailEditor.bodyEmpty; text: qsTr("Email body is required"); font.family: theme.font; font.pixelSize: 12; color: theme.danger } }
+                        Text { visible: emailEditor.subjectTouched && emailEditor.bodyEmpty; text: qsTr("Email body is required"); font.family: root.th.font; font.pixelSize: 12; color: root.th.danger } }
                     Column { width: parent.width; spacing: 4
                         EdLabel { text: qsTr("Email footer") }
                         EdField { width: parent.width; usable: false; text: emailEditor.t ? (emailEditor.t.footer || "").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim() : "" }
-                        Text { text: qsTr("This is set by your IT admin."); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary } }
+                        Text { text: qsTr("This is set by your IT admin."); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary } }
                 }
                 // ---- Preview ----
                 Column {
                     visible: emailEditor.preview && !!emailEditor.t
                     width: parent.width; spacing: 12
                     Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: (emailEditor.t && emailEditor.t.subject) ? emailEditor.sample(emailEditor.t.subject).replace(/<[^>]*>/g, "") : root.emailLabel(emailEditor.type)
-                           font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text }
+                           font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text }
                     Row { spacing: 8
                         Avatar { size: 32; name: (emailEditor.t && emailEditor.t.senderName) || qsTr("Event Organizer") }
                         Column { anchors.verticalCenter: parent.verticalCenter
-                            Row { Text { textFormat: Text.PlainText; text: (emailEditor.t && emailEditor.t.senderName) || qsTr("Event Organizer"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-                                  Text { textFormat: Text.PlainText; text: " <" + ((emailEditor.t && emailEditor.t.senderEmail) || "noreply@microsoft.com") + ">"; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary } }
-                            Text { text: qsTr("To: Recipient"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary } } }
+                            Row { Text { textFormat: Text.PlainText; text: (emailEditor.t && emailEditor.t.senderName) || qsTr("Event Organizer"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+                                  Text { textFormat: Text.PlainText; text: " <" + ((emailEditor.t && emailEditor.t.senderEmail) || "noreply@microsoft.com") + ">"; font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary } }
+                            Text { text: qsTr("To: Recipient"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary } } }
                     Rectangle {
                         width: parent.width; height: Math.round(width / 3); radius: 4; clip: true
-                        color: "transparent"; border.color: emailEditor.th.promoImage ? "transparent" : theme.stroke; border.width: 1
+                        color: "transparent"; border.color: emailEditor.th.promoImage ? "transparent" : root.th.stroke; border.width: 1
                         Image { anchors.fill: parent; fillMode: Image.PreserveAspectCrop; source: { backend.emoticonsVersion; return emailEditor.th.promoImage ? backend.cardImage(emailEditor.th.promoImage) : "" }
                             asynchronous: true }
-                        Text { anchors.centerIn: parent; visible: !emailEditor.th.promoImage; horizontalAlignment: Text.AlignHCenter; text: qsTr("Event Banner Image\n(Appears here in actual email)"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                        Text { anchors.centerIn: parent; visible: !emailEditor.th.promoImage; horizontalAlignment: Text.AlignHCenter; text: qsTr("Event Banner Image\n(Appears here in actual email)"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
                     }
                     Image { visible: !!emailEditor.th.logoImage; width: 50; height: 50; fillMode: Image.PreserveAspectFit; source: { backend.emoticonsVersion; return emailEditor.th.logoImage ? backend.cardImage(emailEditor.th.logoImage) : "" } }
                     Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.RichText; text: backend.safeRichHtml(emailEditor.sample(emailEditor.t ? emailEditor.t.body : ""))
-                           font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                    Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.RichText; text: emailEditor.t ? (emailEditor.t.footer || "") : ""; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                           font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+                    Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.RichText; text: emailEditor.t ? (emailEditor.t.footer || "") : ""; font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
                     Row { spacing: 6
-                        FluentIcon { name: "info-16"; size: 16; color: theme.textSecondary }
-                        Text { width: edCol.width - 30; wrapMode: Text.Wrap; text: qsTr("The design seen by your recipients may not look like this preview, depending on their email service and device."); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary } }
+                        FluentIcon { name: "info-16"; size: 16; color: root.th.textSecondary }
+                        Text { width: edCol.width - 30; wrapMode: Text.Wrap; text: qsTr("The design seen by your recipients may not look like this preview, depending on their email service and device."); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary } }
                 }
                 // The buttons.
                 Item {
                     width: parent.width; height: 32
                     Row { visible: emailEditor.editable
                         spacing: 4; anchors.verticalCenter: parent.verticalCenter
-                        FluentIcon { name: emailEditor.preview ? "edit-20" : "eye-20"; size: 20; color: theme.brandForeground1; anchors.verticalCenter: parent.verticalCenter }
-                        Text { text: emailEditor.preview ? qsTr("Edit email") : qsTr("Preview"); font.family: theme.font; font.pixelSize: 14; color: theme.brandForeground1; anchors.verticalCenter: parent.verticalCenter }
+                        FluentIcon { name: emailEditor.preview ? "edit-20" : "eye-20"; size: 20; color: root.th.brandForeground1; anchors.verticalCenter: parent.verticalCenter }
+                        Text { text: emailEditor.preview ? qsTr("Edit email") : qsTr("Preview"); font.family: root.th.font; font.pixelSize: 14; color: root.th.brandForeground1; anchors.verticalCenter: parent.verticalCenter }
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: { if (!emailEditor.preview && emailEditor.t) emailEditor.t = Object.assign({}, emailEditor.t, { subject: edSubject.text, body: emailEditor.bodyHtml(), senderName: edSender.text }); emailEditor.preview = !emailEditor.preview } } }
                     Row {
@@ -3802,7 +3823,7 @@ Rectangle {
         modal: true; padding: 24
         x: (parent.width - width) / 2; y: (parent.height - height) / 2
         width: 480
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+        background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         property string templateId: ""
         property var t: null
         property int amount: 1
@@ -3820,16 +3841,16 @@ Rectangle {
         contentItem: Column {
             spacing: 16
             Item { width: parent.width; height: 28
-                Text { text: qsTr("Send event reminder"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text }
+                Text { text: qsTr("Send event reminder"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text }
                 Btn { anchors.right: parent.right; icon: "dismiss-20"; text: ""; pad: 6; onClicked: emailTiming.close(); Accessible.name: qsTr("Close") } }
-            Text { visible: emailTiming.locked; width: parent.width; wrapMode: Text.Wrap; text: qsTr("Reminder timing cannot be changed because the event starts in less than an hour."); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+            Text { visible: emailTiming.locked; width: parent.width; wrapMode: Text.Wrap; text: qsTr("Reminder timing cannot be changed because the event starts in less than an hour."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
             Row {
                 spacing: 8; enabled: !emailTiming.locked; opacity: enabled ? 1 : 0.5
                 ComboBox { width: 80; model: emailTiming.unit === "days" ? [1] : Array.from({ length: 23 }, (x, i) => i + 1); currentIndex: Math.max(0, emailTiming.amount - 1)
                            onActivated: i => emailTiming.amount = i + 1; Accessible.name: qsTr("Reminder amount") }
                 ComboBox { width: 100; model: [qsTr("Hours"), qsTr("Days")]; currentIndex: emailTiming.unit === "days" ? 1 : 0
                            onActivated: i => { emailTiming.unit = i === 1 ? "days" : "hours"; emailTiming.amount = 1 }; Accessible.name: qsTr("Reminder unit") }
-                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("before the event starts."); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("before the event starts."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
             }
             Row {
                 anchors.right: parent.right; spacing: 8
@@ -3875,7 +3896,7 @@ Rectangle {
         modal: true; padding: 24; topPadding: 12
         x: (parent.width - width) / 2; y: Math.max(16, (parent.height - height) / 2)
         width: 722
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+        background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         readonly property var swatches: [[qsTr("Default"), "#5B5FC7"], [qsTr("Red"), "#B82F41"], [qsTr("Orange"), "#FFA08F"], [qsTr("Yellow"), "#FFBA82"], [qsTr("Green"), "#9DE3CB"],
                                          [qsTr("Teal"), "#9EE5DE"], [qsTr("Blue"), "#257ACC"], [qsTr("Pink"), "#D13B6D"], [qsTr("Grey"), "#F0F0F0"]]
         property var th: ({})
@@ -3954,10 +3975,10 @@ Rectangle {
             property string text
             signal clicked()
             height: 32; width: text ? rbRow.implicitWidth + 24 : 32; radius: 16
-            color: rbh.hovered ? theme.menuHover : theme.surface; border.color: theme.stroke; border.width: 1
+            color: rbh.hovered ? root.th.menuHover : root.th.surface; border.color: root.th.stroke; border.width: 1
             Row { id: rbRow; anchors.centerIn: parent; spacing: 6
-                FluentIcon { name: rb.icon; size: 20; color: theme.textStrong; anchors.verticalCenter: parent.verticalCenter }
-                Text { visible: !!rb.text; textFormat: Text.PlainText; text: rb.text; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text; anchors.verticalCenter: parent.verticalCenter } }
+                FluentIcon { name: rb.icon; size: 20; color: root.th.textStrong; anchors.verticalCenter: parent.verticalCenter }
+                Text { visible: !!rb.text; textFormat: Text.PlainText; text: rb.text; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text; anchors.verticalCenter: parent.verticalCenter } }
             HoverHandler { id: rbh; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: rb.clicked() }
             Accessible.role: Accessible.Button; Accessible.name: rb.text
@@ -3966,23 +3987,23 @@ Rectangle {
             spacing: 0
             width: branding.availableWidth
             Item { width: parent.width; height: 44
-                Text { y: 12; text: branding.view === "main" ? qsTr("Branding") : qsTr("Edit image"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text }
+                Text { y: 12; text: branding.view === "main" ? qsTr("Branding") : qsTr("Edit image"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text }
                 Btn { anchors.right: parent.right; y: 6; icon: "dismiss-20"; text: ""; pad: 6; onClicked: branding.close(); Accessible.name: qsTr("Close dialog") } }
             // ---- main ----
             Column {
                 visible: branding.view === "main"
                 width: parent.width; spacing: 16
                 Row { spacing: 6
-                    Text { width: Math.min(implicitWidth, branding.availableWidth - 30); wrapMode: Text.Wrap; text: qsTr("Choose a PNG or JPG file (max 5 MB). For best results, image ratio should be at least 796 x 265 pixels."); font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                    FluentIcon { name: "info-16"; size: 16; color: theme.textStrong
+                    Text { width: Math.min(implicitWidth, branding.availableWidth - 30); wrapMode: Text.Wrap; text: qsTr("Choose a PNG or JPG file (max 5 MB). For best results, image ratio should be at least 796 x 265 pixels."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+                    FluentIcon { name: "info-16"; size: 16; color: root.th.textStrong
                         ToolTip.visible: infoHover.hovered; ToolTip.text: qsTr("The images you upload will be hosted in a publicly available CDN.")
                         HoverHandler { id: infoHover }
                         Accessible.role: Accessible.Button; Accessible.name: qsTr("Public CDN hosting more information") } }
                 Column { width: parent.width; spacing: 8
-                    Text { text: qsTr("Cover image"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                    Text { text: qsTr("Cover image"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
                     Rectangle {
                         width: parent.width; height: Math.round(width / 3); radius: 8; clip: true
-                        color: theme.pick("#F0F0F0", "#1F1F1F", "#000000")
+                        color: root.th.pick("#F0F0F0", "#1F1F1F", "#000000")
                         Image { anchors.fill: parent; fillMode: Image.PreserveAspectFit; source: branding.coverSource; asynchronous: true; cache: false }
                         RoundBtn { visible: !!branding.coverSource; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 8; icon: "image-edit-20"; text: qsTr("Edit image"); onClicked: branding.editCurrent("cover") }
                         Btn { visible: !branding.coverSource; anchors.centerIn: parent; opacity: 0.7; icon: "arrow-upload-20"; text: qsTr("Upload image"); onClicked: branding.pick("cover") }
@@ -3990,39 +4011,40 @@ Rectangle {
                 Row {
                     spacing: 24
                     Column { spacing: 8
-                        Text { text: qsTr("Logo"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                        Text { text: qsTr("Logo"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
                         Rectangle {
                             width: 90; height: 90; radius: 4; clip: true
-                            color: theme.pick("#F0F0F0", "#1F1F1F", "#000000"); border.color: theme.divider; border.width: 1
+                            color: root.th.pick("#F0F0F0", "#1F1F1F", "#000000"); border.color: root.th.divider; border.width: 1
                             Image { anchors.fill: parent; anchors.margins: 1; fillMode: Image.PreserveAspectFit; source: branding.logoSource; asynchronous: true; cache: false }
                             RoundBtn { visible: !!branding.logoSource; anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 4; icon: "image-edit-20"; onClicked: branding.editCurrent("logo"); Accessible.name: qsTr("Edit image") }
                             RoundBtn { visible: !branding.logoSource; anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 6; icon: "arrow-upload-20"; onClicked: branding.pick("logo"); Accessible.name: qsTr("Upload logo") }
                         } }
                     Column { spacing: 8
-                        Text { text: qsTr("Theme color"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                        Text { text: qsTr("Theme color"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
                         Row { spacing: 18
                             Repeater { model: branding.swatches
                                 Item {
+                                    id: swatch
                                     required property var modelData
                                     width: 40; height: 48
                                     Rectangle {
                                         width: 40; height: 40; radius: 20
                                         gradient: Gradient {
-                                            GradientStop { position: 0; color: Qt.lighter(modelData[1], 1.25) }
-                                            GradientStop { position: 1; color: Qt.darker(modelData[1], 1.1) }
+                                            GradientStop { position: 0; color: Qt.lighter(swatch.modelData[1], 1.25) }
+                                            GradientStop { position: 1; color: Qt.darker(swatch.modelData[1], 1.1) }
                                         }
-                                        border.color: theme.dividerSoft; border.width: modelData[0] === qsTr("Grey") ? 1 : 0
+                                        border.color: root.th.dividerSoft; border.width: swatch.modelData[0] === qsTr("Grey") ? 1 : 0
                                     }
-                                    Rectangle { visible: branding.color.toUpperCase() === modelData[1].toUpperCase(); y: 44; width: 40; height: 4; radius: 2; color: theme.brand }
+                                    Rectangle { visible: branding.color.toUpperCase() === swatch.modelData[1].toUpperCase(); y: 44; width: 40; height: 4; radius: 2; color: root.th.brand }
                                     HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                    TapHandler { onTapped: branding.color = modelData[1] }
+                                    TapHandler { onTapped: branding.color = swatch.modelData[1] }
                                     ToolTip.visible: swh.hovered; ToolTip.text: modelData[0]
                                     HoverHandler { id: swh }
                                     Accessible.role: Accessible.RadioButton; Accessible.name: modelData[0]; Accessible.checked: branding.color.toUpperCase() === modelData[1].toUpperCase()
                                 } } } }
                 }
                 Item { width: parent.width; height: 40
-                    Text { visible: !!branding.error; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 260; elide: Text.ElideRight; textFormat: Text.PlainText; text: branding.error; font.family: theme.font; font.pixelSize: 12; color: theme.danger }
+                    Text { visible: !!branding.error; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 260; elide: Text.ElideRight; textFormat: Text.PlainText; text: branding.error; font.family: root.th.font; font.pixelSize: 12; color: root.th.danger }
                     Row { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: 8
                         Btn { outlined: true; text: qsTr("Cancel"); onClicked: branding.close() }
                         Btn { primary: true; usable: !branding.saving; text: branding.saving ? qsTr("Saving...") : qsTr("Save"); onClicked: branding.save() } } }
@@ -4031,12 +4053,12 @@ Rectangle {
             Column {
                 visible: branding.view !== "main"
                 width: parent.width; spacing: 12
-                Text { text: branding.view === "logo" ? qsTr("Logo image") : qsTr("Cover image"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-                Text { width: parent.width; wrapMode: Text.Wrap; font.family: theme.font; font.pixelSize: 14; color: theme.text
+                Text { text: branding.view === "logo" ? qsTr("Logo image") : qsTr("Cover image"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+                Text { width: parent.width; wrapMode: Text.Wrap; font.family: root.th.font; font.pixelSize: 14; color: root.th.text
                        text: branding.view === "logo" ? qsTr("PNG or JPG (max 5 MB). For best results, use a 1:1 image (at least 280×280 px).") : qsTr("PNG or JPG (max 5 MB). For best results, use a 3:1 image (at least 796 × 265 px).") }
                 Rectangle {
                     width: parent.width; height: branding.view === "logo" ? 300 : 287
-                    color: theme.pick("#F0F0F0", "#1F1F1F", "#000000"); clip: true
+                    color: root.th.pick("#F0F0F0", "#1F1F1F", "#000000"); clip: true
                     Item {
                         id: cropBox
                         anchors.centerIn: parent
@@ -4056,7 +4078,7 @@ Rectangle {
                             property real _ly: 0
                         }
                     }
-                    Rectangle { anchors.fill: cropBox; color: "transparent"; border.color: theme.textOnBrand; border.width: 2 }
+                    Rectangle { anchors.fill: cropBox; color: "transparent"; border.color: root.th.textOnBrand; border.width: 2 }
                 }
                 Row {
                     spacing: 12
@@ -4088,17 +4110,17 @@ Rectangle {
         modal: true; padding: 24
         x: (parent.width - width) / 2; y: (parent.height - height) / 2
         width: 722
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+        background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         property var ev: ({})
         property bool busy: false
         function openFor(e) { ev = e || {}; tName.text = ev.title || ""; tDesc.text = ""; busy = false; open() }
         contentItem: Column {
             spacing: 0
             Item { width: parent.width; height: 31
-                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Save this event as a template?"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
+                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Save this event as a template?"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text }
                 Btn { anchors.right: parent.right; icon: "dismiss-20"; text: ""; pad: 6; onClicked: templateDialog.close(); Accessible.name: qsTr("Close dialog") } }
             Item { width: 1; height: 16 }
-            Text { text: qsTr("We'll save everything except the date and time for you to use again."); font.family: theme.font; font.pixelSize: 12; color: theme.textStrong }
+            Text { text: qsTr("We'll save everything except the date and time for you to use again."); font.family: root.th.font; font.pixelSize: 12; color: root.th.textStrong }
             Item { width: 1; height: 24 }
             Rectangle {
                 width: parent.width; height: 219; radius: 8; clip: true; color: templateDialog.ev.primary_color || "#5B5FC7"
@@ -4107,17 +4129,17 @@ Rectangle {
             }
             Item { width: 1; height: 20 }
             Row { spacing: 2
-                Text { text: qsTr("Name"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
-                Text { text: "*"; font.family: theme.font; font.pixelSize: 14; color: theme.redForeground3 } }
+                Text { text: qsTr("Name"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+                Text { text: "*"; font.family: root.th.font; font.pixelSize: 14; color: root.th.redForeground3 } }
             Item { width: 1; height: 4 }
-            Rectangle { width: parent.width; height: 32; radius: 4; color: theme.inputFilled
-                TextInput { id: tName; x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter; font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true; selectByMouse: true; Accessible.name: qsTr("Name") } }
+            Rectangle { width: parent.width; height: 32; radius: 4; color: root.th.inputFilled
+                TextInput { id: tName; x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter; font.family: root.th.font; font.pixelSize: 14; color: root.th.text; clip: true; selectByMouse: true; Accessible.name: qsTr("Name") } }
             Item { width: 1; height: 12 }
-            Text { text: qsTr("Description"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+            Text { text: qsTr("Description"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
             Item { width: 1; height: 4 }
-            Rectangle { width: parent.width; height: 80; radius: 4; color: theme.inputFilled
-                TextEdit { id: tDesc; x: 12; y: 8; width: parent.width - 24; height: parent.height - 16; wrapMode: TextEdit.Wrap; font.family: theme.font; font.pixelSize: 14; color: theme.text; selectByMouse: true
-                    Text { visible: !tDesc.text; text: qsTr("Type some details about this template"); font: tDesc.font; color: theme.textSecondary }
+            Rectangle { width: parent.width; height: 80; radius: 4; color: root.th.inputFilled
+                TextEdit { id: tDesc; x: 12; y: 8; width: parent.width - 24; height: parent.height - 16; wrapMode: TextEdit.Wrap; font.family: root.th.font; font.pixelSize: 14; color: root.th.text; selectByMouse: true
+                    Text { visible: !tDesc.text; text: qsTr("Type some details about this template"); font: tDesc.font; color: root.th.textSecondary }
                     Accessible.name: qsTr("Description") } }
             Item { width: 1; height: 30 }
             Btn {
@@ -4149,35 +4171,36 @@ Rectangle {
         modal: true; padding: 24
         x: (parent.width - width) / 2; y: (parent.height - height) / 2
         width: 600
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+        background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         contentItem: Column {
             spacing: 0
             Item { width: parent.width; height: 32
                 Row { anchors.verticalCenter: parent.verticalCenter; spacing: 8
-                    FluentIcon { name: "door-20"; size: 20; color: theme.text; anchors.verticalCenter: parent.verticalCenter }
-                    Text { text: qsTr("Teams rooms options"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text } }
+                    FluentIcon { name: "door-20"; size: 20; color: root.th.text; anchors.verticalCenter: parent.verticalCenter }
+                    Text { text: qsTr("Teams rooms options"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text } }
                 Btn { anchors.right: parent.right; icon: "dismiss-20"; text: ""; pad: 6; onClicked: roomOptions.close(); Accessible.name: qsTr("Close") } }
             Item { width: 1; height: 24 }
             Item { width: parent.width; height: 32
                 Row { x: 8; anchors.verticalCenter: parent.verticalCenter; spacing: 8
-                    FluentIcon { name: "video-person-20"; size: 16; color: theme.textStrong; anchors.verticalCenter: parent.verticalCenter }
-                    Text { text: qsTr("Teams Rooms"); font.family: theme.font; font.pixelSize: 14; color: theme.text } }
+                    FluentIcon { name: "video-person-20"; size: 16; color: root.th.textStrong; anchors.verticalCenter: parent.verticalCenter }
+                    Text { text: qsTr("Teams Rooms"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text } }
                 Row { x: 336; anchors.verticalCenter: parent.verticalCenter; spacing: 8
-                    FluentIcon { name: "people-20"; size: 16; color: theme.textStrong; anchors.verticalCenter: parent.verticalCenter }
-                    Text { text: qsTr("Set up room for"); font.family: theme.font; font.pixelSize: 14; color: theme.text } } }
-            Rectangle { width: parent.width; height: 1; color: theme.divider }
+                    FluentIcon { name: "people-20"; size: 16; color: root.th.textStrong; anchors.verticalCenter: parent.verticalCenter }
+                    Text { text: qsTr("Set up room for"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text } } }
+            Rectangle { width: parent.width; height: 1; color: root.th.divider }
             Repeater {
                 model: form.rooms
                 Column {
+                    id: roomRow
                     required property var modelData
                     width: roomOptions.width - 48
                     Item { width: parent.width; height: 44
-                        Text { x: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parent.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                        Text { x: 8; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: roomRow.modelData.name; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                         Dropdown { x: 336; anchors.verticalCenter: parent.verticalCenter; width: 206; height: 30; accessibleName: qsTr("Set up room for")
                                    options: [["Presenting", qsTr("Presenting")], ["AttendeeViewing", qsTr("Attendee viewing")]]
-                                   label: parent.parent.modelData.roomRole === "AttendeeViewing" ? qsTr("Attendee viewing") : qsTr("Presenting")
-                                   onPicked: v => { const a = form.rooms.map(r => r.email === parent.parent.modelData.email ? Object.assign({}, r, { roomRole: v }) : r); form.rooms = a } } }
-                    Rectangle { width: parent.width; height: 1; color: theme.divider }
+                                   label: roomRow.modelData.roomRole === "AttendeeViewing" ? qsTr("Attendee viewing") : qsTr("Presenting")
+                                   onPicked: v => { const a = form.rooms.map(r => r.email === roomRow.modelData.email ? Object.assign({}, r, { roomRole: v }) : r); form.rooms = a } } }
+                    Rectangle { width: parent.width; height: 1; color: root.th.divider }
                 }
             }
             Item { width: 1; height: 12 }
@@ -4194,16 +4217,16 @@ Rectangle {
         modal: true; padding: 25
         x: (parent.width - width) / 2; y: (parent.height - height) / 2
         width: 900
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+        background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         property var items: []
         function openNow() { open(); root.call("integrations", {}, v => { if (!v.error) items = v.items || [] }) }
         contentItem: Column {
             spacing: 0
             Item { width: parent.width; height: 34
-                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Connect apps and workflows"); font.family: theme.font; font.pixelSize: 28; font.weight: Font.DemiBold; color: theme.text }
+                Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Connect apps and workflows"); font.family: root.th.font; font.pixelSize: 28; font.weight: Font.DemiBold; color: root.th.text }
                 Btn { anchors.right: parent.right; y: -16; icon: "dismiss-20"; text: ""; pad: 6; onClicked: connectApps.close(); Accessible.name: qsTr("Close") } }
             Item { width: 1; height: 15 }
-            Text { text: qsTr("Save time by sharing event data with your favorite apps."); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+            Text { text: qsTr("Save time by sharing event data with your favorite apps."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
             Item { width: 1; height: 16 }
             Flow {
                 width: parent.width; spacing: 17
@@ -4212,14 +4235,14 @@ Rectangle {
                     Rectangle {
                         id: integ
                         required property var modelData
-                        width: 416; height: 142; radius: 8; color: ih.hovered ? theme.menuHover : theme.surface; border.color: theme.stroke; border.width: 1
+                        width: 416; height: 142; radius: 8; color: ih.hovered ? root.th.menuHover : root.th.surface; border.color: root.th.stroke; border.width: 1
                         Row { x: 16; y: 18; spacing: 6
                             Repeater { model: integ.modelData.icons || []
                                 Image { required property var modelData; width: 28; height: 28; source: { backend.emoticonsVersion; return backend.picture(modelData) }
                                     sourceSize: Qt.size(56, 56); asynchronous: true } } }
-                        FluentIcon { x: parent.width - 39; y: 18; name: "open-20"; size: 20; color: theme.text }
-                        Text { x: 16; y: 52; width: parent.width - 32; elide: Text.ElideRight; textFormat: Text.PlainText; text: integ.modelData.name; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-                        Text { x: 16; y: 78; width: parent.width - 32; wrapMode: Text.Wrap; maximumLineCount: 3; textFormat: Text.PlainText; text: integ.modelData.description; font.family: theme.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: theme.textSecondary }
+                        FluentIcon { x: parent.width - 39; y: 18; name: "open-20"; size: 20; color: root.th.text }
+                        Text { x: 16; y: 52; width: parent.width - 32; elide: Text.ElideRight; textFormat: Text.PlainText; text: integ.modelData.name; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+                        Text { x: 16; y: 78; width: parent.width - 32; wrapMode: Text.Wrap; maximumLineCount: 3; textFormat: Text.PlainText; text: integ.modelData.description; font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.textSecondary }
                         HoverHandler { id: ih; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: backend.openExternal(integ.modelData.link) }
                         Accessible.role: Accessible.Button; Accessible.name: integ.modelData.name
@@ -4258,18 +4281,18 @@ Rectangle {
         modal: true; padding: 24
         x: (parent.width - width) / 2; y: (parent.height - height) / 2
         width: 800
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+        background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         property var ev: ({})
         property var people: null
         property bool busy: false
         function openFor(e) { ev = e || {}; people = null; open(); root.call("people", { id: ev.id }, v => { if (!v.error) people = v }) }
         contentItem: Column {
             spacing: 0
-            Text { text: qsTr("Ready to publish your event?"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text; height: 28 }
+            Text { text: qsTr("Ready to publish your event?"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text; height: 28 }
             Item { width: 1; height: 13 }
-            Text { width: 752; wrapMode: Text.Wrap; text: qsTr("Invites will be sent to attendees. You can add more attendees and share the event after it's published."); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+            Text { width: 752; wrapMode: Text.Wrap; text: qsTr("Invites will be sent to attendees. You can add more attendees and share the event after it's published."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
             Item { width: 1; height: 15 }
-            Text { text: qsTr("These settings can’t be changed after publishing"); font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text; height: 22 }
+            Text { text: qsTr("These settings can’t be changed after publishing"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text; height: 22 }
             Item { width: 1; height: 8 }
             Row {
                 spacing: 8
@@ -4277,12 +4300,13 @@ Rectangle {
                     model: [["people-community-20", qsTr("Who can view and join:"), publishDialog.ev.access === "Public" ? qsTr("Public") : publishDialog.ev.inviteOnly ? qsTr("Specific people") : qsTr("Your organization")],
                             ["clipboard-20", qsTr("Registration:"), publishDialog.ev.registration ? qsTr("On") : qsTr("Off")]]
                     Rectangle {
+                        id: pubPill
                         required property var modelData
-                        height: 32; radius: 16; width: pubr.implicitWidth + 24; color: theme.surface; border.color: theme.divider; border.width: 1
+                        height: 32; radius: 16; width: pubr.implicitWidth + 24; color: root.th.surface; border.color: root.th.divider; border.width: 1
                         Row { id: pubr; x: 12; anchors.verticalCenter: parent.verticalCenter; spacing: 6
-                            FluentIcon { name: modelData[0]; size: 20; color: theme.textSecondary }
-                            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: modelData[1]; font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.textSecondary }
-                            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: modelData[2]; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary } }
+                            FluentIcon { name: pubPill.modelData[0]; size: 20; color: root.th.textSecondary }
+                            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pubPill.modelData[1]; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.textSecondary }
+                            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pubPill.modelData[2]; font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary } }
                     }
                 }
             }
@@ -4323,7 +4347,7 @@ Rectangle {
         modal: true; padding: 24
         x: (parent.width - width) / 2; y: (parent.height - height) / 2
         width: 800
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+        background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         property var ev: ({})
         property bool success: false
         property bool discoverable: false
@@ -4350,42 +4374,43 @@ Rectangle {
                 Column {
                     visible: shareDialog.success
                     anchors.horizontalCenter: parent.horizontalCenter
-                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("Success! Your event has been published"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text }
-                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("Help your attendees discover it:"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("Success! Your event has been published"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: qsTr("Help your attendees discover it:"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                 }
-                Text { visible: !shareDialog.success; y: 8; text: qsTr("Help attendees discover this event"); font.family: theme.font; font.pixelSize: 24; font.weight: Font.Bold; color: theme.text }
+                Text { visible: !shareDialog.success; y: 8; text: qsTr("Help attendees discover this event"); font.family: root.th.font; font.pixelSize: 24; font.weight: Font.Bold; color: root.th.text }
                 Btn { anchors.right: parent.right; y: shareDialog.success ? 0 : 8; icon: "dismiss-20"; text: ""; pad: 6; onClicked: shareDialog.close(); Accessible.name: qsTr("Close") }
             }
             // The attendee card.
             Item {
                 id: aCard
                 y: shareDialog.success ? 68 : 56; width: 369; height: 309
-                FluentSurface { anchors.fill: parent; depth: 4; radius: 24; color: theme.surface }
+                FluentSurface { anchors.fill: parent; depth: 4; radius: 24; color: root.th.surface }
                 Rectangle {
                     x: 12; y: 12; width: parent.width - 24; height: 115; radius: 16; clip: true; color: shareDialog.ev.primary_color || "#5B5FC7"
                     Image { anchors.fill: parent; fillMode: Image.PreserveAspectCrop; asynchronous: true
                             source: { backend.emoticonsVersion; return shareDialog.ev.promo_image ? backend.cardImage(shareDialog.ev.promo_image) : "" } }
                 }
-                Text { x: 20; y: 137; width: parent.width - 40; elide: Text.ElideRight; textFormat: Text.PlainText; text: shareDialog.ev.title || ""; font.family: theme.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: theme.text }
+                Text { x: 20; y: 137; width: parent.width - 40; elide: Text.ElideRight; textFormat: Text.PlainText; text: shareDialog.ev.title || ""; font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text }
                 Row {
+                    id: soonRow
                     x: 20; y: 163; spacing: 6; height: 20
                     readonly property string soon: shareDialog.live ? qsTr("Live") : root.soonText(shareDialog.ev.start)
                     Rectangle { visible: !!parent.soon; anchors.verticalCenter: parent.verticalCenter; height: 16; radius: 8; width: sRow.implicitWidth + (shareDialog.live ? 10 : 8)
-                        color: shareDialog.live ? "#D13438" : theme.pick("#E8EBFA", "#2F2F4A", "#000000")
-                        border.width: theme.highContrast ? 1 : 0; border.color: theme.text
+                        color: shareDialog.live ? "#D13438" : root.th.pick("#E8EBFA", "#2F2F4A", "#000000")
+                        border.width: root.th.highContrast ? 1 : 0; border.color: root.th.text
                         Row { id: sRow; x: shareDialog.live ? 4 : 2; anchors.verticalCenter: parent.verticalCenter; spacing: 2
-                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: shareDialog.live ? "record-20" : "clock-12-filled"; size: shareDialog.live ? 10 : 12; color: shareDialog.live ? "#FFFFFF" : theme.brand }
-                            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parent.parent.soon; font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: shareDialog.live ? "#FFFFFF" : theme.brand } } }
-                    Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.whenText(shareDialog.ev.start, shareDialog.ev.end, false); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: shareDialog.live ? "record-20" : "clock-12-filled"; size: shareDialog.live ? 10 : 12; color: shareDialog.live ? "#FFFFFF" : root.th.brand }
+                            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: soonRow.soon; font.family: root.th.font; font.pixelSize: 10; font.weight: Font.DemiBold; color: shareDialog.live ? "#FFFFFF" : root.th.brand } } }
+                    Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.whenText(shareDialog.ev.start, shareDialog.ev.end, false); font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary }
                 }
                 Column {
                     x: 20; y: 193; spacing: 4
                     Row { visible: !!shareDialog.ev.by; spacing: 4
-                        FluentIcon { name: "person-16"; size: 16; color: theme.textSecondary }
-                        Text { textFormat: Text.PlainText; text: root.roleLine(Object.assign({}, shareDialog.ev, { role: "" })); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary } }
+                        FluentIcon { name: "person-16"; size: 16; color: root.th.textSecondary }
+                        Text { textFormat: Text.PlainText; text: root.roleLine(Object.assign({}, shareDialog.ev, { role: "" })); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary } }
                     Row { spacing: 4
-                        FluentIcon { name: "location-20"; size: 16; color: theme.textSecondary }
-                        Text { textFormat: Text.PlainText; text: shareDialog.ev.location || qsTr("Online"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary } }
+                        FluentIcon { name: "location-20"; size: 16; color: root.th.textSecondary }
+                        Text { textFormat: Text.PlainText; text: shareDialog.ev.location || qsTr("Online"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary } }
                 }
                 Row {
                     x: 20; y: 265; spacing: 8
@@ -4395,15 +4420,15 @@ Rectangle {
                           onClicked: { backend.copyText(shareDialog.ev.site_url || ""); root.toast({ text: qsTr("Event page link copied successfully"), intent: "success" }) } }
                 }
             }
-            Text { x: 0; y: aCard.y + aCard.height + 12; width: 369; horizontalAlignment: Text.AlignHCenter; text: qsTr("Here’s what attendees will see."); font.family: theme.font; font.pixelSize: 10; color: theme.text }
+            Text { x: 0; y: aCard.y + aCard.height + 12; width: 369; horizontalAlignment: Text.AlignHCenter; text: qsTr("Here’s what attendees will see."); font.family: root.th.font; font.pixelSize: 10; color: root.th.text }
             // Show event in Events app.
             Item {
                 x: 381; y: aCard.y; width: 369; height: 36
-                Rectangle { x: 0; y: 4; width: 28; height: 28; radius: 4; color: theme.brandFill
-                    FluentIcon { anchors.centerIn: parent; name: "people-community-20"; size: 20; color: theme.textOnBrand } }
+                Rectangle { x: 0; y: 4; width: 28; height: 28; radius: 4; color: root.th.brandFill
+                    FluentIcon { anchors.centerIn: parent; name: "people-community-20"; size: 20; color: root.th.textOnBrand } }
                 Column { x: 38; y: 0
-                    Text { text: qsTr("Show event in Events app"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
-                    Text { text: qsTr("Attendees with access can view"); font.family: theme.font; font.pixelSize: 12; color: theme.text } }
+                    Text { text: qsTr("Show event in Events app"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.text }
+                    Text { text: qsTr("Attendees with access can view"); font.family: root.th.font; font.pixelSize: 12; color: root.th.text } }
                 SettingsParts.Toggle {
                     anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
                     stateLabel: false; on: shareDialog.discoverable; accessibleName: qsTr("Show event in Events app")
@@ -4440,12 +4465,12 @@ Rectangle {
         modal: true; padding: 24
         x: (parent.width - width) / 2; y: (parent.height - height) / 2
         width: 480
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+        background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         property bool busy: false
         contentItem: Column {
             spacing: 8
-            Text { text: qsTr("Cancel event?"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text }
-            Text { width: 432; wrapMode: Text.Wrap; text: qsTr("Once canceled, you cannot uncancel. Attendees will be notified by email."); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+            Text { text: qsTr("Cancel event?"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text }
+            Text { width: 432; wrapMode: Text.Wrap; text: qsTr("Once canceled, you cannot uncancel. Attendees will be notified by email."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
             Item { width: 1; height: 12 }
             Btn { anchors.right: parent.right; primary: true; text: qsTr("Cancel event"); usable: !cancelDialog.busy
                   onClicked: {

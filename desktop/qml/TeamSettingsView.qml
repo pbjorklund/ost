@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -23,6 +24,8 @@ import QtQuick.Controls.Basic
 // spaceAdminSettings, written back whole on each change as Teams does.
 Item {
     id: view
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property string teamId: ""
     property string teamThread: ""
     property var team: ({})
@@ -90,22 +93,22 @@ Item {
                         x: 39; y: 0; width: 276.8; elide: Text.ElideRight
                         textFormat: Text.PlainText
                         text: view.team.name || ""
-                        font.family: theme.font; font.pixelSize: 21; font.weight: Font.Bold
+                        font.family: view.th.font; font.pixelSize: 21; font.weight: Font.Bold
                         lineHeight: 30; lineHeightMode: Text.FixedHeight
-                        color: theme.text
+                        color: view.th.text
                     }
                     Text {
                         x: 39; y: 35; width: 276.8; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
                         textFormat: Text.PlainText
                         text: view.team.description || ""
-                        font.family: theme.font; font.pixelSize: 12
+                        font.family: view.th.font; font.pixelSize: 12
                         lineHeight: 16; lineHeightMode: Text.FixedHeight
-                        color: theme.text
+                        color: view.th.text
                     }
                     Rectangle {
                         x: 39; y: 70; width: 32; height: 24
-                        color: theme.pick("#E6E6E6", "#3D3D3D", "#000000")
-                        FluentIcon { anchors.centerIn: parent; name: view.team["public"] ? "globe-20" : "lock-closed-20"; size: 20; color: theme.textSecondary }
+                        color: view.th.pick("#E6E6E6", "#3D3D3D", "#000000")
+                        FluentIcon { anchors.centerIn: parent; name: view.team["public"] ? "globe-20" : "lock-closed-20"; size: 20; color: view.th.textSecondary }
                         Accessible.role: Accessible.StaticText
                         Accessible.name: view.team["public"] ? qsTr("Public Team") : qsTr("Private Team")
                     }
@@ -113,9 +116,9 @@ Item {
                     Text {
                         x: 39; y: 190.3
                         text: qsTr("Team picture")
-                        font.family: theme.font; font.pixelSize: 14; font.weight: Font.Light
+                        font.family: view.th.font; font.pixelSize: 14; font.weight: Font.Light
                         lineHeight: 20; lineHeightMode: Text.FixedHeight
-                        color: theme.text
+                        color: view.th.text
                     }
                     Avatar {
                         x: 39; y: 220.3; size: 64; square: true; squareRadius: 4
@@ -127,13 +130,13 @@ Item {
                         id: hcFill1
                         visible: view.owner
                         x: 31; y: 294.3; width: picRow.implicitWidth + 24; height: 31.3; radius: 4
-                        color: picHover.hovered ? theme.menuHover : "transparent"
+                        color: picHover.hovered ? view.th.menuHover : "transparent"
                         Row {
                             id: picRow
                             x: 12; anchors.verticalCenter: parent.verticalCenter
                             spacing: 6
-                            FluentIcon { name: "arrow-upload-20"; size: 20; color: theme.onFill(hcFill1, theme.textStrong) }
-                            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Change picture"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill1, theme.textStrong) }
+                            FluentIcon { name: "arrow-upload-20"; size: 20; color: view.th.onFill(hcFill1, view.th.textStrong) }
+                            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Change picture"); font.family: view.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: view.th.onFill(hcFill1, view.th.textStrong) }
                         }
                         HoverHandler { id: picHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: pictureDialog.start() }
@@ -191,9 +194,9 @@ Item {
                         x: 39; y: 0
                         textFormat: Text.PlainText
                         text: view.code
-                        font.family: theme.font; font.pixelSize: 28
+                        font.family: view.th.font; font.pixelSize: 28
                         lineHeight: 36; lineHeightMode: Text.FixedHeight
-                        color: theme.text
+                        color: view.th.text
                     }
                     Grid {
                         visible: !!view.code
@@ -206,9 +209,9 @@ Item {
                     Text {
                         x: 39; y: view.code ? 140 : 61.3
                         text: qsTr("Note: guests won't be able to join with a team code")
-                        font.family: theme.font; font.pixelSize: 14
+                        font.family: view.th.font; font.pixelSize: 14
                         lineHeight: 20; lineHeightMode: Text.FixedHeight
-                        color: theme.text
+                        color: view.th.text
                     }
                 }
             }
@@ -216,21 +219,21 @@ Item {
                 key: "fun"; title: qsTr("Fun stuff"); hint: qsTr("Allow memes, GIFs, or stickers")
                 Item {
                     width: parent.width; height: 337.3 - 64
-                    Text { x: 39; y: 5; text: qsTr("Giphy"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                    Text { x: 39; y: 5; text: qsTr("Giphy"); font.family: view.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: view.th.text }
                     Check { x: 39; y: 30; label: qsTr("Enable Giphy for this team"); checked: view.user.giphyEnabled !== false; onToggled: s => view.change("userSettings", { giphyEnabled: s }) }
-                    Text { x: 69; y: 77; text: qsTr("Filter out inappropriate content using one of the settings below:"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Text { x: 69; y: 77; text: qsTr("Filter out inappropriate content using one of the settings below:"); font.family: view.th.font; font.pixelSize: 14; color: view.th.text }
                     Rectangle {
                         id: rating
                         x: 69.7; y: 105.7; width: 296.1; height: 30; radius: 4
                         readonly property bool on: view.user.giphyEnabled !== false && view.owner
-                        color: ratingHover.hovered && on ? theme.menuHover : "transparent"
+                        color: ratingHover.hovered && on ? view.th.menuHover : "transparent"
                         Text {
                             x: 12; anchors.verticalCenter: parent.verticalCenter
                             text: view.user.giphyRating === 0 ? qsTr("G (based on the GIPHY Content Rating)") : qsTr("PG (based on the GIPHY Content Rating)")
-                            font.family: theme.font; font.pixelSize: 14
-                            color: theme.onFill(rating, rating.on ? theme.text : theme.disabled)
+                            font.family: view.th.font; font.pixelSize: 14
+                            color: view.th.onFill(rating, rating.on ? view.th.text : view.th.disabled)
                         }
-                        FluentIcon { x: parent.width - 30; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: theme.onFill(rating, rating.on ? theme.textSecondary : theme.disabled) }
+                        FluentIcon { x: parent.width - 30; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: view.th.onFill(rating, rating.on ? view.th.textSecondary : view.th.disabled) }
                         HoverHandler { id: ratingHover; enabled: rating.on; cursorShape: Qt.PointingHandCursor }
                         TapHandler { enabled: rating.on; onTapped: ratingMenu.open() }
                         Accessible.role: Accessible.ComboBox
@@ -238,7 +241,7 @@ Item {
                         Popup {
                             id: ratingMenu
                             y: rating.height + 2; width: rating.width; height: 74; padding: 4
-                            background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+                            background: FluentSurface { depth: 16; radius: 4; color: view.th.surface }
                             Column {
                                 spacing: 2
                                 Repeater {
@@ -247,8 +250,8 @@ Item {
                                         id: ropt
                                         required property var modelData
                                         width: rating.width - 8; height: 32; radius: 4
-                                        color: roptHover.hovered ? theme.menuHover : "transparent"
-                                        Text { x: 32; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ropt.modelData[1]; font.family: theme.font; font.pixelSize: 14; font.weight: (view.user.giphyRating === 0) === (ropt.modelData[0] === 0) ? Font.Bold : Font.Normal; color: theme.onFill(ropt, theme.text) }
+                                        color: roptHover.hovered ? view.th.menuHover : "transparent"
+                                        Text { x: 32; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ropt.modelData[1]; font.family: view.th.font; font.pixelSize: 14; font.weight: (view.user.giphyRating === 0) === (ropt.modelData[0] === 0) ? Font.Bold : Font.Normal; color: view.th.onFill(ropt, view.th.text) }
                                         HoverHandler { id: roptHover; cursorShape: Qt.PointingHandCursor }
                                         TapHandler { onTapped: { ratingMenu.close(); view.change("userSettings", { giphyRating: ropt.modelData[0] }) } }
                                         Accessible.role: Accessible.ListItem
@@ -258,7 +261,7 @@ Item {
                             }
                         }
                     }
-                    Text { x: 39; y: 149.3; text: qsTr("Stickers and memes"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
+                    Text { x: 39; y: 149.3; text: qsTr("Stickers and memes"); font.family: view.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: view.th.text }
                     Check { x: 39; y: 174.3; label: qsTr("Enable stickers and memes"); checked: view.user.stickersEnabled !== false; onToggled: s => view.change("userSettings", { stickersEnabled: s }) }
                     Check { x: 39; y: 216.3; label: qsTr("Allow memes to be uploaded"); checked: view.user.customMemesEnabled !== false; onToggled: s => view.change("userSettings", { customMemesEnabled: s }) }
                 }
@@ -267,18 +270,18 @@ Item {
                 key: "tags"; title: qsTr("Tags"); hint: qsTr("Automatically apply tags from other apps")
                 Item {
                     width: parent.width; height: 131 - 64
-                    Text { x: 39; y: 0; text: qsTr("Apps"); font.family: theme.font; font.pixelSize: 12; color: theme.text }
+                    Text { x: 39; y: 0; text: qsTr("Apps"); font.family: view.th.font; font.pixelSize: 12; color: view.th.text }
                     Item {
                         id: shifts
                         x: 39; y: 26; width: 88.8; height: 26
                         readonly property bool on: !!view.tags && (view.tags.disallowed_sources || []).indexOf("Shifts") < 0
                         Rectangle {
                             y: 3; width: 38; height: 20; radius: 10
-                            color: shifts.on ? theme.checkedFill : "transparent"
-                            border.color: shifts.on ? theme.checkedFill : theme.textSecondary; border.width: 1
-                            Rectangle { x: shifts.on ? 22 : 4; anchors.verticalCenter: parent.verticalCenter; width: 12; height: 12; radius: 6; color: shifts.on ? theme.hc("white", "#000000") : theme.textSecondary }
+                            color: shifts.on ? view.th.checkedFill : "transparent"
+                            border.color: shifts.on ? view.th.checkedFill : view.th.textSecondary; border.width: 1
+                            Rectangle { x: shifts.on ? 22 : 4; anchors.verticalCenter: parent.verticalCenter; width: 12; height: 12; radius: 6; color: shifts.on ? view.th.hc("white", "#000000") : view.th.textSecondary }
                         }
-                        Text { x: 50; y: 3; text: qsTr("Shifts"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                        Text { x: 50; y: 3; text: qsTr("Shifts"); font.family: view.th.font; font.pixelSize: 14; color: view.th.text }
                         HoverHandler { enabled: view.owner; cursorShape: Qt.PointingHandCursor }
                         TapHandler { enabled: view.owner && !!view.tags; onTapped: chatBackend.channelAction("team-tag-settings", view.teamId, view.teamThread, JSON.stringify({ shifts: !shifts.on })) }
                         Accessible.role: Accessible.CheckBox
@@ -299,10 +302,10 @@ Item {
         anchors.centerIn: Overlay.overlay
         width: Overlay.overlay ? Overlay.overlay.width : 800; height: Overlay.overlay ? Overlay.overlay.height : 600
         modal: true
-        background: Rectangle { color: theme.surface }
-        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: view.code; font.family: theme.font; font.pixelSize: 96; font.weight: Font.Bold; color: theme.text }
+        background: Rectangle { color: view.th.surface }
+        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: view.code; font.family: view.th.font; font.pixelSize: 96; font.weight: Font.Bold; color: view.th.text }
         FluentIcon {
-            x: parent.width - 48; y: 16; name: "dismiss-20"; size: 20; color: theme.textStrong
+            x: parent.width - 48; y: 16; name: "dismiss-20"; size: 20; color: view.th.textStrong
             TapHandler { onTapped: codeFull.close() }
         }
     }
@@ -319,17 +322,17 @@ Item {
         Rectangle {
             id: hcFill2
             width: parent.width; height: 64; radius: 4
-            color: secHover.hovered ? theme.menuHover : "transparent"
-            FluentIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: sec.expanded ? "chevron-down-20" : "chevron-right-20"; size: 20; color: theme.onFill(hcFill2, theme.text) }
-            Text { x: 38; y: 12; width: parent.width - 50; elide: Text.ElideRight; textFormat: Text.PlainText; text: sec.title; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(hcFill2, theme.text) }
-            Text { x: 38; y: 32; width: parent.width - 50; elide: Text.ElideRight; textFormat: Text.PlainText; text: sec.hint; font.family: theme.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: theme.onFill(hcFill2, theme.text) }
+            color: secHover.hovered ? view.th.menuHover : "transparent"
+            FluentIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: sec.expanded ? "chevron-down-20" : "chevron-right-20"; size: 20; color: view.th.onFill(hcFill2, view.th.text) }
+            Text { x: 38; y: 12; width: parent.width - 50; elide: Text.ElideRight; textFormat: Text.PlainText; text: sec.title; font.family: view.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: view.th.onFill(hcFill2, view.th.text) }
+            Text { x: 38; y: 32; width: parent.width - 50; elide: Text.ElideRight; textFormat: Text.PlainText; text: sec.hint; font.family: view.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: view.th.onFill(hcFill2, view.th.text) }
             HoverHandler { id: secHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: view.toggle(sec.key) }
             Accessible.role: Accessible.Button
             Accessible.name: sec.title + ", " + sec.hint
         }
         Column { id: bodyCol; visible: sec.expanded; width: parent.width }
-        Rectangle { width: parent.width; height: 0.67; color: theme.divider }
+        Rectangle { width: parent.width; height: 0.67; color: view.th.divider }
     }
     // Checkbox rows: [label, checked, set(bool), indent].
     component Checks: Column {
@@ -363,10 +366,10 @@ Item {
         Rectangle {
             id: hcFill3
             x: 8; y: 8; width: 16; height: 16; radius: 2
-            color: cb.checked ? (cb.on ? theme.checkedFill : theme.disabled) : "transparent"
-            border.color: cb.checked ? color : cb.on ? theme.textSecondary : theme.disabled
+            color: cb.checked ? (cb.on ? view.th.checkedFill : view.th.disabled) : "transparent"
+            border.color: cb.checked ? color : cb.on ? view.th.textSecondary : view.th.disabled
             border.width: 0.67
-            FluentIcon { visible: cb.checked; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: theme.onFill(hcFill3, theme.textOnBrand) }
+            FluentIcon { visible: cb.checked; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: view.th.onFill(hcFill3, view.th.textOnBrand) }
         }
         Text {
             id: cbText
@@ -374,9 +377,9 @@ Item {
             width: Math.min(488, implicitWidth); wrapMode: Text.Wrap
             textFormat: Text.PlainText
             text: cb.label
-            font.family: theme.font; font.pixelSize: 14
+            font.family: view.th.font; font.pixelSize: 14
             lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: cb.on ? theme.text : theme.textSecondary
+            color: cb.on ? view.th.text : view.th.textSecondary
         }
         HoverHandler { enabled: cb.on; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: cb.on; onTapped: cb.toggled(!cb.checked) }
@@ -391,13 +394,13 @@ Item {
         property string tip: ""
         signal clicked()
         width: pbRow.implicitWidth + 24; height: 31.3; radius: 4
-        color: pbHover.hovered ? theme.menuHover : "transparent"
+        color: pbHover.hovered ? view.th.menuHover : "transparent"
         Row {
             id: pbRow
             x: 12; anchors.verticalCenter: parent.verticalCenter
             spacing: 6
-            FluentIcon { name: pb.icon; size: 20; color: theme.onFill(pb, theme.textStrong) }
-            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pb.text; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(pb, theme.textStrong) }
+            FluentIcon { name: pb.icon; size: 20; color: view.th.onFill(pb, view.th.textStrong) }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pb.text; font.family: view.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: view.th.onFill(pb, view.th.textStrong) }
         }
         HoverHandler { id: pbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: pb.clicked() }
@@ -413,9 +416,9 @@ Item {
         property bool primary: false
         signal clicked()
         width: Math.max(96, btnText.implicitWidth + 24); height: 31.3; radius: 4
-        color: primary ? (btnHover.hovered ? theme.brandHover : theme.brandFill) : (btnHover.hovered ? theme.menuHover : theme.surface)
-        border.color: primary ? "transparent" : theme.stroke; border.width: 0.67
-        Text { id: btnText; anchors.centerIn: parent; textFormat: Text.PlainText; text: btn.text; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(btn, btn.primary ? theme.textOnBrand : theme.text) }
+        color: primary ? (btnHover.hovered ? view.th.brandHover : view.th.brandFill) : (btnHover.hovered ? view.th.menuHover : view.th.surface)
+        border.color: primary ? "transparent" : view.th.stroke; border.width: 0.67
+        Text { id: btnText; anchors.centerIn: parent; textFormat: Text.PlainText; text: btn.text; font.family: view.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: view.th.onFill(btn, btn.primary ? view.th.textOnBrand : view.th.text) }
         HoverHandler { id: btnHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: btn.clicked() }
         Accessible.role: Accessible.Button

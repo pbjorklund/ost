@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@idle-private-agent'
 created_date: '2026-12-03T12:07:00Z'
-updated_date: '2026-12-10T16:59:00Z'
+updated_date: '2026-12-13T16:09:00Z'
 labels:
   - perf
 dependencies: []
@@ -132,6 +132,10 @@ Built so far (part 5: #337, #338, #339, merged together as #339): FFmpeg opened 
 - 2026-12-10 02:00–03:25 UTC, quiet linuxlt: b19 (#339 at 4cb23f3a) against base7 (the same main), 3 idle runs each with every log kept. b19's first run was discarded because a sign-in renewal ran at its start, and an extra run replaced it. Medians: PSS 229.8 against 249.0 MB, private 221.9 against 242.2, RSS 253.1 against 269.4, committed 426.4 against 449.6. The b10 numbers above came from a build that kept Qt Multimedia's backend out of the start, which was reverted.
 
 2026-12-10, part 5 as merged (#339 head 34eeca39, b27) against main 0b8408df (base11), linuxlt, release builds: idle PSS median 210.8 (198.2-233.7) against 241.4; private 207.2 against 235.9; RSS 223.4 against 259.1; committed 419.2 against 448.6; CPU 0.05% both. Teams desktop 26304 on testpc1 the same day (16:54-16:59 UTC): private working set median 215.1 (201.4-606.7), working set 360.7, private bytes 1113.0, CPU 2.91%. OST wins every measure, private and PSS narrowly (4-8 MB); Teams was 302.7 on 2026-12-09 (build 26334). Start-up interactive 1679-1714 against 1921-1963 ms. First opens with a 100 ms lead: event card and profile flyout faster, Settings and more and the status menu 3-4 ms slower at the median; with no lead (an accessibility press on an unfocused control) +5-12 ms once: the follow-up task-0492-popup-pages closes both (Randy, 2026-12-10). docs/perf/benchmarks.md has the tables.
+
+Built so far (#479, 2026-12-13): SectionDialog's icon-picker EmojiPanel is made after the dialog first opens and AgentStore's content on its first open, again on main's rewritten versions (220 fewer QML objects and 2.3 MB less malloc in use at idle, one memprobe run each; the New section dialog's first open 13 ms against main's 24, the agent picker's within its 30-61 ms spread).
+
+Built so far (#478, 2026-12-13): the profile flyout's warm-up also builds its status menu's rows, so the menu's first open after the warm-up is 18-21 ms against main's 32-35; the flyout's Duration and status message pages are made 150 ms after an open without a warm-up, so the no-lead open is 39 ms against #339's 53 (main 26.5 at the median: that gap is still open, as is Settings and more's +4 ms with no lead).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

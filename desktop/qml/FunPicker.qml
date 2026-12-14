@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtCore
@@ -151,10 +152,10 @@ Popup {
                 x: 10; y: 12; height: 20; verticalAlignment: Text.AlignVCenter
                 textFormat: Text.PlainText
                 text: tabItem.modelData[1]
-                font.family: theme.font; font.pixelSize: 14; font.weight: tabItem.sel ? Font.DemiBold : Font.Normal
-                color: tabItem.sel ? theme.text : theme.textStrong
+                font.family: root.th.font; font.pixelSize: 14; font.weight: tabItem.sel ? Font.DemiBold : Font.Normal
+                color: tabItem.sel ? root.th.text : root.th.textStrong
             }
-            Rectangle { visible: tabItem.sel; x: 10; y: 45; width: tabLabel.implicitWidth; height: 3; radius: 1.5; color: theme.brand }
+            Rectangle { visible: tabItem.sel; x: 10; y: 45; width: tabLabel.implicitWidth; height: 3; radius: 1.5; color: root.th.brand }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: { root.tab = tabItem.modelData[0]; root.openPack = ""; root.gifResultsOpen = root.query.trim().length > 0 } }
             Accessible.role: Accessible.PageTab
@@ -218,14 +219,14 @@ Popup {
         property bool seeAll: true
         signal seeAllClicked()
         width: 316; height: 31.3
-        Text { x: 15; y: 5.7; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: hd.text; font.family: theme.font; font.pixelSize: 14; font.weight: Font.Medium; color: theme.text; Accessible.role: Accessible.Heading }
+        Text { x: 15; y: 5.7; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: hd.text; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Medium; color: root.th.text; Accessible.role: Accessible.Heading }
         Rectangle {
             id: hcFill2
             visible: hd.seeAll
             x: 224.8; width: 83.2; height: 31.3; radius: 4
-            color: seeHover.hovered ? theme.hover : "transparent"
-            Text { x: 12.7; y: 5.7; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("See all"); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(hcFill2, theme.textStrong) }
-            FluentIcon { x: 59; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-20"; size: 16; color: theme.onFill(hcFill2, theme.textStrong) }
+            color: seeHover.hovered ? root.th.hover : "transparent"
+            Text { x: 12.7; y: 5.7; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("See all"); font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(hcFill2, root.th.textStrong) }
+            FluentIcon { x: 59; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-20"; size: 16; color: root.th.onFill(hcFill2, root.th.textStrong) }
             HoverHandler { id: seeHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: hd.seeAllClicked() }
             Accessible.role: Accessible.Button
@@ -240,7 +241,7 @@ Popup {
         property var sticker
         property real size: 69
         width: size; height: size; radius: 6
-        color: stHover.hovered ? theme.pick("#EBEBEB", "#333333", "#1AEBFF") : theme.pick("#F5F5F5", "#292929", "#000000")
+        color: stHover.hovered ? root.th.pick("#EBEBEB", "#333333", "#1AEBFF") : root.th.pick("#F5F5F5", "#292929", "#000000")
         Image {
             x: 4.7; y: 4.7; width: st.size - 9.4; height: st.size - 9.4
             source: { backend.emoticonsVersion; return backend.picture(st.sticker ? root.stickerPreview(st.sticker) : "") }
@@ -250,8 +251,8 @@ Popup {
             id: hcFill3
             visible: !!st.sticker && root.editable(st.sticker)
             x: st.size - 25.4; y: st.size - 25.4; width: 18; height: 18; radius: 9
-            color: theme.hc("#575757", "#000000")
-            FluentIcon { anchors.centerIn: parent; name: "edit-20-filled"; size: 12; color: theme.onFill(hcFill3, "white") }
+            color: root.th.hc("#575757", "#000000")
+            FluentIcon { anchors.centerIn: parent; name: "edit-20-filled"; size: 12; color: root.th.onFill(hcFill3, "white") }
         }
         HoverHandler { id: stHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.chooseSticker(st.sticker) }
@@ -259,7 +260,7 @@ Popup {
             visible: stHover.hovered; delay: 500
             y: st.height + 4; padding: 8
             background: FluentSurface { depth: 16; radius: 4 }
-            contentItem: Text { textFormat: Text.PlainText; text: st.sticker ? st.sticker.title : ""; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+            contentItem: Text { textFormat: Text.PlainText; text: st.sticker ? st.sticker.title : ""; font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text }
         }
         Accessible.role: Accessible.Button
         Accessible.name: sticker ? sticker.title : ""
@@ -276,14 +277,14 @@ Popup {
             fillMode: Image.PreserveAspectCrop; cache: true
             playing: root.opened
         }
-        RoundedCorners { anchors.fill: parent; radius: 6; background: theme.surface }
+        RoundedCorners { anchors.fill: parent; radius: 6; background: root.th.surface }
         HoverHandler { id: gtHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.chooseGif(gt.gif) }
         ToolTip {
             visible: gtHover.hovered; delay: 500
             x: (gt.width - width) / 2; y: gt.height / 2 - height / 2; padding: 8
             background: FluentSurface { depth: 16; radius: 4 }
-            contentItem: Text { textFormat: Text.PlainText; text: gt.gif ? gt.gif.title : ""; font.family: theme.font; font.pixelSize: theme.small; color: theme.text }
+            contentItem: Text { textFormat: Text.PlainText; text: gt.gif ? gt.gif.title : ""; font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text }
         }
         Accessible.role: Accessible.Button
         Accessible.name: gif ? gif.title : ""
@@ -291,6 +292,7 @@ Popup {
 
     // All.
     Item {
+        id: allPage
         visible: root.tab === "all"
         y: 115; width: root.width; height: 334
         clip: true
@@ -306,7 +308,7 @@ Popup {
                 Rectangle {
                     required property string modelData
                     width: 46; height: 46; radius: 4
-                    color: emHover.hovered ? theme.menuHover : "transparent"
+                    color: emHover.hovered ? root.th.menuHover : "transparent"
                     Emoticon { x: 8; y: 8; key: parent.modelData; named: "medium"; size: 30 }
                     HoverHandler { id: emHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { root.pickedEmoji(parent.modelData); root.close() } }
@@ -331,7 +333,7 @@ Popup {
             columns: root.gifsOn ? 4 : 3; spacing: root.gifsOn ? 3 : 2.7
             Repeater {
                 model: {
-                    const q = parent.parent.q
+                    const q = allPage.q
                     const list = q ? root.catalog.stickers.filter(s => (s.title + " " + s.keywords).toLowerCase().indexOf(q) >= 0) : root.recentStickers
                     return list.slice(0, root.gifsOn ? 4 : 6)
                 }
@@ -374,9 +376,9 @@ Popup {
                         fillMode: Image.PreserveAspectCrop; cache: true
                         playing: root.opened && root.tab === "gifs"
                     }
-                    Rectangle { x: 0.7; y: 0.7; width: 138.2; height: 74.7; color: theme.hc("#4D000000", "#000000") }
-                    RoundedCorners { anchors.fill: parent; radius: 6; background: theme.surface }
-                    Text { x: 15.7; y: 28; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: cat.modelData[0]; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: "white" }
+                    Rectangle { x: 0.7; y: 0.7; width: 138.2; height: 74.7; color: root.th.hc("#4D000000", "#000000") }
+                    RoundedCorners { anchors.fill: parent; radius: 6; background: root.th.surface }
+                    Text { x: 15.7; y: 28; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: cat.modelData[0]; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: "white" }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { root.gifQuery = cat.modelData[1]; root.gifResultsOpen = true; chatBackend.searchGifs(cat.modelData[1]) } }
                     Accessible.role: Accessible.Button
@@ -416,7 +418,7 @@ Popup {
             visible: root.gifResultsOpen && root.gifResults.length === 0 && chatBackend.funResultsJson.indexOf("\"query\":" + JSON.stringify(root.gifQuery)) >= 0
             anchors.centerIn: parent
             text: qsTr("We didn't find any matches.")
-            font.family: theme.font; font.pixelSize: theme.base; color: theme.textSecondary
+            font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.textSecondary
         }
     }
 
@@ -455,11 +457,11 @@ Popup {
                         id: pack
                         required property var modelData
                         width: 138; height: 46; radius: 6
-                        color: packHover.hovered ? theme.pick("#EBEBEB", "#333333", "#1AEBFF") : theme.pick("#F5F5F5", "#292929", "#000000")
-                        Text { x: 10; y: 13; width: 88; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: pack.modelData.title; font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(pack, theme.text) }
+                        color: packHover.hovered ? root.th.pick("#EBEBEB", "#333333", "#1AEBFF") : root.th.pick("#F5F5F5", "#292929", "#000000")
+                        Text { x: 10; y: 13; width: 88; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: pack.modelData.title; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(pack, root.th.text) }
                         Image { x: 102; y: 10; width: 26; height: 26; source: { backend.emoticonsVersion; return backend.picture(root.packIcon(pack.modelData)) }
                             fillMode: Image.PreserveAspectFit; asynchronous: true }
-                        FluentIcon { visible: pack.modelData.customizable; x: 116; y: 24; name: "edit-20-filled"; size: 12; color: theme.onFill(pack, theme.textStrong) }
+                        FluentIcon { visible: pack.modelData.customizable; x: 116; y: 24; name: "edit-20-filled"; size: 12; color: root.th.onFill(pack, root.th.textStrong) }
                         HoverHandler { id: packHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.openPack = pack.modelData.id }
                         Accessible.role: Accessible.Button
@@ -533,15 +535,15 @@ Popup {
         }
         Rectangle {
             x: 15.3; y: 288; width: 286; height: 94.7; radius: 4
-            color: theme.pick("#F5F5F5", "#292929", "#000000")
+            color: root.th.pick("#F5F5F5", "#292929", "#000000")
             Column {
                 x: 12; y: 10; width: parent.width - 24; spacing: 6
                 TextInput {
                     id: cap1
                     width: parent.width
-                    font.family: theme.font; font.pixelSize: theme.base; color: theme.text
+                    font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text
                     maximumLength: 100; clip: true
-                    Text { visible: !cap1.text; text: editor.meme ? qsTr("Top Caption") : qsTr("Caption"); font: cap1.font; color: theme.textSecondary }
+                    Text { visible: !cap1.text; text: editor.meme ? qsTr("Top Caption") : qsTr("Caption"); font: cap1.font; color: root.th.textSecondary }
                     Accessible.role: Accessible.EditableText
                     Accessible.name: editor.meme ? qsTr("Top Caption") : qsTr("Caption")
                 }
@@ -549,9 +551,9 @@ Popup {
                     id: cap2
                     visible: editor.meme
                     width: parent.width
-                    font.family: theme.font; font.pixelSize: theme.base; color: theme.text
+                    font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text
                     maximumLength: 100; clip: true
-                    Text { visible: !cap2.text; text: qsTr("Bottom caption"); font: cap2.font; color: theme.textSecondary }
+                    Text { visible: !cap2.text; text: qsTr("Bottom caption"); font: cap2.font; color: root.th.textSecondary }
                     Accessible.role: Accessible.EditableText
                     Accessible.name: qsTr("Bottom caption")
                 }
@@ -560,8 +562,8 @@ Popup {
         Rectangle {
             id: hcFill4
             x: 15.3; y: 395.3; width: 138; height: 31.3; radius: 4
-            color: cancelHover.hovered ? theme.menuHover : theme.surface; border.color: theme.stroke
-            Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill4, theme.text) }
+            color: cancelHover.hovered ? root.th.menuHover : root.th.surface; border.color: root.th.stroke
+            Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(hcFill4, root.th.text) }
             HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: editor.sticker = null }
             Accessible.role: Accessible.Button
@@ -571,8 +573,8 @@ Popup {
             id: hcFill5
             readonly property bool can: tpl.status === Image.Ready && (cap1.text.trim().length > 0 || cap2.text.trim().length > 0)
             x: 163.3; y: 395.3; width: 138; height: 31.3; radius: 4
-            color: !can ? theme.bgDisabled : doneHover.hovered ? theme.brandHover : theme.brandFill
-            Text { anchors.centerIn: parent; text: qsTr("Done"); font.family: theme.font; font.pixelSize: theme.base; font.weight: Font.DemiBold; color: theme.onFill(hcFill5, parent.can ? "white" : theme.disabledStrong) }
+            color: !can ? root.th.bgDisabled : doneHover.hovered ? root.th.brandHover : root.th.brandFill
+            Text { anchors.centerIn: parent; text: qsTr("Done"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(hcFill5, parent.can ? "white" : root.th.disabledStrong) }
             HoverHandler { id: doneHover; cursorShape: parent.can ? Qt.PointingHandCursor : Qt.ArrowCursor }
             TapHandler { enabled: parent.can; onTapped: editor.finish() }
             Accessible.role: Accessible.Button
@@ -596,11 +598,11 @@ Popup {
     Item {
         visible: root.gifsOn && (root.tab === "all" || root.tab === "gifs")
         y: 449; width: root.width; height: 36
-        Text { x: 111.5; y: 10; height: 16; verticalAlignment: Text.AlignVCenter; text: qsTr("GIFs powered by GIPHY"); font.family: theme.font; font.pixelSize: 12; color: theme.text }
+        Text { x: 111.5; y: 10; height: 16; verticalAlignment: Text.AlignVCenter; text: qsTr("GIFs powered by GIPHY"); font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
         Text {
             id: viewTerms
             x: 241.4; y: 10; height: 16; verticalAlignment: Text.AlignVCenter
-            text: qsTr("View Terms"); font.family: theme.font; font.pixelSize: 12; color: theme.brand
+            text: qsTr("View Terms"); font.family: root.th.font; font.pixelSize: 12; color: root.th.brand
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: termsPopup.open() }
             Accessible.role: Accessible.Link
@@ -609,12 +611,12 @@ Popup {
         Popup {
             id: termsPopup
             x: 16; y: -height - 6; width: 284; padding: 12
-            background: FluentSurface { depth: 16; radius: 4; color: theme.surface }
+            background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
             contentItem: Text {
                 wrapMode: Text.Wrap; textFormat: Text.StyledText
                 text: qsTr("When you search for images, your search terms are sent to GIPHY. To learn more, see GIPHY's <0>Privacy Policy</0> and <1>Terms of Service</1>.").replace("<0>", "<a href=\"https://support.giphy.com/hc/en-us/articles/360032872931-GIPHY-Privacy-Policy\">").replace("<1>", "<a href=\"https://support.giphy.com/hc/en-us/articles/360020027752-GIPHY-User-Terms-of-Service\">").replace(/<\/[01]>/g, "</a>")
-                linkColor: theme.link
-                font.family: theme.font; font.pixelSize: theme.small; color: theme.text
+                linkColor: root.th.link
+                font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.text
                 onLinkActivated: link => backend.openExternal(link)
             }
         }

@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 
@@ -19,6 +20,8 @@ import QtQuick.Controls.Basic
 // couldn't find any matches." otherwise.
 Popup {
     id: dlg
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     property string teamId: ""
     property string teamThread: ""
     property string mode: "create"
@@ -94,26 +97,26 @@ Popup {
     height: mode === "delete" ? 164.7 : mode === "edit" ? 364.7 : 594.7
     topPadding: 27; leftPadding: 32; rightPadding: 32; bottomPadding: 32
     closePolicy: Popup.CloseOnEscape
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
-    Overlay.modal: Rectangle { color: theme.pick(Qt.rgba(0, 0, 0, 0.4), Qt.rgba(0, 0, 0, 0.5)) }
+    background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
+    Overlay.modal: Rectangle { color: dlg.th.pick(Qt.rgba(0, 0, 0, 0.4), Qt.rgba(0, 0, 0, 0.5)) }
 
     Item {
         anchors.fill: parent
         Text {
             textFormat: Text.PlainText
             text: dlg.title
-            font.family: theme.font; font.pixelSize: 18; font.weight: Font.Bold
+            font.family: dlg.th.font; font.pixelSize: 18; font.weight: Font.Bold
             lineHeight: 25.7; lineHeightMode: Text.FixedHeight
-            color: theme.text
+            color: dlg.th.text
         }
         Text {
             visible: dlg.mode === "delete"
             y: 33.8; width: parent.width; wrapMode: Text.Wrap
             textFormat: Text.PlainText
             text: qsTr("You're about to delete the \"%1\" tag.").arg(dlg.tag ? dlg.tag.name : "")
-            font.family: theme.font; font.pixelSize: 14
+            font.family: dlg.th.font; font.pixelSize: 14
             lineHeight: 20; lineHeightMode: Text.FixedHeight
-            color: theme.pick("#0F0F0F", "#FFFFFF", "#FFFFFF")
+            color: dlg.th.pick("#0F0F0F", "#FFFFFF", "#FFFFFF")
         }
 
         // Name and description.
@@ -124,27 +127,27 @@ Popup {
             anchors.right: parent.right; y: 33.8
             textFormat: Text.PlainText
             text: nameField.text.length + "/40"
-            font.family: theme.font; font.pixelSize: 12
-            color: theme.pick("#0F0F0F", "#FFFFFF", "#FFFFFF")
+            font.family: dlg.th.font; font.pixelSize: 12
+            color: dlg.th.pick("#0F0F0F", "#FFFFFF", "#FFFFFF")
         }
         Rectangle {
             visible: dlg.hasName
             x: 0.7; y: 58.4; width: 534.7; height: 32; radius: 4
-            color: theme.inputFilled; border.color: theme.transparentStroke
+            color: dlg.th.inputFilled; border.color: dlg.th.transparentStroke
             TextInput {
                 id: nameField
                 x: 12; width: parent.width - 14; anchors.verticalCenter: parent.verticalCenter
                 maximumLength: 40
-                font.family: theme.font; font.pixelSize: 14
-                color: theme.text
+                font.family: dlg.th.font; font.pixelSize: 14
+                color: dlg.th.text
                 clip: true
                 selectByMouse: true
                 Keys.onReturnPressed: dlg.submit()
-                Text { visible: !nameField.text; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Letters, numbers, spaces and emojis are allowed"); font: nameField.font; color: theme.textSecondary }
+                Text { visible: !nameField.text; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Letters, numbers, spaces and emojis are allowed"); font: nameField.font; color: dlg.th.textSecondary }
                 Accessible.role: Accessible.EditableText
                 Accessible.name: qsTr("Tag name")
             }
-            Rectangle { visible: nameField.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: theme.brand }
+            Rectangle { visible: nameField.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: dlg.th.brand }
         }
         Label { visible: dlg.hasName; y: dlg.mode === "edit" ? 109.8 : 101.8; text: qsTr("Tag description") }
         Text {
@@ -152,27 +155,27 @@ Popup {
             anchors.right: parent.right; y: dlg.mode === "edit" ? 109.8 : 101.8
             textFormat: Text.PlainText
             text: descField.text.length + "/200"
-            font.family: theme.font; font.pixelSize: 12
-            color: theme.pick("#0F0F0F", "#FFFFFF", "#FFFFFF")
+            font.family: dlg.th.font; font.pixelSize: 12
+            color: dlg.th.pick("#0F0F0F", "#FFFFFF", "#FFFFFF")
         }
         Rectangle {
             visible: dlg.hasName
             x: 0.7; y: dlg.mode === "edit" ? 134.4 : 126.4; width: 534.7; height: 52; radius: 4
-            color: theme.inputFilled; border.color: theme.transparentStroke
+            color: dlg.th.inputFilled; border.color: dlg.th.transparentStroke
             TextEdit {
                 id: descField
                 x: 12; y: 6; width: parent.width - 24; height: parent.height - 12
                 wrapMode: TextEdit.Wrap
                 onTextChanged: if (text.length > 200) { text = text.slice(0, 200); cursorPosition = 200 }
-                font.family: theme.font; font.pixelSize: 14
-                color: theme.text
+                font.family: dlg.th.font; font.pixelSize: 14
+                color: dlg.th.text
                 clip: true
                 selectByMouse: true
-                Text { visible: !descField.text; text: qsTr("Let people know what this tag is all about"); font: descField.font; color: theme.textSecondary }
+                Text { visible: !descField.text; text: qsTr("Let people know what this tag is all about"); font: descField.font; color: dlg.th.textSecondary }
                 Accessible.role: Accessible.EditableText
                 Accessible.name: qsTr("Tag description")
             }
-            Rectangle { visible: descField.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: theme.brand }
+            Rectangle { visible: descField.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: dlg.th.brand }
         }
 
         // Members.
@@ -184,16 +187,16 @@ Popup {
             TextInput {
                 id: picker
                 width: parent.width; height: 18.7
-                font.family: theme.font; font.pixelSize: 14
-                color: theme.text
+                font.family: dlg.th.font; font.pixelSize: 14
+                color: dlg.th.text
                 clip: true
                 onTextChanged: { dlg.results = []; dlg.searched = ""; if (text.trim()) debounce.restart(); else debounce.stop() }
                 Keys.onReturnPressed: if (dlg.results.length) dlg.pickPerson(dlg.results[0])
-                Text { visible: !picker.text; text: qsTr("Enter name"); font: picker.font; color: theme.textSecondary }
+                Text { visible: !picker.text; text: qsTr("Enter name"); font: picker.font; color: dlg.th.textSecondary }
                 Accessible.role: Accessible.ComboBox
                 Accessible.name: qsTr("Enter name of a member")
             }
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: picker.activeFocus ? 2 : 0.67; color: picker.activeFocus ? theme.brand : theme.textSecondary }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: picker.activeFocus ? 2 : 0.67; color: picker.activeFocus ? dlg.th.brand : dlg.th.textSecondary }
         }
         Flickable {
             visible: dlg.hasPicker
@@ -212,12 +215,12 @@ Popup {
                         required property var modelData
                         width: pickedCol.width; height: 34
                         Avatar { y: 1; size: 32; name: pickedRow.modelData.name || "?"; photoId: pickedRow.modelData.mri }
-                        Text { x: 42; y: -1; width: parent.width - 90; elide: Text.ElideRight; textFormat: Text.PlainText; text: pickedRow.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.pick("#0F0F0F", "#FFFFFF", "#FFFFFF") }
-                        Text { x: 42; y: 19; width: parent.width - 90; elide: Text.ElideRight; textFormat: Text.PlainText; text: pickedRow.modelData.mail || ""; font.family: theme.font; font.pixelSize: 12; color: theme.text }
+                        Text { x: 42; y: -1; width: parent.width - 90; elide: Text.ElideRight; textFormat: Text.PlainText; text: pickedRow.modelData.name; font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.pick("#0F0F0F", "#FFFFFF", "#FFFFFF") }
+                        Text { x: 42; y: 19; width: parent.width - 90; elide: Text.ElideRight; textFormat: Text.PlainText; text: pickedRow.modelData.mail || ""; font.family: dlg.th.font; font.pixelSize: 12; color: dlg.th.text }
                         Rectangle {
                             x: parent.width - 32; y: 1.3; width: 32; height: 31.3; radius: 4
                             color: "transparent"
-                            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: rmHover.hovered ? theme.brand : theme.textStrong }
+                            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: rmHover.hovered ? dlg.th.brand : dlg.th.textStrong }
                             HoverHandler { id: rmHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: dlg.picked = dlg.picked.filter(p => p.mri !== pickedRow.modelData.mri) }
                             Accessible.role: Accessible.Button
@@ -232,7 +235,7 @@ Popup {
             visible: dlg.hasPicker && picker.activeFocus && picker.text.trim().length > 0 && (dlg.results.length > 0 || dlg.searched.length > 0)
             y: pickerBox.y + 21.3; width: 536; height: Math.min(300, matchCol.implicitHeight + 14)
             z: 5
-            FluentSurface { anchors.fill: parent; depth: 16; radius: 4; color: theme.surface }
+            FluentSurface { anchors.fill: parent; depth: 16; radius: 4; color: dlg.th.surface }
             Column {
                 id: matchCol
                 y: 8; width: parent.width
@@ -240,8 +243,8 @@ Popup {
                     visible: dlg.results.length === 0
                     x: 12.3; height: 30.7; verticalAlignment: Text.AlignVCenter
                     text: qsTr("We couldn't find any matches.")
-                    font.family: theme.font; font.pixelSize: 14
-                    color: theme.textSecondary
+                    font.family: dlg.th.font; font.pixelSize: 14
+                    color: dlg.th.textSecondary
                 }
                 Repeater {
                     model: dlg.results
@@ -249,10 +252,10 @@ Popup {
                         id: match
                         required property var modelData
                         x: 0.7; width: 534.7; height: 43
-                        color: matchHover.hovered ? theme.menuHover : "transparent"
+                        color: matchHover.hovered ? dlg.th.menuHover : "transparent"
                         Avatar { x: 11.6; y: 7.4; size: 28; name: match.modelData.name || "?"; photoId: match.modelData.mri }
-                        Text { x: 51.6; y: 4.6; width: parent.width - 60; elide: Text.ElideRight; textFormat: Text.PlainText; text: match.modelData.name; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(match, theme.textStrong) }
-                        Text { x: 51.6; y: 22.3; width: parent.width - 60; elide: Text.ElideRight; textFormat: Text.PlainText; text: match.modelData.mail || ""; font.family: theme.font; font.pixelSize: 12; color: theme.onFill(match, theme.textSecondary) }
+                        Text { x: 51.6; y: 4.6; width: parent.width - 60; elide: Text.ElideRight; textFormat: Text.PlainText; text: match.modelData.name; font.family: dlg.th.font; font.pixelSize: 14; color: dlg.th.onFill(match, dlg.th.textStrong) }
+                        Text { x: 51.6; y: 22.3; width: parent.width - 60; elide: Text.ElideRight; textFormat: Text.PlainText; text: match.modelData.mail || ""; font.family: dlg.th.font; font.pixelSize: 12; color: dlg.th.onFill(match, dlg.th.textSecondary) }
                         HoverHandler { id: matchHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: dlg.pickPerson(match.modelData) }
                         Accessible.role: Accessible.ListItem
@@ -283,8 +286,8 @@ Popup {
         property string text
         property bool mandatory: false
         spacing: 4
-        Text { textFormat: Text.PlainText; text: parent.text; font.family: theme.font; font.pixelSize: 12; color: theme.text }
-        Text { visible: parent.mandatory; text: "*"; font.family: theme.font; font.pixelSize: 12; color: theme.redForeground3 }
+        Text { textFormat: Text.PlainText; text: parent.text; font.family: dlg.th.font; font.pixelSize: 12; color: dlg.th.text }
+        Text { visible: parent.mandatory; text: "*"; font.family: dlg.th.font; font.pixelSize: 12; color: dlg.th.redForeground3 }
     }
     component DialogButton: Rectangle {
         id: btn
@@ -292,15 +295,15 @@ Popup {
         property bool primary: false
         signal clicked()
         width: Math.max(96, btnText.implicitWidth + 40); height: 32; radius: 4
-        color: !enabled ? theme.bgDisabled : primary ? (btnHover.hovered ? theme.brandHover : theme.brandFill) : (btnHover.hovered ? theme.menuHover : theme.surface)
-        border.color: primary || !enabled ? "transparent" : theme.stroke; border.width: 0.67
+        color: !enabled ? dlg.th.bgDisabled : primary ? (btnHover.hovered ? dlg.th.brandHover : dlg.th.brandFill) : (btnHover.hovered ? dlg.th.menuHover : dlg.th.surface)
+        border.color: primary || !enabled ? "transparent" : dlg.th.stroke; border.width: 0.67
         Text {
             id: btnText
             anchors.centerIn: parent
             textFormat: Text.PlainText
             text: btn.text
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-            color: theme.onFill(btn, !btn.enabled ? theme.disabledStrong : btn.primary ? theme.textOnBrand : theme.text)
+            font.family: dlg.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+            color: dlg.th.onFill(btn, !btn.enabled ? dlg.th.disabledStrong : btn.primary ? dlg.th.textOnBrand : dlg.th.text)
         }
         HoverHandler { id: btnHover; enabled: btn.enabled; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: btn.enabled; onTapped: btn.clicked() }

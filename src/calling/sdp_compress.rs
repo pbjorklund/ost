@@ -168,6 +168,7 @@ fn raw_deflate(data: &[u8], dictionary: Option<&[u8]>) -> Result<Vec<u8>> {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

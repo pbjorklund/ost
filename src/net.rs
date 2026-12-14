@@ -322,6 +322,7 @@ impl reqwest::dns::Resolve for PublicDns {
 
 /// A local HTTP server for tests of capped and timed reads.
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 pub(crate) mod mock {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -370,6 +371,7 @@ pub(crate) mod mock {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

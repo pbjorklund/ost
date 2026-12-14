@@ -49,6 +49,7 @@ pub fn guard<R>(name: &str, fallback: R, body: impl FnOnce() -> R) -> R {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

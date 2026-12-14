@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Window
@@ -21,6 +22,8 @@ import QtQuick.Window
 // The labels and value names are Teams' (read from the live dialog).
 Popup {
     id: root
+    /// The window's theme, typed (one context lookup for the whole file).
+    readonly property Theme th: theme
     parent: Overlay.overlay
     modal: true; focus: true
     padding: 0
@@ -28,7 +31,7 @@ Popup {
     anchors.centerIn: Overlay.overlay
     // Escape and Close ask first when something's changed (tryClose).
     closePolicy: Popup.NoAutoClose
-    background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+    background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
     Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
 
     /// The meeting's options as the API lists them ({name: option}).
@@ -234,16 +237,16 @@ Popup {
     Text {
         x: 24; y: 24; height: 28; verticalAlignment: Text.AlignVCenter
         text: qsTr("Meeting options")
-        font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
-        color: theme.text
+        font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold
+        color: root.th.text
         Accessible.role: Accessible.Heading
         Accessible.name: text
     }
     Rectangle {
         id: hcFill1
         x: root.width - 24 - 20.8; y: 28.9; width: 20.8; height: 20.8; radius: 4
-        color: closeH.hovered ? theme.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(hcFill1, theme.textStrong) }
+        color: closeH.hovered ? root.th.menuHover : "transparent"
+        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill1, root.th.textStrong) }
         HoverHandler { id: closeH; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.tryClose() }
         Accessible.role: Accessible.Button
@@ -262,19 +265,19 @@ Popup {
                 required property int index
                 readonly property bool chosen: root.currentSection === index
                 x: 2; width: tabRow.implicitWidth + 16; height: 28; radius: 4
-                color: tabH.hovered && !chosen ? theme.menuHover : "transparent"
-                Rectangle { visible: tab.chosen; x: 0; anchors.verticalCenter: parent.verticalCenter; width: 3; height: 16; radius: 1.5; color: theme.brand }
+                color: tabH.hovered && !chosen ? root.th.menuHover : "transparent"
+                Rectangle { visible: tab.chosen; x: 0; anchors.verticalCenter: parent.verticalCenter; width: 3; height: 16; radius: 1.5; color: root.th.brand }
                 Row {
                     id: tabRow
                     x: 8; anchors.verticalCenter: parent.verticalCenter
                     spacing: 6
-                    FluentIcon { name: tab.modelData.icon + (tab.chosen ? "-filled" : ""); size: 20; color: theme.onFill(tab, tab.chosen ? theme.brand : theme.textStrong); anchors.verticalCenter: parent.verticalCenter }
+                    FluentIcon { name: tab.modelData.icon + (tab.chosen ? "-filled" : ""); size: 20; color: root.th.onFill(tab, tab.chosen ? root.th.brand : root.th.textStrong); anchors.verticalCenter: parent.verticalCenter }
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         textFormat: Text.PlainText
                         text: tab.modelData.title
-                        font.family: theme.font; font.pixelSize: 14; font.weight: tab.chosen ? Font.DemiBold : Font.Normal
-                        color: theme.onFill(tab, tab.chosen ? theme.text : theme.textStrong)
+                        font.family: root.th.font; font.pixelSize: 14; font.weight: tab.chosen ? Font.DemiBold : Font.Normal
+                        color: root.th.onFill(tab, tab.chosen ? root.th.text : root.th.textStrong)
                     }
                 }
                 HoverHandler { id: tabH; cursorShape: Qt.PointingHandCursor }
@@ -293,20 +296,20 @@ Popup {
         id: freeBanner
         visible: root.premiumBanner
         x: 244; y: 74; width: 472; height: 54; radius: 4
-        color: theme.surface; border.color: theme.stroke; border.width: 1
-        FluentIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: "premium-24"; size: 28; color: theme.textStrong }
+        color: root.th.surface; border.color: root.th.stroke; border.width: 1
+        FluentIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: "premium-24"; size: 28; color: root.th.textStrong }
         Column {
             x: 56; anchors.verticalCenter: parent.verticalCenter
-            Text { text: qsTr("Unlock all meeting options"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
-            Text { text: qsTr("Upgrade your Microsoft 365 plan to access"); font.family: theme.font; font.pixelSize: 12; color: theme.text }
+            Text { text: qsTr("Unlock all meeting options"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+            Text { text: qsTr("Upgrade your Microsoft 365 plan to access"); font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
         }
         Rectangle {
             id: upgradeButton
             anchors.right: parent.right; anchors.rightMargin: 27; anchors.verticalCenter: parent.verticalCenter
             width: upLabel.implicitWidth + 18; height: 24; radius: 4
-            color: upH.hovered ? theme.rowHover : theme.surface
-            border.color: theme.brand; border.width: 1
-            Text { id: upLabel; anchors.centerIn: parent; text: qsTr("Upgrade"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.text }
+            color: upH.hovered ? root.th.rowHover : root.th.surface
+            border.color: root.th.brand; border.width: 1
+            Text { id: upLabel; anchors.centerIn: parent; text: qsTr("Upgrade"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.text }
             HoverHandler { id: upH; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.upgrade() }
             Accessible.role: Accessible.Button
@@ -344,17 +347,17 @@ Popup {
                     visible: visibleFields.length > 0
                     width: parent.width
                     spacing: 0
-                    Rectangle { visible: sec.index > 0; width: parent.width; height: Math.max(0.67, 1 / Screen.devicePixelRatio); color: theme.divider }
+                    Rectangle { visible: sec.index > 0; width: parent.width; height: Math.max(0.67, 1 / Screen.devicePixelRatio); color: root.th.divider }
                     Item { width: 1; height: sec.index > 0 ? 56.3 : 8.5 }
                     Row {
                         spacing: 5
-                        FluentIcon { name: sec.modelData.icon; size: 20; color: theme.textStrong; anchors.verticalCenter: parent.verticalCenter }
+                        FluentIcon { name: sec.modelData.icon; size: 20; color: root.th.textStrong; anchors.verticalCenter: parent.verticalCenter }
                         Text {
                             textFormat: Text.PlainText
                             text: sec.modelData.title
-                            font.family: theme.font; font.pixelSize: 16; font.weight: Font.Bold
+                            font.family: root.th.font; font.pixelSize: 16; font.weight: Font.Bold
                             lineHeight: 22; lineHeightMode: Text.FixedHeight
-                            color: theme.text
+                            color: root.th.text
                             Accessible.role: Accessible.Heading
                             Accessible.name: text
                         }
@@ -385,18 +388,18 @@ Popup {
                                     id: note
                                     visible: field.modelData.name === "PresenterOption" && root.planningNote
                                     width: 498.7; height: noteText.implicitHeight + 10; radius: 5
-                                    color: theme.pick("#F5F5F5", "#2E2E2E", "#000000")
-                                    FluentIcon { x: 5; y: 5.5; name: "info-16"; size: 16; color: theme.text }
+                                    color: root.th.pick("#F5F5F5", "#2E2E2E", "#000000")
+                                    FluentIcon { x: 5; y: 5.5; name: "info-16"; size: 16; color: root.th.text }
                                     Text {
                                         id: noteText
                                         x: 25; y: 5; width: 468.7
                                         wrapMode: Text.Wrap
                                         textFormat: Text.StyledText
                                         text: qsTr("You'll be able to chat separately with the co-organizers and presenters in the planning group. Once saved access it from chat list or Calendar") + "&nbsp;<a href=\"https://support.microsoft.com/teams/meetings/chat-with-event-group-microsoft-teams\">" + qsTr("Learn more") + "</a>"
-                                        linkColor: theme.brandForeground1
-                                        font.family: theme.font; font.pixelSize: 12
+                                        linkColor: root.th.brandForeground1
+                                        font.family: root.th.font; font.pixelSize: 12
                                         lineHeight: 16; lineHeightMode: Text.FixedHeight
-                                        color: theme.text
+                                        color: root.th.text
                                         onLinkActivated: url => backend.openExternal(url)
                                         HoverHandler { cursorShape: noteText.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                                     }
@@ -418,9 +421,9 @@ Popup {
                                         textFormat: Text.PlainText
                                         text: field.modelData.label
                                         wrapMode: Text.Wrap
-                                        font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
+                                        font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
                                         lineHeight: 20; lineHeightMode: Text.FixedHeight
-                                        color: theme.textSecondary
+                                        color: root.th.textSecondary
                                     }
                                     LabelButton { id: lockBtn; visible: !!field.opt.isLocked; glyph: "lock-closed-16"; tip: qsTr("This option is locked by admin."); label: field.modelData.label }
                                     // Teams free: a diamond after an option a
@@ -438,9 +441,9 @@ Popup {
                                     textFormat: Text.PlainText
                                     text: field.modelData.desc || ""
                                     wrapMode: Text.Wrap
-                                    font.family: theme.font; font.pixelSize: 12
+                                    font.family: root.th.font; font.pixelSize: 12
                                     lineHeight: 16; lineHeightMode: Text.FixedHeight
-                                    color: theme.textSecondary
+                                    color: root.th.textSecondary
                                 }
                                 Item { visible: !field.isSwitch; width: 1; height: 8.7 }
                                 Dropdown {
@@ -472,14 +475,14 @@ Popup {
                                             Rectangle {
                                                 x: 8; anchors.verticalCenter: parent.verticalCenter; width: 16; height: 16; radius: 8
                                                 color: "transparent"; border.width: 1
-                                                border.color: radioItem.chosen ? theme.brand : radioHover.hovered ? theme.text : theme.textSecondary
-                                                Rectangle { visible: radioItem.chosen; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: theme.brand }
+                                                border.color: radioItem.chosen ? root.th.brand : radioHover.hovered ? root.th.text : root.th.textSecondary
+                                                Rectangle { visible: radioItem.chosen; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: root.th.brand }
                                             }
                                             Text {
                                                 x: 32; anchors.verticalCenter: parent.verticalCenter
                                                 textFormat: Text.PlainText
                                                 text: root.valueName(field.modelData.name, radioItem.modelData)
-                                                font.family: theme.font; font.pixelSize: 14; color: theme.text
+                                                font.family: root.th.font; font.pixelSize: 14; color: root.th.text
                                             }
                                             HoverHandler { id: radioHover; cursorShape: Qt.PointingHandCursor }
                                             TapHandler { onTapped: root.change(field.modelData.name, radioItem.modelData) }
@@ -512,14 +515,14 @@ Popup {
                                 readonly property bool usable: !field.locked
                                 x: parent.width - 40 - 10; y: 0
                                 width: 40; height: 20; radius: 10
-                                color: !on ? "transparent" : !usable ? theme.bgDisabled : swH.hovered ? theme.brandHover : theme.checkedFill
+                                color: !on ? "transparent" : !usable ? root.th.bgDisabled : swH.hovered ? root.th.brandHover : root.th.checkedFill
                                 border.width: on ? 0 : 1
-                                border.color: !usable ? theme.pick("#E0E0E0", "#424242", "#FFFFFF") : swH.hovered ? theme.text : theme.textSecondary
+                                border.color: !usable ? root.th.pick("#E0E0E0", "#424242", "#FFFFFF") : swH.hovered ? root.th.text : root.th.textSecondary
                                 Rectangle {
                                     width: 14; height: 14; radius: 7
                                     anchors.verticalCenter: parent.verticalCenter
                                     x: sw.on ? parent.width - width - 3 : 3
-                                    color: sw.on ? (sw.usable ? theme.hc("white", "#000000") : theme.disabled) : (!sw.usable ? theme.disabled : swH.hovered ? theme.text : theme.textSecondary)
+                                    color: sw.on ? (sw.usable ? root.th.hc("white", "#000000") : root.th.disabled) : (!sw.usable ? root.th.disabled : swH.hovered ? root.th.text : root.th.textSecondary)
                                 }
                                 HoverHandler { id: swH; cursorShape: sw.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
                                 TapHandler {
@@ -545,12 +548,12 @@ Popup {
         id: hcFill2
         x: root.width - 24 - width; y: 497.4
         width: 71; height: 31.3; radius: 4
-        color: !root.dirty ? theme.bgDisabled : applyH.hovered ? theme.brandHover : theme.brandFill
+        color: !root.dirty ? root.th.bgDisabled : applyH.hovered ? root.th.brandHover : root.th.brandFill
         Text {
             anchors.centerIn: parent
             text: qsTr("Apply")
-            font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold
-            color: theme.onFill(hcFill2, root.dirty ? theme.textOnBrand : theme.disabled)
+            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+            color: root.th.onFill(hcFill2, root.dirty ? root.th.textOnBrand : root.th.disabled)
         }
         HoverHandler { id: applyH; enabled: root.dirty; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: root.dirty; onTapped: root.tryApply() }
@@ -570,25 +573,25 @@ Popup {
         modal: true; focus: true
         width: 600; padding: 24
         closePolicy: Popup.CloseOnEscape
-        background: FluentSurface { depth: 64; radius: 8; color: theme.surface }
+        background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         Overlay.modal: Rectangle { color: "transparent" }
         Column {
             width: parent.width
             spacing: 6
             Text {
                 text: qsTr("Unsaved changes")
-                font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold
+                font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold
                 lineHeight: 28; lineHeightMode: Text.FixedHeight
-                color: theme.text
+                color: root.th.text
                 Accessible.role: Accessible.Heading
                 Accessible.name: text
             }
             Text {
                 text: qsTr("Do you want to discard edits or continue editing?")
-                font.family: theme.font; font.pixelSize: 14
+                font.family: root.th.font; font.pixelSize: 14
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
                 topPadding: 2; bottomPadding: 2
-                color: theme.text
+                color: root.th.text
             }
             Row {
                 anchors.right: parent.right
@@ -596,8 +599,8 @@ Popup {
                 Rectangle {
                     id: hcFill3
                     width: contLabel.implicitWidth + 24; height: 31.3; radius: 4
-                    color: contH.hovered ? theme.brandHover : theme.brandFill
-                    Text { id: contLabel; anchors.centerIn: parent; text: qsTr("Continue editing"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill3, theme.textOnBrand) }
+                    color: contH.hovered ? root.th.brandHover : root.th.brandFill
+                    Text { id: contLabel; anchors.centerIn: parent; text: qsTr("Continue editing"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill3, root.th.textOnBrand) }
                     HoverHandler { id: contH; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: unsaved.close() }
                     Accessible.role: Accessible.Button
@@ -606,9 +609,9 @@ Popup {
                 Rectangle {
                     id: hcFill4
                     width: Math.max(96, discLabel.implicitWidth + 24); height: 31.3; radius: 4
-                    color: discH.hovered ? theme.menuHover : theme.surface
-                    border.color: theme.stroke; border.width: 0.67
-                    Text { id: discLabel; anchors.centerIn: parent; text: qsTr("Discard"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.onFill(hcFill4, theme.text) }
+                    color: discH.hovered ? root.th.menuHover : root.th.surface
+                    border.color: root.th.stroke; border.width: 0.67
+                    Text { id: discLabel; anchors.centerIn: parent; text: qsTr("Discard"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill4, root.th.text) }
                     HoverHandler { id: discH; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { unsaved.close(); root.changes = ({}); root.close() } }
                     Accessible.role: Accessible.Button
@@ -647,7 +650,7 @@ Popup {
             anchors.centerIn: parent
             name: lbH.hovered ? (lb.glyph === lb.regular ? lb.glyph + "-filled" : lb.glyph) : lb.regular
             size: 16
-            color: lbH.hovered ? theme.brand : theme.textStrong
+            color: lbH.hovered ? root.th.brand : root.th.textStrong
         }
         HoverHandler { id: lbH }
         ArrowTip { visible: lbH.hovered; tipText: lb.tip }
